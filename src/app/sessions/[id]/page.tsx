@@ -1,0 +1,109 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getSession } from "@/lib/queries";
+import { SectionHeading, TechChip } from "@/components/ui";
+import { parseJsonArray } from "@/components/cards";
+
+export const dynamic = "force-dynamic";
+
+export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const session = getSession(Number(id));
+  if (!session) notFound();
+
+  const bullets = parseJsonArray(session.value_bullets);
+  const tech = parseJsonArray(session.tech);
+  const changes = (() => {
+    try {
+      return JSON.parse(session.changes) as { path: string; description: string }[];
+    } catch {
+      return [];
+    }
+  })();
+
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-8">
+      <nav className="text-xs text-ink-3">
+        <Link href="/projects" className="hover:text-ink">
+          Projects
+        </Link>{" "}
+        /{" "}
+        <Link href={`/projects/${session.project_slug}`} className="hover:text-ink">
+          {session.project_name}
+        </Link>{" "}
+        / <span className="text-ink-2">{session.date}</span>
+      </nav>
+
+      <header>
+        <div className="flex items-center gap-3 text-xs text-ink-3">
+          <span className="font-mono">{session.date}</span>
+          {session.branch ? <span className="font-mono">⎇ {session.branch}</span> : null}
+          {session.commit_hash ? <span className="font-mono">{session.commit_hash.slice(0, 10)}</span> : null}
+        </div>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">{session.title}</h1>
+        {session.headline ? <p className="mt-2 text-[15px] text-accent">{session.headline}</p> : null}
+      </header>
+
+      {bullets.length ? (
+        <section className="rounded-xl border border-hairline bg-surface-1 p-5">
+          <SectionHeading title="Delivered" />
+          <ul className="flex flex-col gap-2">
+            {bullets.map((b, i) => (
+              <li key={i} className="flex gap-2.5 text-[14px] leading-relaxed text-ink-2">
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" />
+                {b}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {session.summary ? (
+        <section>
+          <SectionHeading title="Session summary" />
+          <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink-2">{session.summary}</p>
+        </section>
+      ) : null}
+
+      {changes.length ? (
+        <section>
+          <SectionHeading title={`Changes (${changes.length})`} />
+          <div className="overflow-x-auto rounded-xl border border-hairline bg-surface-1">
+            <table className="w-full text-[13px]">
+              <tbody>
+                {changes.map((c, i) => (
+                  <tr key={i} className="border-b border-hairline last:border-0">
+                    <td className="whitespace-nowrap px-4 py-2 align-top font-mono text-xs text-ink-3">{c.path}</td>
+                    <td className="px-4 py-2 text-ink-2">{c.description}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+
+      {session.decisions ? (
+        <section>
+          <SectionHeading title="Decisions & rationale" />
+          <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink-2">{session.decisions}</p>
+        </section>
+      ) : null}
+
+      {session.remaining_work ? (
+        <section>
+          <SectionHeading title="Remaining work" />
+          <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink-2">{session.remaining_work}</p>
+        </section>
+      ) : null}
+
+      <footer className="flex flex-wrap items-center gap-3 border-t border-hairline pt-4 text-xs text-ink-3">
+        <span className="font-mono">{session.file_path}</span>
+        <span>·</span>
+        {tech.map((t) => (
+          <TechChip key={t} tech={t} />
+        ))}
+      </footer>
+    </div>
+  );
+}

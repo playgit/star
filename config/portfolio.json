@@ -1,0 +1,30 @@
+{
+  "roots": [
+    { "label": "_Dev", "path": "/Users/kstar/_Dev" },
+    { "label": "_PRJ", "path": "/Users/kstar/_PRJ" }
+  ],
+  "sessionsGlob": ".planning/sessions",
+  "skipEntries": [".obsidian", "star"],
+  "forks": [
+    "matomo",
+    "POCMatomo",
+    "matomo-tags",
+    "LightRAG",
+    "ragflow",
+    "pipeshub-ai",
+    "open-webui",
+    "page-assist",
+    "AionUi"
+  ],
+  "groups": {
+    "summit": ["summit", "pluto-summit-staging"],
+    "techstack": ["techstack", "pluto-techstack"],
+    "sovereign-translate": ["sovereign-translate", "open-translate"],
+    "ebot": ["ebot-server", "test-ebot"]
+  },
+  "lmstudio": {
+    "baseUrl": "http://localhost:1235/v1",
+    "model": "google/gemma-4-26b-a4b-qat",
+    "embeddingModel": "text-embedding-nomic-embed-text-v1.5"
+  }
+}

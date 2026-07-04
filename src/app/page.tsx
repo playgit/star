@@ -1,0 +1,72 @@
+import Link from "next/link";
+import { getStats, getDailyCounts, getProjects, getRecentSessions, getWeeklyActivity } from "@/lib/queries";
+import { ContributionGraph } from "@/components/ContributionGraph";
+import { StatTile, SectionHeading } from "@/components/ui";
+import { ProjectCard, SessionItem } from "@/components/cards";
+
+export const dynamic = "force-dynamic";
+
+export default function Overview() {
+  const stats = getStats();
+  const counts = getDailyCounts();
+  const top = getProjects().filter((p) => p.session_count > 0).slice(0, 6);
+  const recent = getRecentSessions(10);
+
+  const months = monthSpan(stats.first, stats.last);
+
+  return (
+    <div className="flex flex-col gap-10">
+      <section>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Everything I’ve worked on</h1>
+        <p className="mt-1 text-[14px] text-ink-2">
+          {stats.sessions} logged work sessions across {stats.active_projects} projects, {stats.first} → {stats.last}.
+        </p>
+      </section>
+
+      <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <StatTile label="projects" value={stats.projects} sub={`${stats.active_projects} with session logs`} />
+        <StatTile label="work sessions" value={stats.sessions} />
+        <StatTile label="active days" value={stats.active_days} />
+        <StatTile label="months of work" value={months} />
+        <StatTile label="technologies" value={stats.technologies} />
+      </section>
+
+      <section className="rounded-xl border border-hairline bg-surface-1 p-5">
+        <SectionHeading title="Contribution graph" action={<span className="text-xs text-ink-3">last 12 months · click a day to drill in</span>} />
+        <ContributionGraph counts={counts} from={stats.first} to={stats.last} maxWeeks={53} />
+      </section>
+
+      <section>
+        <SectionHeading
+          title="Most active projects"
+          action={
+            <Link href="/projects" className="text-xs text-accent hover:underline">
+              all projects →
+            </Link>
+          }
+        />
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {top.map((p) => (
+            <ProjectCard key={p.slug} project={p} spark={getWeeklyActivity(p.id)} />
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <SectionHeading title="Latest work" />
+        <div className="rounded-xl border border-hairline bg-surface-1 p-2">
+          {recent.map((s) => (
+            <SessionItem key={s.id} session={s} showProject />
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function monthSpan(first: string, last: string): number {
+  if (!first || !last) return 0;
+  const a = new Date(first);
+  const b = new Date(last);
+  return Math.max(1, (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth() + 1);
+}

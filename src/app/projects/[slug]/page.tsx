@@ -1,0 +1,92 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getProject, getProjectSessions, getDailyCounts, getProjects } from "@/lib/queries";
+import { ContributionGraph } from "@/components/ContributionGraph";
+import { SectionHeading, TechChip, CategoryBadge } from "@/components/ui";
+import { SessionItem, parseJsonArray } from "@/components/cards";
+
+export const dynamic = "force-dynamic";
+
+export default async function ProjectPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const project = getProject(slug);
+  if (!project) notFound();
+
+  const sessions = getProjectSessions(project.id);
+  const tech = parseJsonArray(project.tech);
+  const siblings = project.group_slug
+    ? getProjects({ includeForks: true }).filter((p) => p.group_slug === project.group_slug && p.slug !== project.slug)
+    : [];
+
+  return (
+    <div className="flex flex-col gap-8">
+      <nav className="text-xs text-ink-3">
+        <Link href="/projects" className="hover:text-ink">
+          Projects
+        </Link>{" "}
+        / <span className="text-ink-2">{project.name}</span>
+      </nav>
+
+      <header className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">{project.name}</h1>
+          <CategoryBadge category={project.category} />
+          {project.is_fork ? <span className="text-[11px] uppercase tracking-wide text-ink-3">vendored fork</span> : null}
+        </div>
+        {project.tagline ? <p className="text-[15px] text-ink-2">{project.tagline}</p> : null}
+        {project.overview ? (
+          <p className="max-w-3xl text-[14px] leading-relaxed text-ink-2">{project.overview}</p>
+        ) : project.description ? (
+          <p className="max-w-3xl text-[14px] leading-relaxed text-ink-2">{project.description}</p>
+        ) : null}
+        <div className="flex flex-wrap gap-1.5 pt-1">
+          {tech.map((t) => (
+            <TechChip key={t} tech={t} />
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-xs text-ink-3">
+          <span className="font-mono">{project.path}</span>
+          {project.is_git ? <span>git repo</span> : <span>not under git</span>}
+          {project.first_session ? (
+            <span>
+              {project.session_count} sessions · {project.first_session} → {project.last_session}
+            </span>
+          ) : null}
+          {siblings.length ? (
+            <span>
+              related:{" "}
+              {siblings.map((s, i) => (
+                <span key={s.slug}>
+                  {i > 0 ? ", " : ""}
+                  <Link href={`/projects/${s.slug}`} className="text-accent hover:underline">
+                    {s.slug}
+                  </Link>
+                </span>
+              ))}
+            </span>
+          ) : null}
+        </div>
+      </header>
+
+      {project.first_session && project.last_session && sessions.length > 2 ? (
+        <section className="rounded-xl border border-hairline bg-surface-1 p-5">
+          <SectionHeading title="Activity" />
+          <ContributionGraph counts={getDailyCounts(project.id)} from={project.first_session} to={project.last_session} />
+        </section>
+      ) : null}
+
+      <section>
+        <SectionHeading title={`Sessions (${sessions.length})`} />
+        {sessions.length ? (
+          <div className="rounded-xl border border-hairline bg-surface-1 p-2">
+            {sessions.map((s) => (
+              <SessionItem key={s.id} session={s} />
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-ink-3">No session logs for this project — it predates the /wrapup workflow or is a reference clone.</p>
+        )}
+      </section>
+    </div>
+  );
+}
