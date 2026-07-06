@@ -4,6 +4,7 @@ import { getProject, getProjectSessions, getDailyCounts, getProjects } from "@/l
 import { ContributionGraph } from "@/components/ContributionGraph";
 import { SectionHeading, TechChip, CategoryBadge } from "@/components/ui";
 import { SessionItem, parseJsonArray } from "@/components/cards";
+import { CalendarDaysIcon, CheckCircleIcon, FolderIcon, MinusCircleIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
 
@@ -45,10 +46,24 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
           ))}
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-1 pt-1 text-xs text-ink-3">
-          <span className="font-mono">{project.path}</span>
-          {project.is_git ? <span>git repo</span> : <span>not under git</span>}
+          <span className="inline-flex items-center gap-1 font-mono">
+            <FolderIcon className="size-3 shrink-0" aria-hidden="true" />
+            {project.path}
+          </span>
+          {project.is_git ? (
+            <span className="inline-flex items-center gap-1">
+              <CheckCircleIcon className="size-3 shrink-0 text-good" aria-hidden="true" />
+              git repo
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1">
+              <MinusCircleIcon className="size-3 shrink-0" aria-hidden="true" />
+              not under git
+            </span>
+          )}
           {project.first_session ? (
-            <span>
+            <span className="inline-flex items-center gap-1">
+              <CalendarDaysIcon className="size-3 shrink-0" aria-hidden="true" />
               {project.session_count} sessions · {project.first_session} → {project.last_session}
             </span>
           ) : null}

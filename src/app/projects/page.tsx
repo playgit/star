@@ -1,5 +1,7 @@
 import { getProjects, getCategories, getWeeklyActivity, getTechStats } from "@/lib/queries";
 import { ProjectCard } from "@/components/cards";
+import { CategoryIcon } from "@/components/icons";
+import { MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/16/solid";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
@@ -35,12 +37,15 @@ export default async function ProjectsPage({
         <form action="/projects" method="get" className="flex items-center gap-2">
           {params.category ? <input type="hidden" name="category" value={params.category} /> : null}
           {params.tech ? <input type="hidden" name="tech" value={params.tech} /> : null}
-          <input
-            name="q"
-            defaultValue={params.q ?? ""}
-            placeholder="Search projects…"
-            className="w-64 rounded-lg border border-hairline bg-surface-1 px-3 py-2 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-accent/50"
-          />
+          <span className="relative">
+            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
+            <input
+              name="q"
+              defaultValue={params.q ?? ""}
+              placeholder="Search projects…"
+              className="w-64 rounded-lg border border-hairline bg-surface-1 py-2 pl-9 pr-3 text-sm text-ink outline-none placeholder:text-ink-3 focus:border-accent/50"
+            />
+          </span>
         </form>
       </div>
 
@@ -52,6 +57,7 @@ export default async function ProjectsPage({
             href={qs({ category: c.category })}
             active={params.category === c.category}
             label={`${c.category} (${c.n})`}
+            icon={<CategoryIcon category={c.category} className="size-3 shrink-0" />}
           />
         ))}
         <span className="mx-2 h-4 w-px bg-hairline" />
@@ -61,8 +67,9 @@ export default async function ProjectsPage({
       {params.tech ? (
         <div className="text-sm text-ink-2">
           Filtering by tech <span className="font-medium text-accent">{params.tech}</span>{" "}
-          <Link href={qs({ tech: undefined })} className="text-ink-3 hover:text-ink">
-            ✕ clear
+          <Link href={qs({ tech: undefined })} className="inline-flex items-center gap-1 text-ink-3 hover:text-ink">
+            <XMarkIcon className="size-3" aria-hidden="true" />
+            clear
           </Link>
         </div>
       ) : (
@@ -89,14 +96,15 @@ export default async function ProjectsPage({
   );
 }
 
-function FilterChip({ href, active, label }: { href: string; active: boolean; label: string }) {
+function FilterChip({ href, active, label, icon }: { href: string; active: boolean; label: string; icon?: React.ReactNode }) {
   return (
     <Link
       href={href}
-      className={`rounded-full px-3 py-1 transition-colors ${
+      className={`inline-flex items-center gap-1 rounded-full px-3 py-1 transition-colors ${
         active ? "bg-accent-soft font-medium text-accent" : "border border-hairline bg-surface-1 text-ink-2 hover:text-ink"
       }`}
     >
+      {icon}
       {label}
     </Link>
   );

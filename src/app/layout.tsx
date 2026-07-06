@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
+import { CpuChipIcon, HomeIcon, MagnifyingGlassIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
+import { StarIcon } from "@heroicons/react/16/solid";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -19,10 +21,10 @@ export const metadata: Metadata = {
 };
 
 const NAV = [
-  { href: "/", label: "Overview" },
-  { href: "/projects", label: "Projects" },
-  { href: "/tech", label: "Technologies" },
-  { href: "/search", label: "Search" },
+  { href: "/", label: "Overview", Icon: HomeIcon },
+  { href: "/projects", label: "Projects", Icon: RectangleStackIcon },
+  { href: "/tech", label: "Technologies", Icon: CpuChipIcon },
+  { href: "/search", label: "Search", Icon: MagnifyingGlassIcon },
 ];
 
 export default function RootLayout({
@@ -36,7 +38,9 @@ export default function RootLayout({
         <header className="sticky top-0 z-20 border-b border-hairline bg-page/85 backdrop-blur">
           <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-8 px-6">
             <Link href="/" className="flex items-center gap-2.5 text-ink">
-              <span className="grid size-6 place-items-center rounded-md bg-accent-soft text-accent text-sm">✦</span>
+              <span className="grid size-6 place-items-center rounded-md bg-accent-soft text-accent">
+                <StarIcon className="size-4" aria-hidden="true" />
+              </span>
               <span className="text-[15px] font-semibold tracking-tight">Star</span>
               <span className="hidden text-xs text-ink-3 sm:inline">portfolio dashboard</span>
             </Link>
@@ -45,8 +49,9 @@ export default function RootLayout({
                 <Link
                   key={n.href}
                   href={n.href}
-                  className="rounded-md px-3 py-1.5 text-sm text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
+                  className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink"
                 >
+                  <n.Icon className="size-4" aria-hidden="true" />
                   {n.label}
                 </Link>
               ))}

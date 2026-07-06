@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/16/solid";
 import { notFound } from "next/navigation";
 import { getSessionsOnDate } from "@/lib/queries";
 import { SessionItem } from "@/components/cards";
@@ -23,14 +24,16 @@ export default async function DayPage({ params }: { params: Promise<{ date: stri
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <nav className="flex items-center justify-between text-xs text-ink-3">
-        <Link href={`/day/${prev}`} className="hover:text-ink">
-          ← {prev}
+        <Link href={`/day/${prev}`} className="inline-flex items-center gap-1 hover:text-ink">
+          <ChevronLeftIcon className="size-4" aria-hidden="true" />
+          {prev}
         </Link>
         <Link href="/" className="hover:text-ink">
           Overview
         </Link>
-        <Link href={`/day/${next}`} className="hover:text-ink">
-          {next} →
+        <Link href={`/day/${next}`} className="inline-flex items-center gap-1 hover:text-ink">
+          {next}
+          <ChevronRightIcon className="size-4" aria-hidden="true" />
         </Link>
       </nav>
 

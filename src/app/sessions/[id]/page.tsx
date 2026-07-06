@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getSession } from "@/lib/queries";
 import { SectionHeading, TechChip } from "@/components/ui";
 import { parseJsonArray } from "@/components/cards";
+import { CalendarDaysIcon, HashtagIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +37,17 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
 
       <header>
         <div className="flex items-center gap-3 text-xs text-ink-3">
-          <span className="font-mono">{session.date}</span>
+          <span className="inline-flex items-center gap-1 font-mono">
+            <CalendarDaysIcon className="size-3 shrink-0" aria-hidden="true" />
+            {session.date}
+          </span>
           {session.branch ? <span className="font-mono">⎇ {session.branch}</span> : null}
-          {session.commit_hash ? <span className="font-mono">{session.commit_hash.slice(0, 10)}</span> : null}
+          {session.commit_hash ? (
+            <span className="inline-flex items-center gap-1 font-mono">
+              <HashtagIcon className="size-3 shrink-0" aria-hidden="true" />
+              {session.commit_hash.slice(0, 10)}
+            </span>
+          ) : null}
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">{session.title}</h1>
         {session.headline ? <p className="mt-2 text-[15px] text-accent">{session.headline}</p> : null}

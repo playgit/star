@@ -3,6 +3,8 @@ import { getStats, getDailyCounts, getProjects, getRecentSessions, getWeeklyActi
 import { ContributionGraph } from "@/components/ContributionGraph";
 import { StatTile, SectionHeading } from "@/components/ui";
 import { ProjectCard, SessionItem } from "@/components/cards";
+import { BoltIcon, CalendarDaysIcon, ClockIcon, CpuChipIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
+import { ArrowRightIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
 
@@ -24,11 +26,11 @@ export default function Overview() {
       </section>
 
       <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <StatTile label="projects" value={stats.projects} sub={`${stats.active_projects} with session logs`} />
-        <StatTile label="work sessions" value={stats.sessions} />
-        <StatTile label="active days" value={stats.active_days} />
-        <StatTile label="months of work" value={months} />
-        <StatTile label="technologies" value={stats.technologies} />
+        <StatTile label="projects" value={stats.projects} sub={`${stats.active_projects} with session logs`} icon={<RectangleStackIcon />} />
+        <StatTile label="work sessions" value={stats.sessions} icon={<BoltIcon />} />
+        <StatTile label="active days" value={stats.active_days} icon={<CalendarDaysIcon />} />
+        <StatTile label="months of work" value={months} icon={<ClockIcon />} />
+        <StatTile label="technologies" value={stats.technologies} icon={<CpuChipIcon />} />
       </section>
 
       <section className="rounded-xl border border-hairline bg-surface-1 p-5">
@@ -40,8 +42,9 @@ export default function Overview() {
         <SectionHeading
           title="Most active projects"
           action={
-            <Link href="/projects" className="text-xs text-accent hover:underline">
-              all projects →
+            <Link href="/projects" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+              all projects
+              <ArrowRightIcon className="size-3" aria-hidden="true" />
             </Link>
           }
         />

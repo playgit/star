@@ -1,5 +1,3 @@
-@AGENTS.md
-
 # Star — Portfolio Dashboard
 
 Locally-hosted dashboard of everything worked on across `~/_Dev` and `~/_PRJ`. Ingests

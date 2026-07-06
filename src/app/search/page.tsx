@@ -1,5 +1,6 @@
 import { searchSessions, getProjects } from "@/lib/queries";
 import { SessionItem } from "@/components/cards";
+import { MagnifyingGlassIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,11 @@ export default async function SearchPage({
             </option>
           ))}
         </select>
-        <button type="submit" className="rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90">
+        <button
+          type="submit"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition-opacity hover:opacity-90"
+        >
+          <MagnifyingGlassIcon className="size-4" aria-hidden="true" />
           Search
         </button>
       </form>

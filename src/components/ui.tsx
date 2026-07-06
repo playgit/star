@@ -1,9 +1,23 @@
 import Link from "next/link";
+import { CategoryIcon } from "./icons";
 
-export function StatTile({ label, value, sub }: { label: string; value: string | number; sub?: string }) {
+export function StatTile({
+  label,
+  value,
+  sub,
+  icon,
+}: {
+  label: string;
+  value: string | number;
+  sub?: string;
+  icon?: React.ReactNode;
+}) {
   return (
     <div className="rounded-xl border border-hairline bg-surface-1 px-5 py-4">
-      <div className="text-3xl font-semibold tracking-tight text-ink">{value}</div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="text-3xl font-semibold tracking-tight text-ink">{value}</div>
+        {icon ? <span className="mt-1 text-ink-3 [&>svg]:size-5">{icon}</span> : null}
+      </div>
       <div className="mt-1 text-[13px] text-ink-3">
         {label}
         {sub ? <span className="text-ink-3/70"> · {sub}</span> : null}
@@ -24,7 +38,8 @@ export function TechChip({ tech, link = true }: { tech: string; link?: boolean }
 export function CategoryBadge({ category }: { category: string | null }) {
   if (!category) return null;
   return (
-    <span className="inline-flex items-center rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
+    <span className="inline-flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
+      <CategoryIcon category={category} className="size-3 shrink-0" />
       {category}
     </span>
   );
