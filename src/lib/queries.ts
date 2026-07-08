@@ -46,7 +46,11 @@ export function getStats() {
   const db = getDb();
   const s = db
     .prepare(
-      `SELECT COUNT(*) AS sessions, COUNT(DISTINCT date) AS active_days, MIN(date) AS first, MAX(date) AS last
+      // `first` ignores the lone 2025-02-25 it-assets session (a documented typo for
+      // 2026-02-25, see CLAUDE.md) so the displayed range/month-span starts at the first
+      // real session (2025-12-04); sessions/active_days still count it.
+      `SELECT COUNT(*) AS sessions, COUNT(DISTINCT date) AS active_days,
+              MIN(CASE WHEN date <> '2025-02-25' THEN date END) AS first, MAX(date) AS last
        FROM sessions WHERE date IS NOT NULL`
     )
     .get() as { sessions: number; active_days: number; first: string; last: string };

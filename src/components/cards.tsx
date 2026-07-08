@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ProjectRow, SessionRow } from "@/lib/queries";
 import { Sparkline } from "./Sparkline";
 import { CategoryBadge } from "./ui";
+import { categoryColor } from "./icons";
 
 export function parseJsonArray(s: string | null | undefined): string[] {
   if (!s) return [];
@@ -15,9 +16,11 @@ export function parseJsonArray(s: string | null | undefined): string[] {
 
 export function ProjectCard({ project, spark }: { project: ProjectRow; spark?: number[] }) {
   const tech = parseJsonArray(project.tech).slice(0, 5);
+  const tint = categoryColor(project.category, 0.05).bg;
   return (
     <Link
       href={`/projects/${project.slug}`}
+      style={{ backgroundImage: `linear-gradient(${tint}, ${tint})` }}
       className="group flex flex-col gap-3 rounded-xl border border-hairline bg-surface-1 p-5 transition-colors hover:border-accent/40 hover:bg-surface-2"
     >
       <div className="flex items-start justify-between gap-3">

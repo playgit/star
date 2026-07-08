@@ -45,10 +45,10 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 /** Text color + soft translucent background for a category (same recipe as --accent/--accent-soft). */
-export function categoryColor(category: string | null): { fg: string; bg: string } {
+export function categoryColor(category: string | null, alpha = 0.14): { fg: string; bg: string } {
   const fg = (category && CATEGORY_COLORS[category]) || "#898781";
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(fg.slice(i, i + 2), 16));
-  return { fg, bg: `rgba(${r}, ${g}, ${b}, 0.14)` };
+  return { fg, bg: `rgba(${r}, ${g}, ${b}, ${alpha})` };
 }
 
 export function CategoryIcon({ category, className }: { category: string | null; className?: string }) {

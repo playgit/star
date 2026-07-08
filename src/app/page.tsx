@@ -21,7 +21,7 @@ export default function Overview() {
       <section>
         <h1 className="text-2xl font-semibold tracking-tight text-ink">Everything I’ve worked on</h1>
         <p className="mt-1 text-[14px] text-ink-2">
-          {stats.sessions} logged work sessions across {stats.active_projects} projects, {stats.first} → {stats.last}.
+          {stats.sessions} logged work sessions across {stats.projects} projects, {stats.first} → {stats.last}.
         </p>
       </section>
 
