@@ -1,0 +1,19 @@
+services:
+  web:
+    container_name: star-web-1
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      # Host port → the TLS gateway discovers the container by this port.
+      # Also a direct-access fallback: http://<host>:3050
+      - "3050:3000"
+    volumes:
+      # DB artifact shipped from the laptop (scripts/push-db.sh). Read-only:
+      # the app opens it read-only (STAR_READONLY=1) so no WAL sidecars, and
+      # enrichment pushes swap the file on the host then restart this service.
+      - ./data:/app/data:ro
+    environment:
+      - STAR_DB_PATH=/app/data/star.db
+      - STAR_READONLY=1
+    restart: unless-stopped

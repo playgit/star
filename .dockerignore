@@ -1,0 +1,24 @@
+# deps / build output — rebuilt inside the image
+node_modules
+.next
+out
+
+# the DB is shipped separately (scripts/push-db.sh), never baked into the image
+data
+
+# enrichment/ingest tooling — not needed by the runtime dashboard
+scripts
+config
+
+# vcs / editor / docs / planning noise
+.git
+.gitignore
+.planning
+*.md
+.vscode
+.idea
+.DS_Store
+npm-debug.log*
+Dockerfile
+.dockerignore
+docker-compose.yml

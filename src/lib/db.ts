@@ -4,10 +4,19 @@ import fs from "fs";
 
 const DB_PATH = process.env.STAR_DB_PATH ?? path.join(process.cwd(), "data", "star.db");
 
+// In production (the deployed dashboard) the DB is a static artifact shipped
+// from the laptop: open it read-only so there are no WAL/-shm sidecars and the
+// bind mount can be :ro, making atomic file-swaps on enrichment pushes safe.
+const READONLY = process.env.STAR_READONLY === "1";
+
 let db: Database.Database | null = null;
 
 export function getDb(): Database.Database {
   if (db) return db;
+  if (READONLY) {
+    db = new Database(DB_PATH, { readonly: true, fileMustExist: true });
+    return db;
+  }
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   db = new Database(DB_PATH);
   db.pragma("journal_mode = WAL");

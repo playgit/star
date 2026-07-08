@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "ingest": "tsx scripts/ingest.ts",
-    "enrich": "tsx scripts/enrich.ts"
+    "enrich": "tsx scripts/enrich.ts",
+    "push:db": "bash scripts/push-db.sh",
+    "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
