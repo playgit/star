@@ -48,6 +48,9 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
               {session.commit_hash.slice(0, 10)}
             </span>
           ) : null}
+          {session.source === "git" ? (
+            <span className="rounded border border-hairline px-1.5 uppercase tracking-wide">derived from git history</span>
+          ) : null}
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">{session.title}</h1>
         {session.headline ? <p className="mt-2 text-[15px] text-accent">{session.headline}</p> : null}

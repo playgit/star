@@ -65,6 +65,8 @@ function initSchema(db: Database.Database) {
     resumption TEXT,
     word_count INTEGER NOT NULL DEFAULT 0,
     tech TEXT NOT NULL DEFAULT '[]',
+    -- 'wrapup' = parsed from .planning/sessions/*.md; 'git' = synthesized from commit history
+    source TEXT NOT NULL DEFAULT 'wrapup',
     -- LLM-enriched fields
     headline TEXT,
     value_bullets TEXT,
@@ -90,6 +92,12 @@ function initSchema(db: Database.Database) {
     value TEXT
   );
   `);
+
+  // migrate DBs created before the source column existed (preserves enrichments)
+  const sessionCols = db.prepare(`PRAGMA table_info(sessions)`).all() as { name: string }[];
+  if (!sessionCols.some((c) => c.name === "source")) {
+    db.exec(`ALTER TABLE sessions ADD COLUMN source TEXT NOT NULL DEFAULT 'wrapup'`);
+  }
 }
 
 export function rebuildFts(db: Database.Database) {

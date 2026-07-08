@@ -5,6 +5,13 @@
   ],
   "sessionsGlob": ".planning/sessions",
   "skipEntries": [".obsidian", "star"],
+  "gitAuthors": [
+    "kamst@kapa.group",
+    "kstar@qtz.ltd",
+    "kam@kamstar.net",
+    "kamstar1@gmail.com",
+    "kstar@corp.avifors.tech"
+  ],
   "forks": [
     "matomo",
     "POCMatomo",

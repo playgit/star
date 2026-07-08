@@ -5,14 +5,23 @@
  */
 import fs from "fs";
 import path from "path";
+import { execFileSync } from "child_process";
 import { getDb, rebuildFts } from "../src/lib/db";
 import { parseSession } from "../src/lib/parse-session";
 import { extractTech, techFromManifest } from "../src/lib/tech";
+
+// Opt-in: for git projects with no /wrapup session log, synthesize one session per
+// commit-day from git history — only commits authored by config.gitAuthors, so other
+// people's work in shared/cloned repos never enters the portfolio. Once created they
+// stick across plain re-runs (their enrichments are expensive); they are replaced
+// per-project the moment real .planning/sessions/ files appear.
+const GIT_SESSIONS = process.argv.includes("--git-sessions");
 
 interface Config {
   roots: { label: string; path: string }[];
   sessionsGlob: string;
   skipEntries: string[];
+  gitAuthors?: string[];
   forks: string[];
   groups: Record<string, string[]>;
 }
@@ -41,13 +50,13 @@ const upsertProject = db.prepare(`
 
 const upsertSession = db.prepare(`
   INSERT INTO sessions (project_id, file_path, date, slug, title, branch, commit_hash,
-                        summary, changes, decisions, remaining_work, resumption, word_count, tech)
+                        summary, changes, decisions, remaining_work, resumption, word_count, tech, source)
   VALUES (@project_id, @file_path, @date, @slug, @title, @branch, @commit_hash,
-          @summary, @changes, @decisions, @remaining_work, @resumption, @word_count, @tech)
+          @summary, @changes, @decisions, @remaining_work, @resumption, @word_count, @tech, @source)
   ON CONFLICT(file_path) DO UPDATE SET
     project_id=@project_id, date=@date, slug=@slug, title=@title, branch=@branch, commit_hash=@commit_hash,
     summary=@summary, changes=@changes, decisions=@decisions, remaining_work=@remaining_work,
-    resumption=@resumption, word_count=@word_count, tech=@tech
+    resumption=@resumption, word_count=@word_count, tech=@tech, source=@source
 `);
 
 function readFirst(dir: string, names: string[]): string | null {
@@ -97,7 +106,89 @@ function describeFromMarkdown(md: string): { name: string | null; excerpt: strin
   return { name, excerpt };
 }
 
+interface GitDaySession {
+  filePath: string;
+  date: string;
+  slug: string;
+  title: string;
+  branch: string | null;
+  commit: string;
+  summary: string;
+  changes: { path: string; description: string }[];
+  decisions: null;
+  remainingWork: null;
+  resumption: null;
+  wordCount: number;
+  tech: string[];
+  source: "git";
+}
+
+const gitAuthors = new Set((config.gitAuthors ?? []).map((a) => a.toLowerCase()));
+if (GIT_SESSIONS && gitAuthors.size === 0) {
+  console.error("--git-sessions needs gitAuthors in config/portfolio.json (author emails to include); refusing to ingest everyone's commits.");
+  process.exit(1);
+}
+
+/** One synthesized session per commit-day, mined from git history (newest-first log).
+ *  Only commits whose author email is in config.gitAuthors count. */
+function sessionsFromGitLog(projPath: string, slug: string): GitDaySession[] {
+  let log: string;
+  try {
+    log = execFileSync(
+      "git",
+      ["log", "--no-merges", "--date=short", "--pretty=format:%x1e%H%x1f%ad%x1f%ae%x1f%s", "--name-only"],
+      { cwd: projPath, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
+    );
+  } catch {
+    return []; // empty repo or git error — nothing to synthesize
+  }
+  let branch: string | null = null;
+  try {
+    branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: projPath, encoding: "utf8" }).trim() || null;
+  } catch {
+    /* detached/unborn HEAD */
+  }
+
+  const byDay = new Map<string, { lastHash: string; subjects: string[]; files: Set<string> }>();
+  for (const rec of log.split("\x1e")) {
+    if (!rec.trim()) continue;
+    const [head, ...fileLines] = rec.split("\n");
+    const [hash, date, email, subject] = head.split("\x1f");
+    if (!hash || !/^\d{4}-\d{2}-\d{2}$/.test(date ?? "")) continue;
+    if (!gitAuthors.has((email ?? "").toLowerCase())) continue;
+    let day = byDay.get(date);
+    if (!day) byDay.set(date, (day = { lastHash: hash, subjects: [], files: new Set() }));
+    if (subject) day.subjects.unshift(subject.trim()); // log is newest-first; keep chronological order
+    for (const f of fileLines) if (f.trim()) day.files.add(f.trim());
+  }
+
+  return [...byDay.entries()].map(([date, day]) => {
+    const subjects = [...new Set(day.subjects)];
+    const summary =
+      `${day.subjects.length} commit${day.subjects.length === 1 ? "" : "s"} on ${date}:\n` +
+      subjects.slice(0, 30).map((s) => `- ${s}`).join("\n");
+    const files = [...day.files].slice(0, 20);
+    return {
+      filePath: `git://${slug}/${date}`,
+      date,
+      slug: `${date}-git`,
+      title: subjects[0] + (subjects.length > 1 ? ` (+${subjects.length - 1} more)` : ""),
+      branch,
+      commit: day.lastHash,
+      summary,
+      changes: files.map((f) => ({ path: f, description: "" })),
+      decisions: null,
+      remainingWork: null,
+      resumption: null,
+      wordCount: summary.split(/\s+/).length,
+      tech: extractTech(summary, files),
+      source: "git" as const,
+    };
+  });
+}
+
 let totalSessions = 0;
+let totalGitSessions = 0;
 let totalProjects = 0;
 const problems: string[] = [];
 
@@ -135,9 +226,12 @@ for (const root of config.roots) {
         fs.existsSync(path.join(projPath, "compose.yml")),
     });
 
+    const isFork = config.forks.includes(slug);
+    const isGit = fs.existsSync(path.join(projPath, ".git"));
+
     // --- sessions ---
     const sessionsDir = path.join(projPath, ".planning", "sessions");
-    type Parsed = ReturnType<typeof parseSession> & { filePath: string; tech: string[] };
+    type Parsed = ReturnType<typeof parseSession> & { filePath: string; tech: string[]; source: "wrapup" | "git" };
     const parsed: Parsed[] = [];
     if (fs.existsSync(sessionsDir)) {
       for (const f of fs.readdirSync(sessionsDir).sort()) {
@@ -150,16 +244,41 @@ for (const root of config.roots) {
             [p.summary ?? "", p.decisions ?? "", p.changes.map((c) => c.description).join("\n")].join("\n"),
             p.changes.map((c) => c.path)
           );
-          parsed.push({ ...p, filePath, tech });
+          parsed.push({ ...p, filePath, tech, source: "wrapup" });
         } catch (e) {
           problems.push(`${filePath}: ${(e as Error).message}`);
         }
       }
     }
 
+    // fall back to commit history for own git projects with no session log (forks
+    // are skipped — their history is upstream's, not portfolio work)
+    const hasWrapupSessions = parsed.length > 0;
+    if (GIT_SESSIONS && !hasWrapupSessions && isGit && !isFork) {
+      const synthesized = sessionsFromGitLog(projPath, slug);
+      parsed.push(...synthesized);
+      totalGitSessions += synthesized.length;
+    }
+    const gitFilePaths = new Set(parsed.filter((p) => p.source === "git").map((p) => p.filePath));
+
     const dates = parsed.map((p) => p.date).filter(Boolean).sort() as string[];
     const sessionTech = new Set<string>(manifestTech);
     for (const p of parsed) for (const t of p.tech) sessionTech.add(t);
+    if (!GIT_SESSIONS && !hasWrapupSessions) {
+      // sticky git-derived sessions from an earlier --git-sessions run still count
+      const kept = db
+        .prepare(
+          `SELECT tech FROM sessions WHERE source='git' AND project_id=(SELECT id FROM projects WHERE slug=?)`
+        )
+        .all(slug) as { tech: string }[];
+      for (const row of kept) {
+        try {
+          for (const t of JSON.parse(row.tech) as string[]) sessionTech.add(t);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
 
     const info = upsertProject.run({
       slug,
@@ -168,8 +287,8 @@ for (const root of config.roots) {
       name: fromReadme.name ?? fromClaude.name ?? slug,
       description: fromReadme.excerpt ?? fromClaude.excerpt ?? null,
       readme_excerpt: fromReadme.excerpt,
-      is_fork: config.forks.includes(slug) ? 1 : 0,
-      is_git: fs.existsSync(path.join(projPath, ".git")) ? 1 : 0,
+      is_fork: isFork ? 1 : 0,
+      is_git: isGit ? 1 : 0,
       group_slug: groupOf.get(slug) ?? null,
       tech: JSON.stringify([...sessionTech].sort()),
       first_session: dates[0] ?? null,
@@ -184,6 +303,20 @@ for (const root of config.roots) {
         : (db.prepare("SELECT id FROM projects WHERE slug=?").get(slug) as { id: number }).id;
 
     db.transaction(() => {
+      // a real session log supersedes any previously synthesized git sessions; a
+      // --git-sessions refresh drops days that no longer qualify (e.g. after the
+      // author filter changed) without touching surviving rows' enrichments
+      if (hasWrapupSessions) {
+        db.prepare("DELETE FROM sessions WHERE project_id=? AND source='git'").run(projectId);
+      } else if (GIT_SESSIONS) {
+        const old = db.prepare("SELECT id, file_path FROM sessions WHERE project_id=? AND source='git'").all(projectId) as {
+          id: number;
+          file_path: string;
+        }[];
+        for (const row of old) {
+          if (!gitFilePaths.has(row.file_path)) db.prepare("DELETE FROM sessions WHERE id=?").run(row.id);
+        }
+      }
       for (const p of parsed) {
         upsertSession.run({
           project_id: projectId,
@@ -200,6 +333,7 @@ for (const root of config.roots) {
           resumption: p.resumption,
           word_count: p.wordCount,
           tech: JSON.stringify(p.tech),
+          source: p.source,
         });
         totalSessions++;
       }
@@ -207,8 +341,11 @@ for (const root of config.roots) {
   }
 }
 
-// prune sessions whose files vanished
-const stale = db.prepare("SELECT id, file_path FROM sessions").all() as { id: number; file_path: string }[];
+// prune sessions whose files vanished (git-derived rows have no file on disk — keep them)
+const stale = db.prepare("SELECT id, file_path FROM sessions WHERE source != 'git'").all() as {
+  id: number;
+  file_path: string;
+}[];
 let pruned = 0;
 for (const s of stale) {
   if (!fs.existsSync(s.file_path)) {
@@ -217,10 +354,24 @@ for (const s of stale) {
   }
 }
 
+// recount from the DB so sticky git-derived sessions stay reflected in project stats
+db.exec(`UPDATE projects SET
+  session_count = (SELECT COUNT(*) FROM sessions s WHERE s.project_id = projects.id),
+  first_session = (SELECT MIN(s.date) FROM sessions s WHERE s.project_id = projects.id),
+  last_session  = (SELECT MAX(s.date) FROM sessions s WHERE s.project_id = projects.id)`);
+
 rebuildFts(db);
 db.prepare("INSERT INTO meta(key,value) VALUES('last_ingest', datetime('now')) ON CONFLICT(key) DO UPDATE SET value=datetime('now')").run();
 
-console.log(`Ingest complete: ${totalProjects} projects, ${totalSessions} sessions upserted, ${pruned} pruned.`);
+console.log(
+  `Ingest complete: ${totalProjects} projects, ${totalSessions} sessions upserted` +
+    (GIT_SESSIONS ? ` (${totalGitSessions} synthesized from git)` : "") +
+    `, ${pruned} pruned.`
+);
+const keptGit = (db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE source='git'").get() as { n: number }).n;
+if (!GIT_SESSIONS && keptGit > 0) {
+  console.log(`Note: ${keptGit} git-derived sessions kept from an earlier --git-sessions run (re-run with the flag to refresh).`);
+}
 if (problems.length) {
   console.log(`Problems (${problems.length}):`);
   for (const p of problems.slice(0, 20)) console.log("  " + p);

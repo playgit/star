@@ -35,6 +35,7 @@ export interface SessionRow {
   resumption: string | null;
   word_count: number;
   tech: string;
+  source: "wrapup" | "git";
   headline: string | null;
   value_bullets: string | null;
   project_slug?: string;
@@ -74,12 +75,14 @@ export function getDailyCounts(projectId?: number): Map<string, number> {
   return new Map(rows.map((r) => [r.date, r.n]));
 }
 
+export type ProjectSort = "activity" | "recent" | "oldest" | "name";
+
 export interface ProjectFilter {
   q?: string;
   category?: string;
   tech?: string;
   includeForks?: boolean;
-  sort?: "activity" | "recent" | "name";
+  sort?: ProjectSort;
 }
 
 export function getProjects(filter: ProjectFilter = {}): ProjectRow[] {
@@ -112,6 +115,7 @@ export function getProjects(filter: ProjectFilter = {}): ProjectRow[] {
     rows.sort((a, b) => {
       if (sort === "name") return a.name.localeCompare(b.name);
       if (sort === "recent") return (b.last_session ?? "").localeCompare(a.last_session ?? "");
+      if (sort === "oldest") return (a.first_session ?? "9999").localeCompare(b.first_session ?? "9999");
       return b.session_count - a.session_count || a.name.localeCompare(b.name);
     });
   }

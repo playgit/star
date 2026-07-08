@@ -73,6 +73,11 @@ export function SessionItem({
           </span>
         ) : null}
         <span className="truncate text-[14px] font-medium text-ink group-hover:text-accent">{session.title}</span>
+        {session.source === "git" ? (
+          <span className="shrink-0 rounded border border-hairline px-1.5 text-[10px] uppercase tracking-wide text-ink-3">
+            git
+          </span>
+        ) : null}
       </div>
       {session.snippet ? (
         <p

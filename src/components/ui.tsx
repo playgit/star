@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CategoryIcon } from "./icons";
+import { CategoryIcon, categoryColor } from "./icons";
 
 export function StatTile({
   label,
@@ -37,8 +37,12 @@ export function TechChip({ tech, link = true }: { tech: string; link?: boolean }
 
 export function CategoryBadge({ category }: { category: string | null }) {
   if (!category) return null;
+  const { fg, bg } = categoryColor(category);
   return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
+    <span
+      style={{ color: fg, backgroundColor: bg }}
+      className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium"
+    >
       <CategoryIcon category={category} className="size-3 shrink-0" />
       {category}
     </span>

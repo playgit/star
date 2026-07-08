@@ -1,10 +1,17 @@
-import { getProjects, getCategories, getWeeklyActivity, getTechStats } from "@/lib/queries";
+import { getProjects, getCategories, getWeeklyActivity, getTechStats, type ProjectSort } from "@/lib/queries";
 import { ProjectCard } from "@/components/cards";
-import { CategoryIcon } from "@/components/icons";
+import { CategoryIcon, categoryColor } from "@/components/icons";
 import { MagnifyingGlassIcon, XMarkIcon } from "@heroicons/react/16/solid";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
+
+const SORTS: { value: ProjectSort; label: string }[] = [
+  { value: "activity", label: "Most active" },
+  { value: "recent", label: "Recently updated" },
+  { value: "oldest", label: "Oldest first" },
+  { value: "name", label: "A–Z" },
+];
 
 export default async function ProjectsPage({
   searchParams,
@@ -13,12 +20,13 @@ export default async function ProjectsPage({
 }) {
   const params = await searchParams;
   const includeForks = params.forks === "1";
+  const sort = SORTS.some((s) => s.value === params.sort) ? (params.sort as ProjectSort) : "activity";
   const projects = getProjects({
     q: params.q,
     category: params.category,
     tech: params.tech,
     includeForks,
-    sort: (params.sort as "activity" | "recent" | "name") ?? "activity",
+    sort,
   });
   const categories = getCategories();
   const topTech = getTechStats().slice(0, 12);
@@ -37,6 +45,8 @@ export default async function ProjectsPage({
         <form action="/projects" method="get" className="flex items-center gap-2">
           {params.category ? <input type="hidden" name="category" value={params.category} /> : null}
           {params.tech ? <input type="hidden" name="tech" value={params.tech} /> : null}
+          {params.forks ? <input type="hidden" name="forks" value={params.forks} /> : null}
+          {params.sort ? <input type="hidden" name="sort" value={params.sort} /> : null}
           <span className="relative">
             <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
             <input
@@ -58,10 +68,23 @@ export default async function ProjectsPage({
             active={params.category === c.category}
             label={`${c.category} (${c.n})`}
             icon={<CategoryIcon category={c.category} className="size-3 shrink-0" />}
+            color={categoryColor(c.category)}
           />
         ))}
         <span className="mx-2 h-4 w-px bg-hairline" />
         <FilterChip href={qs({ forks: includeForks ? undefined : "1" })} active={includeForks} label="include forks" />
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="text-ink-3">Sort</span>
+        {SORTS.map((s) => (
+          <FilterChip
+            key={s.value}
+            href={qs({ sort: s.value === "activity" ? undefined : s.value })}
+            active={sort === s.value}
+            label={s.label}
+          />
+        ))}
       </div>
 
       {params.tech ? (
@@ -96,15 +119,30 @@ export default async function ProjectsPage({
   );
 }
 
-function FilterChip({ href, active, label, icon }: { href: string; active: boolean; label: string; icon?: React.ReactNode }) {
+function FilterChip({
+  href,
+  active,
+  label,
+  icon,
+  color,
+}: {
+  href: string;
+  active: boolean;
+  label: string;
+  icon?: React.ReactNode;
+  color?: { fg: string; bg: string };
+}) {
   return (
     <Link
       href={href}
+      style={active && color ? { color: color.fg, backgroundColor: color.bg } : undefined}
       className={`inline-flex items-center gap-1 rounded-full px-3 py-1 transition-colors ${
-        active ? "bg-accent-soft font-medium text-accent" : "border border-hairline bg-surface-1 text-ink-2 hover:text-ink"
+        active
+          ? `font-medium ${color ? "" : "bg-accent-soft text-accent"}`
+          : "border border-hairline bg-surface-1 text-ink-2 hover:text-ink"
       }`}
     >
-      {icon}
+      {icon && color && !active ? <span style={{ color: color.fg }} className="inline-flex">{icon}</span> : icon}
       {label}
     </Link>
   );
