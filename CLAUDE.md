@@ -13,6 +13,9 @@ npm run ingest     # scan + parse + load DB (deterministic, safe to re-run)
 npm run enrich     # LLM pass via LM Studio (resumable; --force / --limit N / --sessions-only)
 npm run lint       # eslint
 npx tsc --noEmit   # typecheck
+
+npm run deploy     # push code → devserver internal remote → rebuild container
+npm run push:db    # ship freshly-enriched data/star.db to the devserver + reload
 ```
 
 ## Architecture in one breath
@@ -39,10 +42,41 @@ scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio
   credential/blob/HTML lines and any change there must keep those filters.
 - **Enriched columns are owned by enrich, not ingest** — ingest upserts must never
   overwrite `headline/value_bullets/tagline/overview/category/enriched_at`.
+- **`ingest` before `enrich`, always** — new session files enter the DB only via `ingest`, and
+  `enrich` only touches rows with `enriched_at IS NULL`. So `enrich` silently does nothing when the
+  DB is stale (new `.md` on disk, not yet ingested) or already fully enriched — it is NOT broken.
+  Check disk↔DB drift by comparing the on-disk session-file count (`*.md`, excluding `*.local.md`)
+  against `SELECT COUNT(*) FROM sessions`.
 - Data quirk: the lone 2025-02-25 session (it-assets) is a suspected typo for 2026-02-25;
   kept as found, and the overview contribution graph caps at 53 weeks because of it.
 - `better-sqlite3` is a native module: it needs `serverExternalPackages` in
   `next.config.ts`, and it does not load under Bun (run DB one-liners with `node -e`).
+
+## Deployment (devserver)
+
+Deployed as Docker on the devserver (`kampoc.gsq.internal:3050`), **front-end + read-only DB
+only** — `ingest`/`enrich` never run there. The enriched `data/star.db` is the sole artifact
+shipped from the laptop. Two clean channels, both one command:
+
+- **Code → git**: `npm run deploy` pushes to the internal remote
+  `git@git.internal.ru.com:kstar/star.git` (laptop remote `devserver`; every box app uses this
+  host), then ssh-rebuilds `~/_Dev/star` with `docker compose up -d --build`.
+- **Data → rsync** (not git — `data/` is gitignored): `npm run push:db` snapshots
+  (`sqlite3 .backup`), converts to `journal_mode=DELETE`, rsyncs, atomic-swaps, restarts the
+  container. This is the "push new enrichments" button: `ingest && enrich && push:db`.
+
+Gotchas (hard-won — do not rediscover):
+- **Read-only serve**: the container sets `STAR_READONLY=1`, so `getDb()` opens
+  `{ readonly: true, fileMustExist: true }` — no WAL/schema-init. `push-db.sh` MUST rewrite the
+  snapshot to `journal_mode=DELETE`: a WAL-mode file on a `:ro` mount throws `SQLITE_CANTOPEN`
+  (it can't create the `-shm` sidecar). Local dev only "works" as WAL because sidecars exist on disk.
+- **`output: "standalone"`** in `next.config.ts` is required for the image (traces the native
+  `better-sqlite3` binary in). Build inside Docker on linux — never copy the mac `.node`.
+- **TLS route is a MANUAL step**: `python3 ~/setup-tls-gateway.py add` on the box (the home-dir
+  copy is canonical, not the stale `~/_Dev/it-assets/` one). Select ONLY `star-web-1 :3050`. It
+  rewrites the box's `docker-compose.yml` to strip the host-port line — reconcile before the next
+  `git pull` so they don't fight.
+- Image excludes `scripts/` + `config/` (`.dockerignore`); the runtime never imports them.
 
 ## Conventions
 

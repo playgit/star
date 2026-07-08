@@ -34,7 +34,22 @@ npm run dev                          # http://localhost:3000
 ```
 
 Re-run `ingest` any time — it upserts by file path, prunes sessions whose files vanished, and
-never touches LLM-enriched columns. New sessions then get picked up by the next `enrich` run.
+never touches LLM-enriched columns. **New session files enter the DB only via `ingest`, and only
+then can `enrich` see them — so after adding sessions the order is always `ingest` → `enrich`.**
+
+`enrich` only processes rows with `enriched_at IS NULL`, so it is a silent no-op when everything is
+already enriched *or* when new `.md` files on disk haven't been ingested yet. An `enrich` that
+"does nothing" is almost always the latter — run `ingest` first. To check whether the DB is in
+sync with disk, compare the on-disk session count to the DB rows:
+
+```bash
+# rough disk count (excludes *.local.md and the star repo itself)
+find ~/_Dev ~/_PRJ -path '*/.planning/sessions/*.md' ! -name '*.local.md' ! -path '*/star/*' | grep -v '/.obsidian/' | wc -l
+# DB rows
+node -e "console.log(require('better-sqlite3')('data/star.db',{readonly:true}).prepare('select count(*) c from sessions').get().c)"
+```
+
+If the numbers differ, run `ingest`.
 
 ## Configuration — `config/portfolio.json`
 
@@ -68,6 +83,28 @@ never touches LLM-enriched columns. New sessions then get picked up by the next 
 - `/day/[date]` — everything done on one day
 - `/search` — FTS5 full-text search with `<mark>` snippets, per-project filter
 - `/tech` — technology usage ranked by session mentions
+
+## Deployment
+
+Star is deployed to the devserver (`kampoc.gsq.internal`) as a Docker container serving **only the
+front-end + a read-only copy of the database**, so it can be viewed by others on the internal
+network. Ingest and LLM enrichment stay on the laptop — the enriched `data/star.db` is the only
+thing that ever ships to the server. There are two independent, one-command channels:
+
+```bash
+npm run deploy     # CODE: git push to the internal remote → rebuild the container on the box
+npm run push:db    # DATA: ship a fresh data/star.db + reload  (run after ingest + enrich)
+```
+
+Everyday flow to publish new work: `npm run ingest && npm run enrich && npm run push:db`.
+
+The container (`docker-compose.yml`, a `next build --output standalone` image) opens the DB
+read-only (`STAR_READONLY=1`) and never writes it, so `push:db` can atomically swap the file and
+restart in a couple of seconds. Because `data/` is gitignored and fully regenerable, it travels by
+rsync, not git. Code lives in git (internal remote `git@git.internal.ru.com:kstar/star.git`).
+TLS/routing is handled once via the shared `~/setup-tls-gateway.py` on the box
+(`https://kampoc.gsq.internal:3050`). See `CLAUDE.md` → **Deployment (devserver)** for the
+read-only/WAL gotcha and the gateway step.
 
 ## Data notes
 
