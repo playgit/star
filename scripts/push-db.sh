@@ -20,8 +20,12 @@ cd "$(dirname "$0")/.."
 SNAP="$(mktemp -t star-push).db"
 trap 'rm -f "$SNAP"' EXIT
 
-echo "▸ Snapshotting $LOCAL_DB (consistent, WAL-free copy)…"
+echo "▸ Snapshotting $LOCAL_DB (consistent copy)…"
 sqlite3 "$LOCAL_DB" ".backup '$SNAP'"
+# The dashboard opens the DB read-only on a :ro mount; a WAL-mode file would
+# need to create a -shm sidecar and fail with SQLITE_CANTOPEN. Rewrite the
+# snapshot to rollback-journal mode so it opens read-only with no sidecars.
+sqlite3 "$SNAP" "PRAGMA journal_mode=DELETE;" >/dev/null
 
 echo "▸ Uploading to $DEVBOX:$REMOTE_DIR/data/star.db.new…"
 ssh "$DEVBOX" "mkdir -p $REMOTE_DIR/data"
