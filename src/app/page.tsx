@@ -19,7 +19,7 @@ export default function Overview() {
   return (
     <div className="flex flex-col gap-10">
       <section>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Everything I’ve worked on</h1>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Everything I’ve worked on <span className="text-ink-2">(that’s tracked in git)</span></h1>
         <p className="mt-1 text-[14px] text-ink-2">
           {stats.sessions} logged work sessions across {stats.projects} projects, {stats.first} → {stats.last}.
         </p>
