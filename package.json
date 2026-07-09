@@ -11,6 +11,7 @@
     "ingest:git": "tsx scripts/ingest.ts --git-sessions",
     "enrich": "tsx scripts/enrich.ts",
     "push:db": "bash scripts/push-db.sh",
+    "sync": "bash scripts/sync-data.sh",
     "deploy": "bash scripts/deploy.sh"
   },
   "dependencies": {

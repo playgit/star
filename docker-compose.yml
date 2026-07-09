@@ -4,10 +4,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    ports:
-      # Host port → the TLS gateway discovers the container by this port.
-      # Also a direct-access fallback: http://<host>:3050
-      - "3050:3000"
+    # No host port: the shared TLS gateway proxies to this container on its
+    # internal :3000 and publishes https://<host>:3050. `~/setup-tls-gateway.py`
+    # on the box owns that route (a manual step) and strips any host-port line,
+    # so we keep this file network-only to stay in sync — do not re-add `ports:`.
     volumes:
       # DB artifact shipped from the laptop (scripts/push-db.sh). Read-only:
       # the app opens it read-only (STAR_READONLY=1) so no WAL sidecars, and

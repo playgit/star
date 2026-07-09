@@ -12,10 +12,13 @@ set -euo pipefail
 REMOTE="${1:-devserver}"
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 
-echo "▸ Pushing $BRANCH → $REMOTE…"
-git push "$REMOTE" "$BRANCH"
+# NB: brace expansions + ASCII '...' are deliberate. macOS bash 3.2 under `set -u`
+# merges a following multibyte char (e.g. a Unicode ellipsis) into the variable
+# name and dies with "unbound variable"; ${VAR} terminates the name cleanly.
+echo "> Pushing ${BRANCH} to ${REMOTE}..."
+git push "${REMOTE}" "${BRANCH}"
 
-echo "▸ Rebuilding on devserver…"
+echo "> Rebuilding on devserver..."
 ssh devserver 'cd ~/_Dev/star && git pull && docker compose up -d --build'
 
-echo "✓ Deployed. Live at https://kampoc.gsq.internal:3050"
+echo "OK Deployed. Live at https://kampoc.gsq.internal:3050"
