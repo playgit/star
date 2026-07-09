@@ -20,6 +20,9 @@ LOCAL_DB="data/star.db"
 
 # Count on-disk session files (canonical location: each project's
 # .planning/sessions/). *.local.md are credentials and never ingested.
+# NB: this is a "did my new files get picked up?" delta signal, not a 1:1 check —
+# the DB row count is normally HIGHER because git-derived sessions have no .md.
+# Watch the disk count change across ingest, not disk-vs-DB parity.
 disk_count() {
   find /Users/kstar/_Dev /Users/kstar/_PRJ \
     -type f -path '*/.planning/sessions/*.md' ! -name '*.local.md' 2>/dev/null | wc -l | tr -d ' '
@@ -41,10 +44,10 @@ fi
 echo "  OK."
 
 # --- 1. Ingest ------------------------------------------------------------------
-echo "> Disk vs DB before ingest:  $(disk_count) session files on disk, $(db_count) rows in DB"
+echo "> Sessions before ingest:  $(disk_count) *.md on disk | $(db_count) rows in DB (DB >= disk: git-derived have no file)"
 echo "> [1/3] Ingesting session files ..."
 npm run ingest
-echo "> Disk vs DB after ingest:   $(disk_count) session files on disk, $(db_count) rows in DB"
+echo "> Sessions after ingest:   $(disk_count) *.md on disk | $(db_count) rows in DB"
 
 # --- 2. Enrich ------------------------------------------------------------------
 # enrich only touches rows with enriched_at IS NULL; it's a no-op (not broken)
