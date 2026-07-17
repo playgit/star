@@ -16,4 +16,12 @@ services:
     environment:
       - STAR_DB_PATH=/app/data/star.db
       - STAR_READONLY=1
+      # Copilot -> wanda-gpu-2 LiteLLM proxy (OpenAI-compatible, LAN/VPN only).
+      # config/ is .dockerignore'd, so the container gets copilot config from env
+      # only. The key is NOT committed: put COPILOT_API_KEY=sk-... in ~/_Dev/star/.env
+      # on the box (gitignored); compose interpolates it here.
+      - COPILOT_LLM_URL=https://wanda-gpu-2.lat.internal.ru.com/v1
+      - COPILOT_MODEL=chat
+      - COPILOT_DISABLE_THINKING=1
+      - COPILOT_API_KEY=${COPILOT_API_KEY:?set COPILOT_API_KEY in ~/_Dev/star/.env on the box}
     restart: unless-stopped

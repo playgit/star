@@ -36,11 +36,11 @@
   },
   "copilot": {
     "enabled": true,
-    "baseUrl": "http://localhost:1235/v1",
-    "model": "google/gemma-4-26b-a4b-qat",
+    "baseUrl": "https://wanda-gpu-2.lat.internal.ru.com/v1",
+    "model": "chat",
     "maxTokens": 2048,
     "temperature": 0.2,
     "timeoutMs": 120000,
-    "disableThinking": false
+    "disableThinking": true
   }
 }

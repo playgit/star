@@ -91,6 +91,14 @@ export function CopilotDrawer() {
     if (open && view === "chat") textareaRef.current?.focus();
   }, [open, view]);
 
+  // Auto-grow the composer to fit its content (up to the CSS max-height, then it scrolls).
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [input, open, view]);
+
   // Ask-button / chip prefill (does not auto-send).
   useEffect(() => {
     if (open && pendingPrompt !== null) {
@@ -347,7 +355,7 @@ export function CopilotDrawer() {
                 }}
                 rows={1}
                 placeholder="Ask about your portfolio…"
-                className="max-h-32 flex-1 resize-none bg-transparent text-sm text-ink outline-none placeholder:text-ink-3"
+                className="max-h-48 flex-1 resize-none overflow-y-auto bg-transparent text-sm leading-6 text-ink outline-none placeholder:text-ink-3"
               />
               {streaming ? (
                 <button
