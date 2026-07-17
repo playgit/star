@@ -4,6 +4,8 @@ import { getProject, getProjectSessions, getDailyCounts, getProjects } from "@/l
 import { ContributionGraph } from "@/components/ContributionGraph";
 import { SectionHeading, TechChip, CategoryBadge } from "@/components/ui";
 import { SessionItem, parseJsonArray } from "@/components/cards";
+import { RegisterEntity } from "@/components/copilot/RegisterEntity";
+import { AskButton } from "@/components/copilot/AskButton";
 import { CalendarDaysIcon, CheckCircleIcon, FolderIcon, MinusCircleIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +23,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
 
   return (
     <div className="flex flex-col gap-8">
+      <RegisterEntity kind="project" id={project.id} name={project.name} />
       <nav className="text-xs text-ink-3">
         <Link href="/projects" className="hover:text-ink">
           Projects
@@ -33,6 +36,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
           <h1 className="text-2xl font-semibold tracking-tight text-ink">{project.name}</h1>
           <CategoryBadge category={project.category} />
           {project.is_fork ? <span className="text-[11px] uppercase tracking-wide text-ink-3">vendored fork</span> : null}
+          <AskButton prompt={`Summarise the project "${project.name}" (slug ${project.slug}).`} label={`Ask about ${project.name}`} />
         </div>
         {project.tagline ? <p className="text-[15px] text-ink-2">{project.tagline}</p> : null}
         {project.overview ? (

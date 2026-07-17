@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { getSession } from "@/lib/queries";
 import { SectionHeading, TechChip } from "@/components/ui";
 import { parseJsonArray } from "@/components/cards";
+import { RegisterEntity } from "@/components/copilot/RegisterEntity";
+import { AskButton } from "@/components/copilot/AskButton";
 import { CalendarDaysIcon, HashtagIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +26,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8">
+      <RegisterEntity kind="session" id={session.id} name={session.title ?? `Session ${session.id}`} />
       <nav className="text-xs text-ink-3">
         <Link href="/projects" className="hover:text-ink">
           Projects
@@ -52,7 +55,12 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             <span className="rounded border border-hairline px-1.5 uppercase tracking-wide">derived from git history</span>
           ) : null}
         </div>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">{session.title}</h1>
+        <div className="mt-2 flex items-start gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">{session.title}</h1>
+          <span className="mt-1.5">
+            <AskButton prompt={`Summarise session ${session.id} ("${session.title}") on ${session.date}.`} label="Ask about this session" />
+          </span>
+        </div>
         {session.headline ? <p className="mt-2 text-[15px] text-accent">{session.headline}</p> : null}
       </header>
 

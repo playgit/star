@@ -33,5 +33,14 @@
     "baseUrl": "http://localhost:1235/v1",
     "model": "google/gemma-4-26b-a4b-qat",
     "embeddingModel": "text-embedding-nomic-embed-text-v1.5"
+  },
+  "copilot": {
+    "enabled": true,
+    "baseUrl": "http://localhost:1235/v1",
+    "model": "google/gemma-4-26b-a4b-qat",
+    "maxTokens": 2048,
+    "temperature": 0.2,
+    "timeoutMs": 120000,
+    "disableThinking": false
   }
 }

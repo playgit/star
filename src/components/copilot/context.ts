@@ -1,0 +1,62 @@
+/**
+ * Route -> page descriptor. `label` is a short chip; `context` is the one-line, model-facing
+ * descriptor carrying ids/slugs so the model resolves data with its own read tools (never
+ * serialize page data into the context string). Detail pages register an entity so the
+ * descriptor can carry the human name, not just an id from the URL.
+ */
+import type { PageEntity } from "./types";
+
+const CONTEXT_MAX = 500;
+
+export interface PageDescriptor {
+  label: string;
+  context: string;
+}
+
+export function describePage(pathname: string, entity: PageEntity | null): PageDescriptor {
+  // Project detail: /projects/<slug>
+  const proj = pathname.match(/^\/projects\/([^/]+)$/);
+  if (proj) {
+    const slug = decodeURIComponent(proj[1]);
+    const name = entity?.kind === "project" ? entity.name : slug;
+    return {
+      label: `Project: ${name}`,
+      context: `the detail page of project "${name}" (slug=${slug}); resolve with get_project.`,
+    };
+  }
+
+  // Session detail: /sessions/<id>
+  const sess = pathname.match(/^\/sessions\/(\d+)$/);
+  if (sess) {
+    const id = sess[1];
+    const name = entity?.kind === "session" ? entity.name : `session ${id}`;
+    return {
+      label: `Session #${id}`,
+      context: `the detail page of session "${name}" (id=${id}); resolve with get_session.`,
+    };
+  }
+
+  // Day: /day/<date>
+  const day = pathname.match(/^\/day\/(\d{4}-\d{2}-\d{2})$/);
+  if (day) {
+    return {
+      label: `Day: ${day[1]}`,
+      context: `the page listing all sessions on ${day[1]}; resolve with sessions_on_date.`,
+    };
+  }
+
+  if (pathname === "/projects")
+    return { label: "Projects", context: "the projects list page; use search_projects / list_categories." };
+  if (pathname === "/tech")
+    return { label: "Technologies", context: "the technologies ranking page; use tech_stats." };
+  if (pathname === "/search")
+    return { label: "Search", context: "the session search page; use search_sessions." };
+  if (pathname === "/")
+    return { label: "Overview", context: "the portfolio overview page (stats + contribution graph); use get_stats." };
+
+  return { label: "Star", context: `the page at ${pathname}.` };
+}
+
+export function clampContext(context: string): string {
+  return context.slice(0, CONTEXT_MAX);
+}

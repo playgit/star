@@ -3,6 +3,8 @@ import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/16/solid";
 import { notFound } from "next/navigation";
 import { getSessionsOnDate } from "@/lib/queries";
 import { SessionItem } from "@/components/cards";
+import { RegisterEntity } from "@/components/copilot/RegisterEntity";
+import { AskButton } from "@/components/copilot/AskButton";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,7 @@ export default async function DayPage({ params }: { params: Promise<{ date: stri
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
+      <RegisterEntity kind="day" id={date} name={date} />
       <nav className="flex items-center justify-between text-xs text-ink-3">
         <Link href={`/day/${prev}`} className="inline-flex items-center gap-1 hover:text-ink">
           <ChevronLeftIcon className="size-4" aria-hidden="true" />
@@ -38,7 +41,10 @@ export default async function DayPage({ params }: { params: Promise<{ date: stri
       </nav>
 
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">{weekday}</h1>
+        <div className="flex items-center gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">{weekday}</h1>
+          <AskButton prompt={`What did I work on on ${date}?`} label="Ask about this day" />
+        </div>
         <p className="mt-1 text-sm text-ink-2">
           {sessions.length} session{sessions.length === 1 ? "" : "s"} across{" "}
           {new Set(sessions.map((s) => s.project_slug)).size} project(s)

@@ -3,6 +3,9 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
 import { CpuChipIcon, HomeIcon, MagnifyingGlassIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
 import { StarIcon } from "@heroicons/react/16/solid";
+import { CopilotProvider } from "@/components/copilot/CopilotProvider";
+import { CopilotDrawer } from "@/components/copilot/CopilotDrawer";
+import { CopilotLauncher } from "@/components/copilot/CopilotLauncher";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -35,6 +38,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
+        <CopilotProvider>
         <header className="sticky top-0 z-20 border-b border-hairline bg-page/85 backdrop-blur">
           <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-8 px-6">
             <Link href="/" className="flex items-center gap-2.5 text-ink">
@@ -65,6 +69,9 @@ export default function RootLayout({
             <span className="font-mono">local · sqlite · lm studio</span>
           </div>
         </footer>
+        <CopilotLauncher />
+        <CopilotDrawer />
+        </CopilotProvider>
       </body>
     </html>
   );
