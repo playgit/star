@@ -66,6 +66,14 @@ shipped from the laptop. Two clean channels, both one command:
   container. This is the "push new enrichments" button: `ingest && enrich && push:db`.
 
 Gotchas (hard-won — do not rediscover):
+- **Lockfiles written on macOS break the linux `npm ci`** (2026-07-21): npm omits lockfile
+  entries for optional deps it didn't select on the resolving platform, so a mac-updated
+  `package-lock.json` can be missing linux-only entries (`@emnapi/*` under wasm32-wasi
+  variants) — and `npm install` / `npm ci --dry-run` still pass on the Mac, hiding it.
+  `scripts/deploy.sh` preflights this in `node:22-slim` and self-heals (regenerate +
+  auto-commit) when local Docker is running; keep that preflight. The Dockerfile also
+  upgrades to npm 11 before `npm ci` (npm 10 in node:22-slim mishandles bundled optional
+  deps) — keep that too, and keep `IMAGE` in deploy.sh in sync with the Dockerfile base.
 - **Read-only serve**: the container sets `STAR_READONLY=1`, so `getDb()` opens
   `{ readonly: true, fileMustExist: true }` — no WAL/schema-init. `push-db.sh` MUST rewrite the
   snapshot to `journal_mode=DELETE`: a WAL-mode file on a `:ro` mount throws `SQLITE_CANTOPEN`

@@ -25,8 +25,17 @@ that ships there. Code ships via git; data ships via rsync — two independent c
 All three are one command and safe to re-run.
 
 ### `npm run deploy` — code
-`git push devserver main` then on the box `git pull && docker compose up -d --build`. The box's
-`docker-compose.yml` now matches git (network-only, see below), so the pull no longer conflicts.
+Four stages, all automatic:
+1. **Preflight — clean tree**: aborts if you have uncommitted changes (deploy ships HEAD only).
+2. **Preflight — lockfile**: validates `package-lock.json` inside `node:22-slim` (the build image).
+   If it's not linux-complete — the classic macOS-lockfile failure, see Troubleshooting — it
+   regenerates the lockfile in that image and auto-commits the fix. Needs local Docker running;
+   if Docker is down it warns and continues (the remote build then becomes your check).
+3. `git push devserver main`, then on the box `git pull && docker compose up -d --build`. The box's
+   `docker-compose.yml` matches git (network-only, see below), so the pull no longer conflicts.
+4. **Verify**: polls `https://localhost:3050` on the box until it returns HTTP 200 (up to ~10 s);
+   fails loudly with the `docker logs` command to run if it doesn't.
+
 Live at `https://kampoc.gsq.internal:3050`.
 
 ### `npm run push:db` — data only
@@ -67,6 +76,17 @@ deploy` no longer fight the gateway. Do **not** re-add a `ports:` block.
 
 ## Troubleshooting
 
+- **Remote build fails: `npm ci` → `Missing: <pkg> from lock file`** — the lockfile was last
+  updated on macOS. npm only records optional deps for platforms it's resolving on, so a
+  mac-written `package-lock.json` can omit linux-selected entries (seen 2026-07-21:
+  `@emnapi/*` under the wasm32-wasi tailwind variant). The trap: `npm install` and
+  `npm ci --dry-run` both pass on the Mac, so it looks fine locally. `npm run deploy` now
+  preflights and self-heals this (regenerates the lockfile in `node:22-slim`, auto-commits) —
+  so if you hit this error you almost certainly deployed with local Docker not running. Start
+  Docker and re-run `npm run deploy`. Manual fix, if ever needed: copy `package.json` +
+  `package-lock.json` to a temp dir, run
+  `docker run --rm -v "$PWD":/app -w /app node:22-slim sh -c 'npm i -g npm@11 && npm install --package-lock-only'`
+  there, copy the lockfile back, commit.
 - **`SQLITE_CANTOPEN` on the box** — a WAL-mode DB on a `:ro` mount can't create its `-shm` sidecar.
   `push-db.sh` rewrites the snapshot to `journal_mode=DELETE`; never ship a WAL file. Do not revert.
 - **LM Studio "works" but returns 404 / garbage** — you're hitting OrbStack on :1234. Use :1235.
