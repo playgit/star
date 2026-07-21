@@ -13,9 +13,18 @@ services:
       # the app opens it read-only (STAR_READONLY=1) so no WAL sidecars, and
       # enrichment pushes swap the file on the host then restart this service.
       - ./data:/app/data:ro
+      # wanda-gpu-2's cert is issued by an internal CA (BEL-Issuing-CA-G1-11) that
+      # node:22-slim's Mozilla-only bundle doesn't trust, so undici's fetch() throws
+      # SELF_SIGNED_CERT_IN_CHAIN ("fetch failed" in the copilot). The box's system
+      # bundle DOES include that CA — mount it read-only and point Node at it via
+      # NODE_EXTRA_CA_CERTS below (keeps full TLS verification; no insecure flag).
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/host-ca.crt:ro
     environment:
       - STAR_DB_PATH=/app/data/star.db
       - STAR_READONLY=1
+      # Trust the box's CA bundle (mounted above) so fetch() to the internal-CA
+      # HTTPS endpoints verifies instead of throwing SELF_SIGNED_CERT_IN_CHAIN.
+      - NODE_EXTRA_CA_CERTS=/etc/ssl/certs/host-ca.crt
       # Copilot -> wanda-gpu-2 LiteLLM proxy (OpenAI-compatible, LAN/VPN only).
       # config/ is .dockerignore'd, so the container gets copilot config from env
       # only. The key is NOT committed: put COPILOT_API_KEY=sk-... in ~/_Dev/star/.env
