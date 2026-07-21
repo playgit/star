@@ -2,8 +2,12 @@ import Link from "next/link";
 
 const DAY_MS = 86400000;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// weekday gutter labels — grid rows are Sun..Sat; GitHub-style shows Mon/Wed/Fri
+const WEEKDAYS = ["", "Mon", "", "Wed", "", "Fri", ""];
 const CELL = 11;
 const GAP = 3;
+const MONTH_ROW = 16; // height reserved for the month-label row (matches h-4)
+const GUTTER = 26; // width reserved for the weekday-label column
 
 function iso(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -75,38 +79,56 @@ export function ContributionGraph({
     }
   });
 
-  const width = weeks.length * (CELL + GAP) - GAP;
+  const gridWidth = weeks.length * (CELL + GAP) - GAP;
+  const width = GUTTER + gridWidth;
 
   return (
-    <div className="overflow-x-auto pb-1">
+    // paddingTop gives the upward tooltip headroom so it isn't clipped by overflow-x's
+    // implied overflow-y on the top (Sunday) row; the graph itself starts below it.
+    <div className="overflow-x-auto pb-1" style={{ paddingTop: 26 }}>
       <div style={{ width, minWidth: width }}>
-        <div className="relative h-4 text-[10px] text-ink-3" style={{ width }}>
-          {monthLabels.map((m) => (
-            <span key={m.col} className="absolute" style={{ left: m.col * (CELL + GAP) }}>
-              {m.label}
-            </span>
-          ))}
-        </div>
-        <div className="flex" style={{ gap: GAP }}>
-          {weeks.map((week, wi) => (
-            <div key={wi} className="flex flex-col" style={{ gap: GAP }}>
-              {week.map((day) => {
-                const style = {
-                  width: CELL,
-                  height: CELL,
-                  borderRadius: 3,
-                  background: day.inRange ? LEVEL_VARS[level(day.count)] : "transparent",
-                };
-                const tip = `${day.date} — ${day.count} session${day.count === 1 ? "" : "s"}`;
-                if (day.inRange && day.count > 0 && linkDays) {
-                  return (
-                    <Link key={day.date} href={`/day/${day.date}`} data-tip={tip} className="tip block transition-transform hover:scale-125" style={style} />
-                  );
-                }
-                return <div key={day.date} data-tip={day.inRange ? tip : undefined} className={day.inRange ? "tip" : ""} style={style} />;
-              })}
+        <div className="flex">
+          {/* weekday gutter, aligned to the day rows (below the month-label row) */}
+          <div
+            className="flex flex-col text-[9px] leading-none text-ink-3"
+            style={{ width: GUTTER, paddingTop: MONTH_ROW, gap: GAP }}
+          >
+            {WEEKDAYS.map((label, i) => (
+              <span key={i} className="flex items-center" style={{ height: CELL }}>
+                {label}
+              </span>
+            ))}
+          </div>
+          <div>
+            <div className="relative text-[10px] text-ink-3" style={{ width: gridWidth, height: MONTH_ROW }}>
+              {monthLabels.map((m) => (
+                <span key={m.col} className="absolute" style={{ left: m.col * (CELL + GAP) }}>
+                  {m.label}
+                </span>
+              ))}
             </div>
-          ))}
+            <div className="flex" style={{ gap: GAP }}>
+              {weeks.map((week, wi) => (
+                <div key={wi} className="flex flex-col" style={{ gap: GAP }}>
+                  {week.map((day) => {
+                    const style = {
+                      width: CELL,
+                      height: CELL,
+                      borderRadius: 3,
+                      background: day.inRange ? LEVEL_VARS[level(day.count)] : "transparent",
+                    };
+                    const tip = `${day.date} — ${day.count} session${day.count === 1 ? "" : "s"}`;
+                    if (day.inRange && day.count > 0 && linkDays) {
+                      return (
+                        <Link key={day.date} href={`/day/${day.date}`} data-tip={tip} className="tip block transition-transform hover:scale-125" style={style} />
+                      );
+                    }
+                    return <div key={day.date} data-tip={day.inRange ? tip : undefined} className={day.inRange ? "tip" : ""} style={style} />;
+                  })}
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
         <div className="mt-2 flex items-center justify-end gap-1.5 text-[10px] text-ink-3">
           <span>Less</span>
