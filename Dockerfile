@@ -8,7 +8,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 make g++ ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
-RUN npm ci
+# node:22-slim ships npm 10.9.x, which chokes on bundleDependencies of optional
+# packages (@tailwindcss/oxide-wasm32-wasi -> @emnapi/*) during `npm ci`.
+RUN npm install -g npm@11 && npm ci
 
 # ---- build: produce the standalone server bundle ----
 FROM node:22-slim AS build
