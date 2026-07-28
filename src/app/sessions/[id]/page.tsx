@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSession } from "@/lib/queries";
 import { SectionHeading, TechChip } from "@/components/ui";
+import { Markdown, MarkdownInline } from "@/components/markdown";
 import { parseJsonArray } from "@/components/cards";
 import { RegisterEntity } from "@/components/copilot/RegisterEntity";
 import { AskButton } from "@/components/copilot/AskButton";
@@ -56,7 +57,9 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           ) : null}
         </div>
         <div className="mt-2 flex items-start gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">{session.title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">
+            <MarkdownInline>{session.title}</MarkdownInline>
+          </h1>
           <span className="mt-1.5">
             <AskButton prompt={`Summarise session ${session.id} ("${session.title}") on ${session.date}.`} label="Ask about this session" />
           </span>
@@ -71,7 +74,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
             {bullets.map((b, i) => (
               <li key={i} className="flex gap-2.5 text-[14px] leading-relaxed text-ink-2">
                 <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-accent" />
-                {b}
+                <MarkdownInline>{b}</MarkdownInline>
               </li>
             ))}
           </ul>
@@ -81,7 +84,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       {session.summary ? (
         <section>
           <SectionHeading title="Session summary" />
-          <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink-2">{session.summary}</p>
+          <Markdown className="text-[14px] leading-relaxed">{session.summary}</Markdown>
         </section>
       ) : null}
 
@@ -94,7 +97,9 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
                 {changes.map((c, i) => (
                   <tr key={i} className="border-b border-hairline last:border-0">
                     <td className="whitespace-nowrap px-4 py-2 align-top font-mono text-xs text-ink-3">{c.path}</td>
-                    <td className="px-4 py-2 text-ink-2">{c.description}</td>
+                    <td className="px-4 py-2 text-ink-2">
+                      <MarkdownInline>{c.description}</MarkdownInline>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -106,14 +111,14 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
       {session.decisions ? (
         <section>
           <SectionHeading title="Decisions & rationale" />
-          <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink-2">{session.decisions}</p>
+          <Markdown className="text-[14px] leading-relaxed">{session.decisions}</Markdown>
         </section>
       ) : null}
 
       {session.remaining_work ? (
         <section>
           <SectionHeading title="Remaining work" />
-          <p className="whitespace-pre-wrap text-[14px] leading-relaxed text-ink-2">{session.remaining_work}</p>
+          <Markdown className="text-[14px] leading-relaxed">{session.remaining_work}</Markdown>
         </section>
       ) : null}
 

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getProject, getProjectSessions, getDailyCounts, getProjects } from "@/lib/queries";
 import { ContributionGraph } from "@/components/ContributionGraph";
 import { SectionHeading, TechChip, CategoryBadge } from "@/components/ui";
+import { Markdown, MarkdownInline } from "@/components/markdown";
 import { SessionItem, parseJsonArray } from "@/components/cards";
 import { RegisterEntity } from "@/components/copilot/RegisterEntity";
 import { AskButton } from "@/components/copilot/AskButton";
@@ -38,11 +39,15 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
           {project.is_fork ? <span className="text-[11px] uppercase tracking-wide text-ink-3">vendored fork</span> : null}
           <AskButton prompt={`Summarise the project "${project.name}" (slug ${project.slug}).`} label={`Ask about ${project.name}`} />
         </div>
-        {project.tagline ? <p className="text-[15px] text-ink-2">{project.tagline}</p> : null}
+        {project.tagline ? (
+          <p className="text-[15px] text-ink-2">
+            <MarkdownInline>{project.tagline}</MarkdownInline>
+          </p>
+        ) : null}
         {project.overview ? (
-          <p className="max-w-3xl text-[14px] leading-relaxed text-ink-2">{project.overview}</p>
+          <Markdown className="max-w-3xl text-[14px] leading-relaxed">{project.overview}</Markdown>
         ) : project.description ? (
-          <p className="max-w-3xl text-[14px] leading-relaxed text-ink-2">{project.description}</p>
+          <Markdown className="max-w-3xl text-[14px] leading-relaxed">{project.description}</Markdown>
         ) : null}
         <div className="flex flex-wrap gap-1.5 pt-1">
           {tech.map((t) => (

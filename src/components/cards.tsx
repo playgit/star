@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ProjectRow, SessionRow } from "@/lib/queries";
 import { Sparkline } from "./Sparkline";
 import { CategoryBadge } from "./ui";
+import { MarkdownInline, sanitizeSnippet, stripMarkdown } from "./markdown";
 import { categoryColor } from "./icons";
 
 export function parseJsonArray(s: string | null | undefined): string[] {
@@ -30,7 +31,7 @@ export function ProjectCard({ project, spark }: { project: ProjectRow; spark?: n
             {project.is_fork ? <span className="text-[10px] uppercase tracking-wide text-ink-3">fork</span> : null}
           </div>
           <p className="mt-1 line-clamp-2 text-[13px] leading-relaxed text-ink-2">
-            {project.tagline ?? project.description ?? "—"}
+            <MarkdownInline>{project.tagline ?? project.description ?? "—"}</MarkdownInline>
           </p>
         </div>
         <CategoryBadge category={project.category} />
@@ -75,7 +76,9 @@ export function SessionItem({
             {session.project_slug}
           </span>
         ) : null}
-        <span className="truncate text-[14px] font-medium text-ink group-hover:text-accent">{session.title}</span>
+        <span className="truncate text-[14px] font-medium text-ink group-hover:text-accent">
+          <MarkdownInline>{session.title}</MarkdownInline>
+        </span>
         {session.source === "git" ? (
           <span className="shrink-0 rounded border border-hairline px-1.5 text-[10px] uppercase tracking-wide text-ink-3">
             git
@@ -85,7 +88,7 @@ export function SessionItem({
       {session.snippet ? (
         <p
           className="mt-1 line-clamp-2 pl-[4.5rem] text-[13px] leading-relaxed text-ink-2"
-          dangerouslySetInnerHTML={{ __html: session.snippet }}
+          dangerouslySetInnerHTML={{ __html: sanitizeSnippet(session.snippet) }}
         />
       ) : (
         <p className="mt-1 line-clamp-2 pl-[4.5rem] text-[13px] leading-relaxed text-ink-2">
@@ -98,7 +101,7 @@ export function SessionItem({
 
 function firstSentence(text: string | null): string {
   if (!text) return "";
-  const clean = text.replace(/[*_`#]/g, "").replace(/\s+/g, " ").trim();
+  const clean = stripMarkdown(text);
   const m = clean.match(/^.{20,240}?[.!?](\s|$)/);
   return (m ? m[0] : clean.slice(0, 200)).trim();
 }

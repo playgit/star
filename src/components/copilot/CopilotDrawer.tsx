@@ -425,7 +425,7 @@ function MessageBubble({ message, streaming }: { message: CopilotMessage; stream
           {message.error}
         </div>
       ) : hasBody ? (
-        <div className="copilot-prose">
+        <div className="prose prose-sm">
           <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
         </div>
       ) : streaming ? (
