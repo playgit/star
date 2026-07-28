@@ -39,6 +39,21 @@ interface LoadedDoc {
 }
 
 let corpusCache: LoadedDoc[] | null = null;
+let corpusKey = "";
+
+/** Dev only: key the caches on the corpus mtimes so edits to help docs apply without restart. */
+function corpusFreshnessKey(): string {
+  if (process.env.NODE_ENV === "production") return "prod";
+  try {
+    return fs
+      .readdirSync(HELP_DIR)
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => `${f}:${fs.statSync(path.join(HELP_DIR, f)).mtimeMs}`)
+      .join("|");
+  } catch {
+    return "no-dir";
+  }
+}
 
 function splitSections(slug: string, title: string, body: string): HelpChunk[] {
   const chunks: HelpChunk[] = [];
@@ -56,7 +71,10 @@ function splitSections(slug: string, title: string, body: string): HelpChunk[] {
 }
 
 function loadCorpus(): LoadedDoc[] {
-  if (corpusCache) return corpusCache;
+  const key = corpusFreshnessKey();
+  if (corpusCache && key === corpusKey) return corpusCache;
+  corpusKey = key;
+  indexCache = null; // BM25 index derives from the corpus
   let files: string[] = [];
   try {
     files = fs.readdirSync(HELP_DIR).filter((f) => f.endsWith(".md"));
@@ -113,8 +131,8 @@ let indexCache: Bm25Index | null = null;
 const TITLE_WEIGHT = 4; // section + doc titles count several times over body text
 
 function buildIndex(): Bm25Index {
+  const corpus = loadCorpus(); // may invalidate indexCache in dev when docs changed
   if (indexCache) return indexCache;
-  const corpus = loadCorpus();
   const chunks: IndexedChunk[] = [];
   const df = new Map<string, number>();
   let totalLen = 0;

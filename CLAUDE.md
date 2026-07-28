@@ -11,6 +11,7 @@ Next.js UI. Read `README.md` for the full architecture and page map.
 npm run dev        # dashboard on http://localhost:3000
 npm run ingest     # scan + parse + load DB (deterministic, safe to re-run)
 npm run enrich     # LLM pass via LM Studio (resumable; --force / --limit N / --sessions-only)
+npm run knowledge:sync  # load knowledge/**/*.md (briefs/overview/themes/FAQ) into the DB
 npm run lint       # eslint
 npx tsc --noEmit   # typecheck
 
@@ -25,6 +26,15 @@ fully regenerable) → `scripts/enrich.ts` (LM Studio, writes headline/bullets p
 tagline/overview/category per project) → server components query via `src/lib/queries.ts`.
 The session parser is `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`;
 scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio.json`.
+
+**Copilot knowledge base**: `knowledge/**/*.md` (checked in, human-editable — project briefs,
+portfolio overview, theme docs, FAQ) is written by Claude via the `/build-knowledge` skill
+(NOT by enrich.ts — whole-history synthesis is deliberately a laptop/Claude job) and synced
+into the `knowledge` table by `npm run knowledge:sync`. It ships to the devserver inside
+star.db via `push:db` — knowledge refreshes never need a Docker rebuild. The copilot reads it
+through `get_project_brief` / `search_knowledge` (`src/lib/copilot/knowledge.ts`), and a
+compact project catalog (`src/lib/copilot/catalog.ts`) is injected into the system prompt so
+the model resolves names without a tool round.
 
 ## Constraints & gotchas (hard-won — do not rediscover)
 

@@ -10,14 +10,20 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 import { usePathname } from "next/navigation";
 import type { PageEntity, RegisteredEntity } from "./types";
 
+export interface PendingPrompt {
+  text: string;
+  /** true = send immediately on open; false = prefill the composer for editing. */
+  autoSend: boolean;
+}
+
 interface CopilotContextValue {
   enabled: boolean;
   model: string | null;
   ready: boolean; // config probe resolved
   open: boolean;
   setOpen: (open: boolean) => void;
-  openWith: (prompt: string) => void;
-  pendingPrompt: string | null;
+  openWith: (prompt: string, opts?: { send?: boolean }) => void;
+  pendingPrompt: PendingPrompt | null;
   clearPendingPrompt: () => void;
   entity: PageEntity | null;
   registerEntity: (entity: RegisteredEntity) => void;
@@ -52,7 +58,7 @@ export function CopilotProvider({ children }: { children: React.ReactNode }) {
     ready: false,
   });
   const [open, setOpen] = useState(false);
-  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt | null>(null);
   const [registered, setRegistered] = useState<RegisteredEntity | null>(null);
 
   useEffect(() => {
@@ -70,8 +76,8 @@ export function CopilotProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const openWith = useCallback((prompt: string) => {
-    setPendingPrompt(prompt);
+  const openWith = useCallback((prompt: string, opts?: { send?: boolean }) => {
+    setPendingPrompt({ text: prompt, autoSend: opts?.send === true });
     setOpen(true);
   }, []);
 

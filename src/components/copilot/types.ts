@@ -18,10 +18,17 @@ export interface Activity {
   summary?: string;
 }
 
+/** A capped tool result kept client-side and echoed back on follow-up turns. */
+export interface Evidence {
+  name: string;
+  data: string;
+}
+
 export interface CopilotMessage {
   role: "user" | "assistant";
   content: string;
   activities?: Activity[];
+  evidence?: Evidence[];
   error?: string;
   stopped?: boolean;
 }

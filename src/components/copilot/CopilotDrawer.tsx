@@ -6,7 +6,8 @@
  * event stream as a patchable "last message". Renders nothing when the copilot is disabled.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import Link from "next/link";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
   ArrowUpIcon,
@@ -21,8 +22,9 @@ import {
 import { useCopilot } from "./CopilotProvider";
 import { streamChat, type ChatRequest } from "./stream";
 import { describePage, clampContext } from "./context";
-import { suggestionsFor } from "./suggestions";
-import type { Activity, Conversation, CopilotMessage } from "./types";
+import { suggestionsFor, followupsFor } from "./suggestions";
+import { EVIDENCE_TOTAL_CAP } from "@/lib/copilot/shared";
+import type { Activity, Conversation, CopilotMessage, Evidence } from "./types";
 
 const STORAGE_KEY = "star.copilot.conversations";
 const WIDTH_KEY = "star.copilot.width";
@@ -99,14 +101,19 @@ export function CopilotDrawer() {
     el.style.height = `${el.scrollHeight}px`;
   }, [input, open, view]);
 
-  // Ask-button / chip prefill (does not auto-send).
+  // Ask-button / chip handoff: send immediately when flagged, otherwise prefill for editing.
   useEffect(() => {
     if (open && pendingPrompt !== null) {
-      setInput(pendingPrompt);
-      setView("chat");
-      textareaRef.current?.focus();
       clearPendingPrompt();
+      setView("chat");
+      if (pendingPrompt.autoSend) {
+        void send(pendingPrompt.text);
+      } else {
+        setInput(pendingPrompt.text);
+        textareaRef.current?.focus();
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- send is stable per render pass
   }, [open, pendingPrompt, clearPendingPrompt]);
 
   // Abort any in-flight stream when the route changes.
@@ -169,6 +176,8 @@ export function CopilotDrawer() {
       .map((m) => ({ role: m.role, content: m.content }));
     const body: ChatRequest = { messages: apiMessages };
     if (useContext) body.page_context = clampContext(descriptor.context);
+    const evidence = collectEvidence(prior);
+    if (evidence.length) body.evidence = evidence;
 
     const ac = new AbortController();
     abortRef.current = ac;
@@ -182,10 +191,12 @@ export function CopilotDrawer() {
             ...m,
             activities: [...(m.activities ?? []), { name, label, done: false }],
           })),
-        onToolResult: (name, ok, summary) =>
+        onToolResult: (name, ok, summary, data) =>
           patchLastAssistant(id, (m) => ({
             ...m,
             activities: markActivityDone(m.activities, name, ok, summary),
+            evidence:
+              ok && data ? [...(m.evidence ?? []), { name, data }] : m.evidence,
           })),
         onDone: (finalContent) =>
           patchLastAssistant(id, (m) => ({ ...m, content: finalContent || m.content })),
@@ -250,6 +261,12 @@ export function CopilotDrawer() {
   const lastMsg = messages[messages.length - 1];
   const showFollowups =
     !streaming && lastMsg?.role === "assistant" && !!lastMsg.content && !lastMsg.error;
+  const followups = showFollowups
+    ? (() => {
+        const mined = followupsFor(lastMsg.content);
+        return mined.length ? mined : suggestions.slice(0, 2);
+      })()
+    : [];
 
   return (
     <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-label="Copilot">
@@ -317,7 +334,7 @@ export function CopilotDrawer() {
             )}
             {showFollowups && (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {suggestions.slice(0, 2).map((s) => (
+                {followups.map((s) => (
                   <Chip key={s.label} onClick={() => send(s.prompt)}>
                     {s.label}
                   </Chip>
@@ -385,6 +402,21 @@ export function CopilotDrawer() {
   );
 }
 
+/** Evidence from the last two assistant turns, oldest first, capped to the server budget. */
+function collectEvidence(prior: CopilotMessage[]): Evidence[] {
+  const turns = prior.filter((m) => m.role === "assistant" && m.evidence?.length).slice(-2);
+  const out: Evidence[] = [];
+  let total = 0;
+  for (const turn of turns) {
+    for (const e of turn.evidence ?? []) {
+      if (total + e.data.length > EVIDENCE_TOTAL_CAP) return out;
+      total += e.data.length;
+      out.push(e);
+    }
+  }
+  return out;
+}
+
 function markActivityDone(
   activities: Activity[] | undefined,
   name: string,
@@ -402,6 +434,21 @@ function markActivityDone(
 }
 
 // ---- subcomponents -------------------------------------------------------
+
+/** Internal links navigate client-side (drawer stays open); external open a new tab. */
+const markdownComponents: Components = {
+  a: ({ href, children }) => {
+    const url = href ?? "";
+    if (url.startsWith("/")) {
+      return <Link href={url}>{children}</Link>;
+    }
+    return (
+      <a href={url} target="_blank" rel="noreferrer">
+        {children}
+      </a>
+    );
+  },
+};
 
 function MessageBubble({ message, streaming }: { message: CopilotMessage; streaming: boolean }) {
   if (message.role === "user") {
@@ -426,7 +473,9 @@ function MessageBubble({ message, streaming }: { message: CopilotMessage; stream
         </div>
       ) : hasBody ? (
         <div className="prose prose-sm">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+            {message.content}
+          </ReactMarkdown>
         </div>
       ) : streaming ? (
         <div className="flex items-center gap-1.5 text-xs text-ink-3">

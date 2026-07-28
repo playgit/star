@@ -19,6 +19,7 @@ import {
   type SessionRow,
 } from "../queries";
 import { searchHelp } from "./help";
+import { getProjectBrief, searchKnowledge } from "./knowledge";
 import type { ToolSchema } from "./llm";
 
 const RESULT_CAP = 8000;
@@ -63,7 +64,7 @@ export type ToolResult = Record<string, unknown>;
 const impls: Record<string, (args: Record<string, unknown>) => ToolResult> = {
   search_projects: (args) => {
     const q = String(args.query ?? "").trim();
-    const rows = getProjects({ q: q || undefined, includeForks: true });
+    const rows = getProjects({ q: q || undefined, includeForks: args.include_forks === true });
     return { count: rows.length, projects: rows.slice(0, 25).map(projectDigest) };
   },
 
@@ -113,8 +114,10 @@ const impls: Record<string, (args: Record<string, unknown>) => ToolResult> = {
       headline: s.headline,
       value_bullets: parseTech(s.value_bullets ?? "[]"),
       tech: parseTech(s.tech),
-      summary: (s.summary ?? "").slice(0, 2000),
-      decisions: s.decisions,
+      summary: (s.summary ?? "").slice(0, 3000),
+      decisions: (s.decisions ?? "").slice(0, 2500),
+      remaining_work: (s.remaining_work ?? "").slice(0, 1200),
+      resumption: (s.resumption ?? "").slice(0, 1200),
       changes: changes.slice(0, 20).map((c) => c.description || c.path),
     };
   },
@@ -152,6 +155,36 @@ const impls: Record<string, (args: Record<string, unknown>) => ToolResult> = {
       results,
     };
   },
+
+  get_project_brief: (args) => {
+    const slug = String(args.slug ?? "").trim();
+    const brief = getProjectBrief(slug);
+    if (!brief) {
+      return {
+        error: `No brief for project "${slug}".`,
+        hint: "Fall back to get_project for its overview and search_sessions for details.",
+      };
+    }
+    return {
+      project: slug,
+      title: brief.title,
+      sessions_through: brief.sessions_through,
+      brief: brief.content,
+    };
+  },
+
+  search_knowledge: (args) => {
+    const q = String(args.query ?? "").trim();
+    if (!q) return { error: "query is required" };
+    const results = searchKnowledge(q).map((r) => ({
+      slug: r.slug,
+      kind: r.kind,
+      title: r.title,
+      project: r.project_slug,
+      content: r.content,
+    }));
+    return { count: results.length, results };
+  },
 };
 
 export function runTool(name: string, args: Record<string, unknown>): ToolResult {
@@ -164,10 +197,34 @@ export function runTool(name: string, args: Record<string, unknown>): ToolResult
   }
 }
 
-/** Serialize a tool result and cap its size before it re-enters the message list. */
+/**
+ * Serialize a tool result and cap its size before it re-enters the message list.
+ * Oversized results are shrunk structurally (dropping items off the longest array)
+ * so the model always receives valid JSON; a hard slice is the last resort.
+ */
 export function serializeResult(result: ToolResult): string {
-  const json = JSON.stringify(result);
-  return json.length > RESULT_CAP ? json.slice(0, RESULT_CAP) + '…(truncated)"' : json;
+  let json = JSON.stringify(result);
+  if (json.length <= RESULT_CAP) return json;
+
+  const shrunk: ToolResult = { ...result };
+  for (let i = 0; i < 200 && json.length > RESULT_CAP; i++) {
+    let longestKey: string | null = null;
+    let longestLen = 0;
+    for (const [key, value] of Object.entries(shrunk)) {
+      if (Array.isArray(value) && value.length > 0) {
+        const len = JSON.stringify(value).length;
+        if (len > longestLen) {
+          longestLen = len;
+          longestKey = key;
+        }
+      }
+    }
+    if (!longestKey) break;
+    shrunk[longestKey] = (shrunk[longestKey] as unknown[]).slice(0, -1);
+    shrunk.truncated = true;
+    json = JSON.stringify(shrunk);
+  }
+  return json.length > RESULT_CAP ? json.slice(0, RESULT_CAP) + "…" : json;
 }
 
 /** A short human-readable line for the activity row in the UI. */
@@ -192,10 +249,16 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
     function: {
       name: "search_projects",
       description:
-        "Search projects by name, description, overview, or technology. Returns matching projects with slug, tagline, category, and tech. Use this to resolve a project name to its slug before get_project.",
+        "Search projects by name, description, overview, tagline, category, or technology. Returns matching projects with slug, tagline, category, and tech. Forks are excluded unless include_forks is true.",
       parameters: {
         type: "object",
-        properties: { query: { type: "string", description: "Search terms; empty returns all projects." } },
+        properties: {
+          query: { type: "string", description: "Search terms; empty returns all projects." },
+          include_forks: {
+            type: "boolean",
+            description: "Include third-party forks (default false).",
+          },
+        },
         required: ["query"],
       },
     },
@@ -218,7 +281,7 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
     function: {
       name: "search_sessions",
       description:
-        "Full-text search over work sessions (titles, summaries, headlines, change descriptions). Optionally scope to one project slug. Returns id, title, date, project, headline, and a snippet.",
+        "Full-text search over work sessions (titles, summaries, headlines, change descriptions, decisions, remaining work). Optionally scope to one project slug. Returns id, title, date, project, headline, and a snippet.",
       parameters: {
         type: "object",
         properties: {
@@ -234,7 +297,7 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
     function: {
       name: "get_session",
       description:
-        "Fetch one session by id: headline, value bullets, technologies, summary, decisions, and change list. Use search_sessions or get_project first to find an id.",
+        "Fetch one session by id: headline, value bullets, technologies, summary, decisions, remaining work, resumption notes, and change list. Use search_sessions or get_project first to find an id.",
       parameters: {
         type: "object",
         properties: { id: { type: "integer", description: "The session id." } },
@@ -302,6 +365,32 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
       parameters: {
         type: "object",
         properties: { query: { type: "string", description: "What the user wants to do or understand." } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_project_brief",
+      description:
+        "Fetch the written narrative brief of a project: its story, evolution, key decisions with rationale, current state, and open threads. Prefer this over assembling sessions yourself for 'summarize', 'story of', or 'why' questions about a project. Not every project has one.",
+      parameters: {
+        type: "object",
+        properties: { slug: { type: "string", description: "The project slug." } },
+        required: ["slug"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "search_knowledge",
+      description:
+        "Search the curated knowledge base: the portfolio overview, cross-project theme write-ups, and an FAQ. Use for thematic, cross-project, or 'what does this portfolio show' questions; combine with get_stats or tech_stats when numbers are needed.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string", description: "The theme or question to look up." } },
         required: ["query"],
       },
     },

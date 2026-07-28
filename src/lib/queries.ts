@@ -169,7 +169,7 @@ export interface SearchHit extends SessionRow {
 }
 
 /** Escape user input into a safe FTS5 MATCH expression (quoted prefix terms). */
-function ftsQuery(q: string): string {
+export function ftsQuery(q: string): string {
   const terms = q
     .replace(/["'*():^\-]/g, " ")
     .split(/\s+/)

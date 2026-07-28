@@ -6,12 +6,14 @@
 export interface ChatRequest {
   messages: { role: "user" | "assistant"; content: string }[];
   page_context?: string;
+  /** Capped tool results from earlier turns, echoed so follow-ups don't re-run tools. */
+  evidence?: { name: string; data: string }[];
 }
 
 export interface StreamCallbacks {
   onToken: (text: string) => void;
   onToolCall: (name: string, label: string) => void;
-  onToolResult: (name: string, ok: boolean, summary: string) => void;
+  onToolResult: (name: string, ok: boolean, summary: string, data: string) => void;
   onDone: (content: string) => void;
   onError: (detail: string) => void;
 }
@@ -71,7 +73,12 @@ export async function streamChat(
             cb.onToolCall(String(ev.name ?? ""), String(ev.label ?? ev.name ?? ""));
             break;
           case "tool_result":
-            cb.onToolResult(String(ev.name ?? ""), Boolean(ev.ok), String(ev.summary ?? ""));
+            cb.onToolResult(
+              String(ev.name ?? ""),
+              Boolean(ev.ok),
+              String(ev.summary ?? ""),
+              String(ev.data ?? "")
+            );
             break;
           case "done":
             cb.onDone(String(ev.content ?? ""));

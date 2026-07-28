@@ -5,8 +5,7 @@
  * descriptor can carry the human name, not just an id from the URL.
  */
 import type { PageEntity } from "./types";
-
-const CONTEXT_MAX = 500;
+import { PAGE_CONTEXT_MAX } from "@/lib/copilot/shared";
 
 export interface PageDescriptor {
   label: string;
@@ -58,5 +57,5 @@ export function describePage(pathname: string, entity: PageEntity | null): PageD
 }
 
 export function clampContext(context: string): string {
-  return context.slice(0, CONTEXT_MAX);
+  return context.slice(0, PAGE_CONTEXT_MAX);
 }

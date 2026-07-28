@@ -8,13 +8,13 @@ import { getCopilotConfig } from "@/lib/copilot/config";
 import { buildSystemPrompt } from "@/lib/copilot/prompt";
 import { streamCompletion, type ChatMessage, type ToolCallReq } from "@/lib/copilot/llm";
 import { TOOL_SCHEMAS, runTool, serializeResult, summarizeResult } from "@/lib/copilot/tools";
+import { PAGE_CONTEXT_MAX, EVIDENCE_ITEM_CAP, EVIDENCE_TOTAL_CAP } from "@/lib/copilot/shared";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_TOOL_ROUNDS = 6;
 const HISTORY_BUDGET = 8000; // chars
-const PAGE_CONTEXT_MAX = 500;
 
 interface ClientMessage {
   role: string;
@@ -54,7 +54,32 @@ const TOOL_LABELS: Record<string, string> = {
   recent_sessions: "Fetching recent work",
   list_categories: "Listing categories",
   search_help: "Searching help docs",
+  get_project_brief: "Reading project brief",
+  search_knowledge: "Searching knowledge base",
 };
+
+/** Human label for a tool call, including the interesting argument when there is one. */
+function labelFor(name: string, args: Record<string, unknown>): string {
+  const base = TOOL_LABELS[name] ?? name;
+  const detail = args.query ?? args.slug ?? args.date ?? args.id;
+  if (detail === undefined || detail === "") return base;
+  return `${base}: ${String(detail).slice(0, 60)}`;
+}
+
+/** Validate the client-echoed evidence (tool results from earlier turns) and cap its size. */
+function cleanEvidence(raw: unknown): { name: string; data: string }[] {
+  if (!Array.isArray(raw)) return [];
+  const out: { name: string; data: string }[] = [];
+  let total = 0;
+  for (const e of raw as { name?: unknown; data?: unknown }[]) {
+    if (!e || typeof e.name !== "string" || typeof e.data !== "string") continue;
+    const data = e.data.slice(0, EVIDENCE_ITEM_CAP);
+    if (total + data.length > EVIDENCE_TOTAL_CAP) break;
+    total += data.length;
+    out.push({ name: e.name.slice(0, 60), data });
+  }
+  return out;
+}
 
 export async function POST(req: Request) {
   const cfg = getCopilotConfig();
@@ -65,7 +90,7 @@ export async function POST(req: Request) {
     });
   }
 
-  let body: { messages?: unknown; page_context?: unknown };
+  let body: { messages?: unknown; page_context?: unknown; evidence?: unknown };
   try {
     body = (await req.json()) as typeof body;
   } catch {
@@ -84,6 +109,7 @@ export async function POST(req: Request) {
   }
   const pageContext =
     typeof body.page_context === "string" ? body.page_context.slice(0, PAGE_CONTEXT_MAX) : undefined;
+  const evidence = cleanEvidence(body.evidence);
 
   const encoder = new TextEncoder();
   const abort = new AbortController();
@@ -101,16 +127,26 @@ export async function POST(req: Request) {
       (async () => {
         try {
           const messages: ChatMessage[] = [
-            { role: "system", content: buildSystemPrompt(pageContext) },
+            { role: "system", content: buildSystemPrompt(pageContext, evidence) },
             ...history,
           ];
 
           for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+            // Final round: force a synthesis from the evidence gathered so far instead of
+            // burning the last round on another tool call and apologizing.
+            const lastRound = round === MAX_TOOL_ROUNDS - 1;
+            if (lastRound) {
+              messages.push({
+                role: "user",
+                content: "Answer now from the evidence above; do not call more tools.",
+              });
+            }
             let content = "";
             let toolCalls: ToolCallReq[] = [];
             let finishReason: string | null = null;
 
-            for await (const ev of streamCompletion(cfg, messages, TOOL_SCHEMAS, abort.signal)) {
+            const tools = lastRound ? [] : TOOL_SCHEMAS;
+            for await (const ev of streamCompletion(cfg, messages, tools, abort.signal)) {
               if (ev.type === "token") send({ type: "token", text: ev.text });
               else {
                 content = ev.content;
@@ -123,24 +159,27 @@ export async function POST(req: Request) {
               messages.push({ role: "assistant", content, tool_calls: toolCalls });
               for (const call of toolCalls) {
                 const name = call.function.name;
-                send({ type: "tool_call", name, label: TOOL_LABELS[name] ?? name });
                 let args: Record<string, unknown> = {};
                 try {
                   args = call.function.arguments ? JSON.parse(call.function.arguments) : {};
                 } catch {
                   /* malformed args — let the tool report the missing field */
                 }
+                send({ type: "tool_call", name, label: labelFor(name, args) });
                 const result = runTool(name, args);
+                const serialized = serializeResult(result);
                 send({
                   type: "tool_result",
                   name,
                   ok: !("error" in result),
                   summary: summarizeResult(name, result),
+                  // capped payload the client may store and echo back as evidence on follow-ups
+                  data: serialized.slice(0, EVIDENCE_ITEM_CAP),
                 });
                 messages.push({
                   role: "tool",
                   tool_call_id: call.id,
-                  content: serializeResult(result),
+                  content: serialized,
                 });
               }
               continue;

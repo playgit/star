@@ -1,0 +1,35 @@
+/**
+ * Knowledge-base access for the copilot: pre-synthesized narratives (project briefs,
+ * portfolio overview, theme docs, FAQ) authored on the laptop via the build-knowledge
+ * skill, synced into the `knowledge` table by scripts/knowledge-sync.ts, and read here.
+ */
+import { getDb } from "../db";
+import { ftsQuery } from "../queries";
+
+export interface KnowledgeRow {
+  slug: string;
+  kind: string;
+  title: string;
+  project_slug: string | null;
+  content: string;
+  sessions_through: string | null;
+  generated_at: string | null;
+}
+
+const SECTION_CAP = 2400;
+
+export function getProjectBrief(projectSlug: string): KnowledgeRow | undefined {
+  return getDb()
+    .prepare(`SELECT * FROM knowledge WHERE kind='project-brief' AND project_slug=?`)
+    .get(projectSlug) as KnowledgeRow | undefined;
+}
+
+export function searchKnowledge(q: string, limit = 3): KnowledgeRow[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT k.* FROM knowledge_fts f JOIN knowledge k ON k.rowid = f.rowid
+       WHERE knowledge_fts MATCH ? ORDER BY rank LIMIT ?`
+    )
+    .all(ftsQuery(q), limit) as KnowledgeRow[];
+  return rows.map((r) => ({ ...r, content: r.content.slice(0, SECTION_CAP) }));
+}

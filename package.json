@@ -10,6 +10,7 @@
     "ingest": "tsx scripts/ingest.ts",
     "ingest:git": "tsx scripts/ingest.ts --git-sessions",
     "enrich": "tsx scripts/enrich.ts",
+    "knowledge:sync": "tsx scripts/knowledge-sync.ts",
     "push:db": "bash scripts/push-db.sh",
     "sync": "bash scripts/sync-data.sh",
     "deploy": "bash scripts/deploy.sh"

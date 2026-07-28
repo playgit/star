@@ -2,7 +2,7 @@ import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
 
-const DB_PATH = process.env.STAR_DB_PATH ?? path.join(process.cwd(), "data", "star.db");
+export const DB_PATH = process.env.STAR_DB_PATH ?? path.join(process.cwd(), "data", "star.db");
 
 // In production (the deployed dashboard) the DB is a static artifact shipped
 // from the laptop: open it read-only so there are no WAL/-shm sidecars and the
@@ -78,12 +78,28 @@ function initSchema(db: Database.Database) {
   CREATE INDEX IF NOT EXISTS idx_sessions_project ON sessions(project_id);
 
   CREATE VIRTUAL TABLE IF NOT EXISTS sessions_fts USING fts5(
-    title, summary, headline, changes_text, project_slug,
+    title, summary, headline, changes_text, project_slug, decisions, extra, bullets_text,
     content=''
   );
 
   CREATE VIRTUAL TABLE IF NOT EXISTS projects_fts USING fts5(
-    slug, name, description, overview, tech_text,
+    slug, name, description, overview, tech_text, tagline, category, readme_excerpt,
+    content=''
+  );
+
+  CREATE TABLE IF NOT EXISTS knowledge (
+    id INTEGER PRIMARY KEY,
+    slug TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    project_slug TEXT,
+    content TEXT NOT NULL,
+    sessions_through TEXT,
+    generated_at TEXT
+  );
+
+  CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(
+    slug, kind, title, project_slug, content,
     content=''
   );
 
@@ -98,6 +114,29 @@ function initSchema(db: Database.Database) {
   if (!sessionCols.some((c) => c.name === "source")) {
     db.exec(`ALTER TABLE sessions ADD COLUMN source TEXT NOT NULL DEFAULT 'wrapup'`);
   }
+
+  // FTS5 virtual tables can't ALTER-add columns: DBs created with the narrower
+  // shape are dropped, recreated, and rebuilt in place (base tables are untouched).
+  const sessionsFtsCols = db.prepare(`PRAGMA table_info(sessions_fts)`).all() as { name: string }[];
+  const projectsFtsCols = db.prepare(`PRAGMA table_info(projects_fts)`).all() as { name: string }[];
+  if (
+    !sessionsFtsCols.some((c) => c.name === "decisions") ||
+    !projectsFtsCols.some((c) => c.name === "tagline")
+  ) {
+    db.exec(`
+    DROP TABLE sessions_fts;
+    DROP TABLE projects_fts;
+    CREATE VIRTUAL TABLE sessions_fts USING fts5(
+      title, summary, headline, changes_text, project_slug, decisions, extra, bullets_text,
+      content=''
+    );
+    CREATE VIRTUAL TABLE projects_fts USING fts5(
+      slug, name, description, overview, tech_text, tagline, category, readme_excerpt,
+      content=''
+    );
+    `);
+    rebuildFts(db);
+  }
 }
 
 export function rebuildFts(db: Database.Database) {
@@ -105,7 +144,8 @@ export function rebuildFts(db: Database.Database) {
            INSERT INTO projects_fts(projects_fts) VALUES('delete-all');`);
   const sessions = db
     .prepare(
-      `SELECT s.rowid AS rid, s.title, s.summary, s.headline, s.changes, p.slug AS pslug
+      `SELECT s.rowid AS rid, s.title, s.summary, s.headline, s.changes, p.slug AS pslug,
+              s.decisions, s.remaining_work, s.resumption, s.value_bullets
        FROM sessions s JOIN projects p ON p.id = s.project_id`
     )
     .all() as {
@@ -115,14 +155,20 @@ export function rebuildFts(db: Database.Database) {
     headline: string | null;
     changes: string;
     pslug: string;
+    decisions: string | null;
+    remaining_work: string | null;
+    resumption: string | null;
+    value_bullets: string | null;
   }[];
   const insS = db.prepare(
-    `INSERT INTO sessions_fts(rowid, title, summary, headline, changes_text, project_slug)
-     VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT INTO sessions_fts(rowid, title, summary, headline, changes_text, project_slug,
+                              decisions, extra, bullets_text)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   const insP = db.prepare(
-    `INSERT INTO projects_fts(rowid, slug, name, description, overview, tech_text)
-     VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT INTO projects_fts(rowid, slug, name, description, overview, tech_text,
+                              tagline, category, readme_excerpt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   db.transaction(() => {
     for (const s of sessions) {
@@ -134,10 +180,30 @@ export function rebuildFts(db: Database.Database) {
       } catch {
         /* ignore malformed changes JSON */
       }
-      insS.run(s.rid, s.title ?? "", s.summary ?? "", s.headline ?? "", changesText, s.pslug);
+      let bulletsText = "";
+      try {
+        bulletsText = (JSON.parse(s.value_bullets ?? "[]") as string[]).join("\n");
+      } catch {
+        /* ignore */
+      }
+      const extra = [s.remaining_work, s.resumption].filter(Boolean).join("\n");
+      insS.run(
+        s.rid,
+        s.title ?? "",
+        s.summary ?? "",
+        s.headline ?? "",
+        changesText,
+        s.pslug,
+        s.decisions ?? "",
+        extra,
+        bulletsText
+      );
     }
     const projects = db
-      .prepare(`SELECT rowid AS rid, slug, name, description, overview, tech FROM projects`)
+      .prepare(
+        `SELECT rowid AS rid, slug, name, description, overview, tech,
+                tagline, category, readme_excerpt FROM projects`
+      )
       .all() as {
       rid: number;
       slug: string;
@@ -145,6 +211,9 @@ export function rebuildFts(db: Database.Database) {
       description: string | null;
       overview: string | null;
       tech: string;
+      tagline: string | null;
+      category: string | null;
+      readme_excerpt: string | null;
     }[];
     for (const p of projects) {
       let techText = "";
@@ -153,7 +222,38 @@ export function rebuildFts(db: Database.Database) {
       } catch {
         /* ignore */
       }
-      insP.run(p.rid, p.slug, p.name, p.description ?? "", p.overview ?? "", techText);
+      insP.run(
+        p.rid,
+        p.slug,
+        p.name,
+        p.description ?? "",
+        p.overview ?? "",
+        techText,
+        p.tagline ?? "",
+        p.category ?? "",
+        p.readme_excerpt ?? ""
+      );
     }
+  })();
+}
+
+export function rebuildKnowledgeFts(db: Database.Database) {
+  db.exec(`INSERT INTO knowledge_fts(knowledge_fts) VALUES('delete-all');`);
+  const rows = db
+    .prepare(`SELECT rowid AS rid, slug, kind, title, project_slug, content FROM knowledge`)
+    .all() as {
+    rid: number;
+    slug: string;
+    kind: string;
+    title: string;
+    project_slug: string | null;
+    content: string;
+  }[];
+  const ins = db.prepare(
+    `INSERT INTO knowledge_fts(rowid, slug, kind, title, project_slug, content)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  );
+  db.transaction(() => {
+    for (const r of rows) ins.run(r.rid, r.slug, r.kind, r.title, r.project_slug ?? "", r.content);
   })();
 }
