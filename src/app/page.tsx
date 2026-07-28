@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default function Overview() {
   const stats = getStats();
   const counts = getDailyCounts();
-  const top = getProjects().filter((p) => p.session_count > 0).slice(0, 6);
+  const top = getProjects({ sort: "recent" }).filter((p) => p.session_count > 0).slice(0, 6);
   const recent = getRecentSessions(10);
 
   const months = monthSpan(stats.first, stats.last);
@@ -40,9 +40,9 @@ export default function Overview() {
 
       <section>
         <SectionHeading
-          title="Most active projects"
+          title="Most recent projects"
           action={
-            <Link href="/projects" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
+            <Link href="/projects?sort=recent" className="inline-flex items-center gap-1 text-xs text-accent hover:underline">
               all projects
               <ArrowRightIcon className="size-3" aria-hidden="true" />
             </Link>
