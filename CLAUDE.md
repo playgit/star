@@ -92,6 +92,11 @@ Gotchas (hard-won — do not rediscover):
   blue ramp `--cell-0..4` for graph cells). Text wears ink tokens, never series colors.
 - All pages are server components with `export const dynamic = "force-dynamic"`; no client
   JS so far — hover tooltips are CSS-only (`.tip` + `data-tip`), forms are plain GET forms.
+- **Every long-form DB text field is markdown** (session summary/decisions/remaining work,
+  change descriptions, project overview/description) — render it through `<Markdown>` or
+  `<MarkdownInline>` from `src/components/markdown.tsx`, never as a bare string. Styling is the
+  shared `.prose` block in `globals.css` (`.prose-sm` for the copilot, `.prose-inline` for
+  truncated one-liners and anywhere inside a card-wide `<Link>`, where a nested `<a>` is invalid).
 - PLUTO alignment (`/Users/kstar/_Pluto/pluto-framework`): frontend already matches the
   mandated stack; SQLite is a deliberate v1 deviation from Postgres 17 + Liquibase.
   Session summaries go to `.planning/sessions/` via `/wrapup`.
