@@ -40,6 +40,13 @@ the model resolves names without a tool round.
 
 - **LM Studio must run on port 1235** (`lms server start --port 1235`). OrbStack owns :1234
   on this machine and answers with 404s that look like a broken LM Studio.
+- **`/v1/models` lists *downloaded* models, not loaded ones** — it answers 200 with a full
+  list while nothing is resident, so it is useless as a readiness check. A cold model
+  JIT-loads on the first completion and every request in flight during that load comes back
+  as a **500 HTML error page** (hence "first run fails, second run is fine"). `scripts/enrich.ts`
+  handles this with a serial `warmUp()` before the worker pool plus backoff retries on 5xx
+  (`chatOnce`); real load state comes from `/api/v0/models` (`state: loaded | not-loaded`).
+  Keep both — the pool must never be the thing that triggers the load.
 - **Local models are thinking models** (gemma-4-26b-a4b-qat etc.): they spend tokens on
   `reasoning_content` before any content. JSON tasks need `max_tokens ≥ 2000`;
   `/no_think` and `enable_thinking:false` do NOT work; `response_format: json_schema`

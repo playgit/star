@@ -24,6 +24,15 @@ const FORCE = flag("--force");
 
 const db = getDb();
 const CONCURRENCY = Number(process.env.ENRICH_CONCURRENCY ?? 4);
+const RETRIES = Number(process.env.ENRICH_RETRIES ?? 3);
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** LM Studio's 5xx bodies are HTML error pages — flatten them so logs stay readable. */
+function tidyError(body: string): string {
+  const pre = body.match(/<pre>([\s\S]*?)<\/pre>/i);
+  return (pre ? pre[1] : body).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+}
 
 /** Run tasks over items with a fixed-size worker pool. */
 async function pool<T>(items: T[], worker: (item: T) => Promise<void>) {
@@ -38,7 +47,7 @@ async function pool<T>(items: T[], worker: (item: T) => Promise<void>) {
   );
 }
 
-async function chatOnce(system: string, user: string, maxTokens: number): Promise<string> {
+async function postChat(system: string, user: string, maxTokens: number): Promise<string> {
   const res = await fetch(`${BASE_URL}/chat/completions`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -52,12 +61,33 @@ async function chatOnce(system: string, user: string, maxTokens: number): Promis
       max_tokens: maxTokens,
     }),
   });
-  if (!res.ok) throw new Error(`LM Studio ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) {
+    const err = new Error(`LM Studio ${res.status}: ${tidyError(await res.text())}`);
+    // 4xx is our fault (bad model id, malformed body) — never worth retrying.
+    if (res.status < 500) Object.assign(err, { fatal: true });
+    throw err;
+  }
   const j = (await res.json()) as { choices: { message: { content: string } }[] };
   let text = j.choices[0]?.message?.content ?? "";
   // strip <think> blocks some local models emit
   text = text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
   return text;
+}
+
+/**
+ * LM Studio answers 5xx (an HTML error page) while it JIT-loads a model, and a cold
+ * 26B load takes far longer than one request — so transient failures get backed off
+ * and retried rather than burning the session.
+ */
+async function chatOnce(system: string, user: string, maxTokens: number, attempts = RETRIES): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await postChat(system, user, maxTokens);
+    } catch (e) {
+      if ((e as { fatal?: boolean }).fatal || attempt >= attempts) throw e;
+      await sleep(Math.min(2000 * 2 ** (attempt - 1), 15_000));
+    }
+  }
 }
 
 /** Thinking models sometimes burn the whole budget on reasoning — retry once with a bigger cap. */
@@ -97,15 +127,57 @@ Given project metadata and sample work-session summaries, respond with ONLY a JS
  "overview": "<2-4 sentences: the problem it addresses, what was built, and its standout capabilities. Value language, confident, concrete. No file paths.>",
  "category": "<one of: AI Platform | Meetings & Speech | Analytics | Developer Tooling | Enterprise App | Infrastructure | Knowledge & RAG | Framework & Standards | Browser Extension | Prototype/POC | Other>"}`;
 
+/** Load state per model id. `/v1/models` lists *downloaded* models, so it cannot answer this. */
+async function modelStates(): Promise<Map<string, string>> {
+  const origin = BASE_URL.replace(/\/v\d+\/?$/, "");
+  try {
+    const res = await fetch(`${origin}/api/v0/models`);
+    if (!res.ok) return new Map();
+    const j = (await res.json()) as { data: { id: string; state?: string }[] };
+    return new Map(j.data.map((m) => [m.id, m.state ?? "unknown"]));
+  } catch {
+    return new Map(); // older LM Studio without the /api/v0 surface
+  }
+}
+
 async function pickModel(): Promise<void> {
   if (MODEL) return;
   const res = await fetch(`${BASE_URL}/models`);
   if (!res.ok) throw new Error(`Cannot list models at ${BASE_URL} (HTTP ${res.status}). Is LM Studio's server running?`);
   const j = (await res.json()) as { data: { id: string }[] };
+  const states = await modelStates();
   const chatModels = j.data.map((m) => m.id).filter((id) => !/embed/i.test(id));
-  if (!chatModels.length) throw new Error("No chat model loaded in LM Studio. Load one (e.g. `lms load <model>`).");
-  MODEL = chatModels[0];
+  if (!chatModels.length) throw new Error("No chat model available in LM Studio. Load one (e.g. `lms load <model>`).");
+  // prefer one that is already resident — avoids a cold JIT load
+  MODEL = chatModels.find((id) => states.get(id) === "loaded") ?? chatModels[0];
   console.log(`Using model: ${MODEL}`);
+}
+
+/**
+ * Send one throwaway completion so a cold JIT load happens ONCE, serially, before the
+ * worker pool starts. Without this the first N concurrent requests all land mid-load and
+ * come back as 500 HTML error pages — the "first run always fails, second run is fine" bug.
+ */
+async function warmUp(): Promise<void> {
+  const state = (await modelStates()).get(MODEL);
+  if (state === "loaded") return;
+  const deadline = Date.now() + Number(process.env.ENRICH_WARMUP_MS ?? 600_000);
+  const started = Date.now();
+  console.log(`Warming up ${MODEL}${state ? ` (${state})` : ""} — a cold load can take a few minutes…`);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await postChat("Reply with the single word: ok", "ok", 8);
+      console.log(`Model ready after ${Math.round((Date.now() - started) / 1000)}s.`);
+      return;
+    } catch (e) {
+      const msg = (e as Error).message;
+      if ((e as { fatal?: boolean }).fatal || Date.now() >= deadline) {
+        throw new Error(`Model ${MODEL} never became ready: ${msg}`);
+      }
+      if (attempt === 1 || attempt % 5 === 0) console.log(`  still loading… (${msg})`);
+      await sleep(Math.min(2000 * 2 ** (attempt - 1), 15_000));
+    }
+  }
 }
 
 async function enrichSessions() {
@@ -185,6 +257,7 @@ async function enrichProjects() {
 
 (async () => {
   await pickModel();
+  await warmUp();
   if (!flag("--projects-only")) await enrichSessions();
   if (!flag("--sessions-only")) await enrichProjects();
   rebuildFts(db);
