@@ -53,10 +53,9 @@ const KEYWORD_TECH: [RegExp, string][] = [
   [/\bparakeet\b/i, "Parakeet ASR"],
   [/\bdiariz/i, "Diarization"],
   [/\basr\b|\bspeech.to.text\b|\btranscri(be|ption)\b/i, "Speech-to-Text"],
-  [/\bollama\b/i, "Ollama"],
-  [/\blm ?studio\b/i, "LM Studio"],
-  [/\bopenai\b/i, "OpenAI API"],
-  [/\banthropic\b|\bclaude\b/i, "Claude/Anthropic"],
+  // Named model vendors/runtimes (Claude/Anthropic, OpenAI, Ollama, LM Studio) are
+  // deliberately NOT tech labels — they are models, not stack choices. Keep the
+  // capability labels below instead.
   [/\bmcp\b/i, "MCP"],
   [/\brag\b|\bretrieval.augmented\b/i, "RAG"],
   [/\bembeddings?\b|\bvector (db|store|search)\b/i, "Embeddings"],
