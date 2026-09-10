@@ -65,6 +65,16 @@ mark {
 .tip {
   position: relative;
 }
+/*
+ * Raise the hovered element itself, not just the tooltip. A `transform` on the .tip element
+ * establishes a stacking context, which seals the ::after's z-index inside it — the tooltip
+ * then paints under every later sibling no matter how high that z-index goes. So .tip must
+ * never carry the transform (see ContributionGraph's inner span), and lifting the element
+ * here keeps the tip on top even if one is reintroduced.
+ */
+.tip:hover {
+  z-index: 50;
+}
 .tip:hover::after {
   content: attr(data-tip);
   position: absolute;

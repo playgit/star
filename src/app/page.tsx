@@ -3,16 +3,20 @@ import { getStats, getDailyCounts, getProjects, getRecentSessions, getWeeklyActi
 import { ContributionGraph } from "@/components/ContributionGraph";
 import { StatTile, SectionHeading } from "@/components/ui";
 import { ProjectCard, SessionItem } from "@/components/cards";
+import { InfiniteSessions } from "@/components/InfiniteSessions";
 import { BoltIcon, CalendarDaysIcon, ClockIcon, CpuChipIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
 import { ArrowRightIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
 
+/** Rows per page of "Latest work" — the first page is server-rendered, the rest stream in on scroll. */
+const LATEST_PAGE = 20;
+
 export default function Overview() {
   const stats = getStats();
   const counts = getDailyCounts();
   const top = getProjects({ sort: "recent" }).filter((p) => p.session_count > 0).slice(0, 6);
-  const recent = getRecentSessions(10);
+  const recent = getRecentSessions(LATEST_PAGE);
 
   const months = monthSpan(stats.first, stats.last);
 
@@ -58,9 +62,11 @@ export default function Overview() {
       <section>
         <SectionHeading title="Latest work" />
         <div className="rounded-xl border border-hairline bg-surface-1 p-2">
-          {recent.map((s) => (
-            <SessionItem key={s.id} session={s} showProject />
-          ))}
+          <InfiniteSessions initialCount={recent.length} pageSize={LATEST_PAGE}>
+            {recent.map((s) => (
+              <SessionItem key={s.id} session={s} showProject />
+            ))}
+          </InfiniteSessions>
         </div>
       </section>
     </div>

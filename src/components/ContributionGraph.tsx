@@ -85,7 +85,12 @@ export function ContributionGraph({
   return (
     // paddingTop gives the upward tooltip headroom so it isn't clipped by overflow-x's
     // implied overflow-y on the top (Sunday) row; the graph itself starts below it.
-    <div className="overflow-x-auto pb-1" style={{ paddingTop: 26 }}>
+    // paddingInline does the same sideways for the first/last columns (whose centred tooltip
+    // overhangs the grid), and the matching negative margin keeps the graph visually in place.
+    <div
+      className="overflow-x-auto pb-1"
+      style={{ paddingTop: 26, paddingInline: 70, marginInline: -70 }}
+    >
       <div style={{ width, minWidth: width }}>
         <div className="flex">
           {/* weekday gutter, aligned to the day rows (below the month-label row) */}
@@ -111,19 +116,30 @@ export function ContributionGraph({
               {weeks.map((week, wi) => (
                 <div key={wi} className="flex flex-col" style={{ gap: GAP }}>
                   {week.map((day) => {
-                    const style = {
-                      width: CELL,
-                      height: CELL,
+                    const size = { width: CELL, height: CELL };
+                    const paint = {
                       borderRadius: 3,
                       background: day.inRange ? LEVEL_VARS[level(day.count)] : "transparent",
                     };
                     const tip = `${day.date} — ${day.count} session${day.count === 1 ? "" : "s"}`;
                     if (day.inRange && day.count > 0 && linkDays) {
+                      // The hover zoom lives on an inner span, never on `.tip` itself: a transform
+                      // creates a stacking context that would trap the tooltip behind later cells,
+                      // and would scale the tooltip along with the cell.
                       return (
-                        <Link key={day.date} href={`/day/${day.date}`} data-tip={tip} className="tip block transition-transform hover:scale-125" style={style} />
+                        <Link key={day.date} href={`/day/${day.date}`} data-tip={tip} className="tip block" style={size}>
+                          <span className="block h-full w-full transition-transform hover:scale-125" style={paint} />
+                        </Link>
                       );
                     }
-                    return <div key={day.date} data-tip={day.inRange ? tip : undefined} className={day.inRange ? "tip" : ""} style={style} />;
+                    return (
+                      <div
+                        key={day.date}
+                        data-tip={day.inRange ? tip : undefined}
+                        className={day.inRange ? "tip" : ""}
+                        style={{ ...size, ...paint }}
+                      />
+                    );
                   })}
                 </div>
               ))}

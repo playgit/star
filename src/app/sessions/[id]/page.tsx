@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getSession } from "@/lib/queries";
+import { getAdjacentSessions, getSession } from "@/lib/queries";
+import { SessionNav } from "@/components/SessionNav";
 import { SectionHeading, TechChip } from "@/components/ui";
 import { Markdown, MarkdownInline } from "@/components/markdown";
 import { parseJsonArray } from "@/components/cards";
@@ -15,6 +16,7 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
   const session = getSession(Number(id));
   if (!session) notFound();
 
+  const { older, newer } = getAdjacentSessions(session.date, session.id);
   const bullets = parseJsonArray(session.value_bullets);
   const tech = parseJsonArray(session.tech);
   const changes = (() => {
@@ -38,6 +40,13 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
         </Link>{" "}
         / <span className="text-ink-2">{session.date}</span>
       </nav>
+
+      <SessionNav
+        older={older}
+        newer={newer}
+        projectSlug={session.project_slug ?? ""}
+        projectName={session.project_name ?? "Project"}
+      />
 
       <header>
         <div className="flex items-center gap-3 text-xs text-ink-3">
@@ -121,6 +130,15 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           <Markdown className="text-[14px] leading-relaxed">{session.remaining_work}</Markdown>
         </section>
       ) : null}
+
+      <div className="border-t border-hairline pt-4">
+        <SessionNav
+          older={older}
+          newer={newer}
+          projectSlug={session.project_slug ?? ""}
+          projectName={session.project_name ?? "Project"}
+        />
+      </div>
 
       <footer className="flex flex-wrap items-center gap-3 border-t border-hairline pt-4 text-xs text-ink-3">
         <span className="font-mono">{session.file_path}</span>

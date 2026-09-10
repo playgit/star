@@ -107,8 +107,17 @@ Gotchas (hard-won — do not rediscover):
 
 - Dark-only design; tokens in `src/app/globals.css` (dataviz reference palette — sequential
   blue ramp `--cell-0..4` for graph cells). Text wears ink tokens, never series colors.
-- All pages are server components with `export const dynamic = "force-dynamic"`; no client
-  JS so far — hover tooltips are CSS-only (`.tip` + `data-tip`), forms are plain GET forms.
+- All pages are server components with `export const dynamic = "force-dynamic"`; hover
+  tooltips are CSS-only (`.tip` + `data-tip`) and forms are plain GET forms. Client JS is
+  confined to islands dropped into those server pages — the copilot (`src/components/copilot/`)
+  and `InfiniteSessions`. When an island needs more server-rendered rows, have it call a
+  server action that returns **rendered JSX** (see `src/app/latest-actions.ts`) rather than
+  JSON: the row component stays a server component and its markdown never crosses to the client.
+- **`.tip` must never carry a `transform`.** A transform makes the element a stacking context,
+  which seals the tooltip's `z-index` inside it so later siblings paint over it — this is why
+  contribution-graph cells put `hover:scale-125` on an inner span. Raising the z-index does not
+  fix it (tried twice); the scrollport's `paddingTop`/`paddingInline` are what keep the tip
+  from being clipped by `overflow-x`'s implied `overflow-y`.
 - **Every long-form DB text field is markdown** (session summary/decisions/remaining work,
   change descriptions, project overview/description) — render it through `<Markdown>` or
   `<MarkdownInline>` from `src/components/markdown.tsx`, never as a bare string. Styling is the

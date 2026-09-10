@@ -154,14 +154,45 @@ export function getSessionsOnDate(date: string): SessionRow[] {
     .all(date) as SessionRow[];
 }
 
-export function getRecentSessions(limit = 15): SessionRow[] {
+export function getRecentSessions(limit = 15, offset = 0): SessionRow[] {
   return getDb()
     .prepare(
       `SELECT s.*, p.slug AS project_slug, p.name AS project_name
        FROM sessions s JOIN projects p ON p.id = s.project_id
-       WHERE s.date IS NOT NULL ORDER BY s.date DESC, s.id DESC LIMIT ?`
+       WHERE s.date IS NOT NULL ORDER BY s.date DESC, s.id DESC LIMIT ? OFFSET ?`
     )
-    .all(limit) as SessionRow[];
+    .all(limit, offset) as SessionRow[];
+}
+
+/** One row either side of a session in the global (date DESC, id DESC) sequence. */
+export interface SessionNeighbour {
+  id: number;
+  date: string;
+  title: string | null;
+  project_slug: string;
+}
+
+/**
+ * Neighbours are found with a row-value comparison, not a date comparison: `date` is only
+ * day-resolution and dozens of sessions share one, so comparing on date alone would skip
+ * every same-day sibling. "older"/"newer" follow the day page's direction convention.
+ */
+export function getAdjacentSessions(
+  date: string | null,
+  id: number
+): { older?: SessionNeighbour; newer?: SessionNeighbour } {
+  // A session with no date has no place in the sequence.
+  if (!date) return {};
+  const pick = (cmp: "<" | ">", dir: "DESC" | "ASC") =>
+    getDb()
+      .prepare(
+        `SELECT s.id, s.date, s.title, p.slug AS project_slug
+         FROM sessions s JOIN projects p ON p.id = s.project_id
+         WHERE s.date IS NOT NULL AND (s.date, s.id) ${cmp} (?, ?)
+         ORDER BY s.date ${dir}, s.id ${dir} LIMIT 1`
+      )
+      .get(date, id) as SessionNeighbour | undefined;
+  return { older: pick("<", "DESC"), newer: pick(">", "ASC") };
 }
 
 export interface SearchHit extends SessionRow {
