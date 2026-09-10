@@ -97,6 +97,13 @@ Gotchas (hard-won — do not rediscover):
   (it can't create the `-shm` sidecar). Local dev only "works" as WAL because sidecars exist on disk.
 - **`output: "standalone"`** in `next.config.ts` is required for the image (traces the native
   `better-sqlite3` binary in). Build inside Docker on linux — never copy the mac `.node`.
+- **Server Actions need `allowedOrigins`** (2026-09-10): the gateway forwards
+  `x-forwarded-host: kampoc.gsq.internal` (no port) while the browser's `Origin` is
+  `kampoc.gsq.internal:3050`. Next compares them as a CSRF guard and aborts with
+  "Invalid Server Actions request" — **container-only, dev has no proxy so it always passes
+  there**. `experimental.serverActions.allowedOrigins` in `next.config.ts` lists both
+  spellings; keep both if the gateway or port ever changes. Route handlers are unaffected,
+  which is why the copilot's SSE endpoint never hit this.
 - **TLS route is a MANUAL step**: `python3 ~/setup-tls-gateway.py add` on the box (the home-dir
   copy is canonical, not the stale `~/_Dev/it-assets/` one). Select ONLY `star-web-1 :3050`. It
   rewrites the box's `docker-compose.yml` to strip the host-port line — reconcile before the next

@@ -42,3 +42,6 @@ next-env.d.ts
 
 # derived database
 data/
+
+# Playwright MCP scratch output (snapshots/screenshots from browser verification)
+.playwright-mcp/
