@@ -8,16 +8,36 @@ Next.js UI. Read `README.md` for the full architecture and page map.
 ## Commands
 
 ```bash
+npm run sync       # ★ THE BUTTON: ingest → enrich → knowledge:sync → push:db (see below)
 npm run dev        # dashboard on http://localhost:3000
-npm run ingest     # scan + parse + load DB (deterministic, safe to re-run)
-npm run enrich     # LLM pass via LM Studio (resumable; --force / --limit N / --sessions-only)
-npm run knowledge:sync  # load knowledge/**/*.md (briefs/overview/themes/FAQ) into the DB
 npm run lint       # eslint
 npx tsc --noEmit   # typecheck
 
-npm run deploy     # push code → devserver internal remote → rebuild container
+# the individual steps npm run sync chains, for when you want just one:
+npm run ingest     # scan + parse + load DB (deterministic, safe to re-run)
+npm run enrich     # LLM pass via LM Studio (resumable; --force / --limit N / --sessions-only)
+npm run knowledge:sync   # load knowledge/**/*.md (briefs/overview/themes/FAQ) into the DB
+npm run knowledge:stale  # which project briefs have fallen behind the sessions (--json)
+npm run knowledge:push   # knowledge:sync && push:db — the /build-knowledge finisher
 npm run push:db    # ship freshly-enriched data/star.db to the devserver + reload
+
+npm run deploy     # push code → devserver internal remote → rebuild container
 ```
+
+`npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
+`~/Desktop/Star.command` is a **symlink to `scripts/star-command.sh`** — a thin Finder wrapper
+around that same script, so edit it in the repo, never on the Desktop. The pipeline is smarter
+than the raw chain in two ways worth knowing:
+
+- **It only starts LM Studio when there is something to enrich.** ingest runs first, then it
+  counts `enriched_at IS NULL` rows across sessions+projects; zero means the 26B model is never
+  loaded at all. When it does load it, it checks real load state and `lms load`s *before*
+  enrich's worker pool starts.
+- **It offers to unload the model afterwards** (`[Y/n]`, 20s timeout), defaulting to unload
+  when the run is what put it in RAM and to keep when it was already resident. `STAR_UNLOAD=1`
+  / `STAR_UNLOAD=0` forces either way; the prompt is skipped entirely when stdin is not a TTY.
+  It also prints a nudge when project briefs have fallen behind (`npm run knowledge:stale`) —
+  regenerating them is a Claude job (`/build-knowledge`), so the script only ever reports.
 
 ## Architecture in one breath
 
@@ -31,7 +51,8 @@ scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio
 portfolio overview, theme docs, FAQ) is written by Claude via the `/build-knowledge` skill
 (NOT by enrich.ts — whole-history synthesis is deliberately a laptop/Claude job) and synced
 into the `knowledge` table by `npm run knowledge:sync`. It ships to the devserver inside
-star.db via `push:db` — knowledge refreshes never need a Docker rebuild. The copilot reads it
+star.db via `push:db` — knowledge refreshes never need a Docker rebuild, so the finisher after
+`/build-knowledge` is `npm run knowledge:push` (sync + push:db), not `deploy`. The copilot reads it
 through `get_project_brief` / `search_knowledge` (`src/lib/copilot/knowledge.ts`), and a
 compact project catalog (`src/lib/copilot/catalog.ts`) is injected into the system prompt so
 the model resolves names without a tool round.
@@ -63,7 +84,8 @@ the model resolves names without a tool round.
   `enrich` only touches rows with `enriched_at IS NULL`. So `enrich` silently does nothing when the
   DB is stale (new `.md` on disk, not yet ingested) or already fully enriched — it is NOT broken.
   Check disk↔DB drift by comparing the on-disk session-file count (`*.md`, excluding `*.local.md`)
-  against `SELECT COUNT(*) FROM sessions`.
+  against `SELECT COUNT(*) FROM sessions`. `npm run sync` enforces the order and reports that
+  drift on every run, which is why it is the preferred entry point over running the steps by hand.
 - Data quirk: the lone 2025-02-25 session (it-assets) is a suspected typo for 2026-02-25;
   kept as found, and the overview contribution graph caps at 53 weeks because of it.
 - `better-sqlite3` is a native module: it needs `serverExternalPackages` in
@@ -80,7 +102,7 @@ shipped from the laptop. Two clean channels, both one command:
   host), then ssh-rebuilds `~/_Dev/star` with `docker compose up -d --build`.
 - **Data → rsync** (not git — `data/` is gitignored): `npm run push:db` snapshots
   (`sqlite3 .backup`), converts to `journal_mode=DELETE`, rsyncs, atomic-swaps, restarts the
-  container. This is the "push new enrichments" button: `ingest && enrich && push:db`.
+  container. Rarely run by hand — `npm run sync` ends with it.
 
 Gotchas (hard-won — do not rediscover):
 - **Lockfiles written on macOS break the linux `npm ci`** (2026-07-21): npm omits lockfile

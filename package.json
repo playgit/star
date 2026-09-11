@@ -11,6 +11,8 @@
     "ingest:git": "tsx scripts/ingest.ts --git-sessions",
     "enrich": "tsx scripts/enrich.ts",
     "knowledge:sync": "tsx scripts/knowledge-sync.ts",
+    "knowledge:stale": "tsx scripts/knowledge-stale.ts",
+    "knowledge:push": "npm run knowledge:sync && npm run push:db",
     "push:db": "bash scripts/push-db.sh",
     "sync": "bash scripts/sync-data.sh",
     "deploy": "bash scripts/deploy.sh"

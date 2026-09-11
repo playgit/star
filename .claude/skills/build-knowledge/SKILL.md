@@ -15,18 +15,17 @@ DB with `node -e` (better-sqlite3 does not load under Bun).
 
 ## 1. Staleness scan
 
-For each non-fork project with `session_count >= 5`, compare `projects.last_session` against
-the `sessions_through` frontmatter of `knowledge/projects/<slug>.md`. A brief is stale when the
-file is missing or `last_session > sessions_through`. One query gets the worklist:
+One command gets the worklist — it applies the staleness rule (a brief is stale when the file
+is missing, or `projects.last_session` is newer than the brief's `sessions_through`
+frontmatter) so it does not have to be restated in two places:
 
 ```bash
-node -e '
-const db = require("better-sqlite3")("data/star.db", {readonly:true});
-console.log(JSON.stringify(db.prepare("SELECT slug, name, last_session, session_count FROM projects WHERE is_fork=0 AND session_count>=5 ORDER BY session_count DESC").all(), null, 1));'
+npm run --silent knowledge:stale -- --json
 ```
 
-Report the counts (fresh / stale / missing) before generating. Only regenerate stale/missing
-briefs unless the user asked for `--force`.
+Each entry carries `slug, name, last_session, session_count, sessions_through, status` where
+status is `fresh` / `stale` / `missing`. Report the counts before generating. Only regenerate
+`stale` and `missing` briefs unless the user asked for `--force`.
 
 ## 2. Project briefs — `knowledge/projects/<slug>.md`
 
@@ -89,6 +88,14 @@ grounded in the briefs/DB; link projects.
 npm run knowledge:sync
 ```
 
-Then report: docs written/updated/skipped and the sync summary. Remind the user to review
-`git diff knowledge/` and then run `npm run push:db` to ship (plus `npm run deploy` only if
-code also changed).
+Then report: docs written/updated/skipped and the sync summary.
+
+Finally, tell the user to review `git diff knowledge/` — these are narratives about their own
+work, so a human read is the point — and then ship with the sister command:
+
+```bash
+npm run knowledge:push    # = knowledge:sync && push:db
+```
+
+(`npm run deploy` is only needed if app code also changed; knowledge refreshes ride along
+inside star.db and never need a Docker rebuild.)
