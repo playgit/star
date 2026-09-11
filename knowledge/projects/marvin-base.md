@@ -2,33 +2,33 @@
 kind: project-brief
 title: marvin-base
 project: marvin-base
-sessions_through: 2026-07-24
-generated: 2026-07-28
+sessions_through: 2026-09-08
+generated: 2026-09-11
 ---
 
 ## What it is
 
-marvin-base is the platform configuration and operational runbooks for the multi-model AI serving stack on `wanda-gpu-2` — a single 4× NVIDIA L40S box (184 GB VRAM total, no NVLink) running k3s. Every service lives in its own upstream repo and is deployed into the `platform` namespace from here: LLM inference (vLLM behind a LiteLLM gateway), speech-to-text (Parakeet, Whisper via speaches), translation/OCR, a chat UI, and a growing set of hosted web apps.
+marvin-base is the platform-configuration and operational-runbook repository for `wanda-gpu-2`, a single 4× NVIDIA L40S server (184 GB VRAM, no NVLink) running k3s. Every service on that box — meeting transcription and summarisation, Ukrainian→English translation and OCR, chat, speech-to-text, and several internal web apps — lives in its own repo but is deployed, routed, monitored and recovered from here. It serves staff over LAN/VPN behind one FQDN plus a public alias.
 
 ## Evolution
 
-Work started 2026-04-20 with a bootstrap that prioritized meeting transcription and diarization over coding workloads, then quickly added a Qwen summariser, the LiteLLM gateway, organization-trusted TLS, and a Chainlit chat UI with thinking-toggle and attachments. Late April was ops hardening: migrating Docker's data-root off the root partition, a disaster-recovery audit, and image digest pinning after a disk-pressure eviction broke vLLM. May added public routing — the `tm.client-a.example` alias, path-prefix deployment of other apps, and transmeet-server plumbing for its Chrome extension. June was dominated by observability (blackbox synthetic probes, TLS-expiry alerts, tiered Grafana dashboards, TransMeet instrumentation) and a long 25 GbE network investigation that ended in a connmark-based asymmetric-routing fix, plus an Ollama-compatible API shim, a 3-worker Parakeet pool, and upload-timeout fixes for hour-long audio. July turned the gateway into a governed service: per-user API keys with usage tracking, a self-service `/apikey` request portal with Mattermost approval, and a published 7-day metadata retention policy — alongside deploying NexusOS and an office suite, a Grafana home-page redesign, and moving Whisper STT onto GPU1 with a realtime websocket fix.
+It began in April 2026 as an empty repo: a shared multi-tenant box was cleaned up, the NVIDIA driver went 565→580, and parakeet-diarized (ASR + pyannote diarization) was stood up as the priority meeting workload. A summarisation model and a LiteLLM gateway followed, then an organisation-trusted TLS certificate replacing Traefik's self-signed default, plus a heavily iterated Chainlit chat UI. From late April the centre of gravity shifted to operations: a disk-pressure eviction storm forced image digest-pinning and a Docker data-root migration, a disaster-recovery audit produced runbooks and validation scripts, and a seven-wave observability initiative added Prometheus, Grafana dashboards, blackbox probes and Alertmanager→Mattermost delivery. Mid-2026 brought networking work — a dual-VRF asymmetric-routing fault pinned all client traffic to 1 GbE until connmark policy routing fixed it box-side. Through summer it became a general hosting platform: transmeet-server, it-assets, NexusOS, an OnlyOffice document workspace, Whisper STT, a landing page, a self-service API-key dashboard, and LiteLLM key auth with usage tracking. The chat brain was swapped Qwen3.5 → 3.6 → 3.8, with vision enabled. The history ends mid-way through a FasterPPT migration that landed embedding and rerank models — half of the long-deferred RAG phase.
 
 ## Key decisions
 
-- **Chainlit over Open WebUI for the chat UI**, because Open WebUI hard-codes root paths (confirmed upstream issues) and a subdomain would have required the org CA to re-issue the TLS cert with a new SAN; Chainlit's `--root-path` ships supported.
-- **Pin images to the registry manifest-list digest, not the post-import OCI digest**, after a disk-pressure eviction: the post-import digest exists only locally, so pinning it would brick recovery from the registry on a future eviction.
-- **connmark/fwmark routing (Option B) over per-destination routes** for the 25 GbE return path, because the client base is org-wide — destination lists are unmaintainable and would break management-network access, while keying on ingress interface scales to everyone.
-- **In-house FastAPI shim for Ollama compatibility, not LiteLLM**, since LiteLLM speaks only the OpenAI wire format; the shim is ConfigMap-mounted so translator edits need no image rebuild on the shared box.
-- **Env-var UUID pinning to place speaches on GPU1** over device-plugin requests or time-slicing: all four GPUs are exclusively allocated, so a `nvidia.example/gpu` request would Pending forever, and time-slicing is a node-wide, non-deterministic change.
+- **Single-card dense 27B over the planned 80B tensor-parallel pair** — GPUs 0+1 were already committed to translation, and on a no-NVLink box tensor parallelism pays a PCIe tax; output testing also preferred dense quality over the MoE alternative.
+- **Digest-pin container images and move Docker's data-root off `/`** — a rebuild filled the root LV, kubelet evicted the vLLM pods, and containerd's GC reaped `vllm-openai:latest`, leaving `imagePullPolicy: Never` deployments stuck on `ErrImageNeverPull`. Digest pins let kubelet refetch the identical bits.
+- **Connmark policy routing over destination routes for the 25 GbE return path** — the client base is org-wide, so a per-subnet route list is unmaintainable and would break management access; keying on the ingress interface works per connection.
+- **Env-var GPU UUID pinning for co-tenant pods** — all four device-plugin slots were exclusively allocated, so a `nvidia.example/gpu` request would pend forever, and time-slicing is node-wide and non-deterministic. UUID pinning is deterministic and touches no existing tenant.
+- **CLI and dashboard key management instead of LiteLLM's Admin UI, usage counted in tokens** — the Admin UI's `/ui` and `/health` paths collide with sovereign-translate's routes, and local models cost nothing, so pricing would be fiction.
 
 ## Current state
 
-The box is a live, in-production internal platform: LiteLLM gateway with authenticated per-key usage, chat UI, Parakeet ASR and realtime Whisper STT, sovereign-translate, and roughly a dozen hosted web apps behind Traefik with org-trusted TLS and a public `tm.client-a.example` alias. Grafana provides an all-encompassing Platform Status home dashboard; DR deliverables and runbooks are staged in-repo. It is operational maintenance mode: sessions are now deploys, fixes, and doc sweeps rather than build-out.
+Live and in daily organisational use: roughly twenty pods across model serving, web apps and monitoring, a landing page indexing every surface, Grafana as the status home page, alerts as Mattermost DMs, a model-canary watchdog that self-heals a known corruption mode, a weekly containerd prune timer, and a 7-day retention policy. Disaster recovery is documented and script-validated, not rehearsed on hardware.
 
 ## Open threads
 
-- Full refresh of `docs/disaster-recovery.md` and `docs/architecture-diagram.md` — both are April snapshots missing every post-April service, and a rebuild following the DR doc today would silently skip them.
-- A Traefik PodMonitor (declined for now) would light up per-app request rate, status codes, and latency for all 12 web apps.
-- The realtime STT websocket was verified to connect but a full mic-streaming session hasn't been exercised; GPU1 memory bears watching now that Whisper shares the card with OCR spikes.
-- The Grafana dashboard generator script lives only in a session scratchpad — commit it before cleanup, and push main (ahead of origin).
+- FasterPPT is deliberately unadvertised — no landing-page card or `llms.txt` entry until asked.
+- FasterPPT's golden quality baseline was abandoned mid-run and remains unmeasured; the manual PowerPoint verification pass is also outstanding.
+- k3s containerd still sits on the root LV; the weekly prune bounds growth but the structural risk stands.
+- `qwen3.6-35b-a3b` has streamed gibberish while the model-canary reported green; its prompt and thresholds need review.

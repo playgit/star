@@ -1,11 +1,17 @@
 ---
 kind: theme
-title: Knowledge pipelines and RAG plumbing
-generated: 2026-07-28
+title: Knowledge and document pipelines
+generated: 2026-09-11
 ---
 
-A quieter but persistent thread is moving organizational knowledge into forms that LLMs and people can actually use. [auto-conf](/projects/auto-conf) is the clearest example: a Python CLI that syncs documentation bidirectionally between Markdown and on-prem Confluence, whose later features aim squarely at LLM workflows — a `--rag` flag producing RAG-optimised Markdown with source-breadcrumb headers for direct ingestion into a knowledge base, metadata sidecars, and an MVP LLM-powered knowledge-graph extraction into SQLite with content-hash incrementality and deterministic entity IDs. Its decisions favour zero-infrastructure plumbing: raw `requests` and SQLite over LangChain and Neo4j.
+Several projects share one underlying job: take unstructured documents, understand them well enough to transform them, and produce something a person can use — without sending any of it to a third party.
 
-The Star dashboard this copilot lives in is the same idea applied to the portfolio itself: 747 session wrap-ups parsed into SQLite with full-text search, enriched by a local LLM into headlines and value copy, and now distilled into the knowledge base you are reading. [CollabMD](/projects/collabmd) approaches knowledge from the collaboration side — realtime co-editing of local Markdown folders and git-backed docs without migrating files anywhere. [JEH-Insights](/projects/JEH-Insights) evolved a research-to-artifact pipeline: author a self-contained deep-research prompt, run it externally, distill a ~15,000-word report into a briefing deck on a shared presentation engine.
+[Sovereign Translate](/projects/sovereign-translate) is the deepest example. It accepts text, DOCX, XLSX, PDF and photographs, OCRs what has no text layer, translates through an on-cluster LLM, and returns either a reflowed document or the translation rendered back over the original layout. Most of its 25 sessions are document-understanding problems rather than translation ones: PDFs that emit one rectangle per glyph, hybrid files whose boilerplate is real text but whose filled-in values are inline images, sideways phone photos, Persian numerals the model silently mangled. Its recurring principle is that nothing should be lost silently — unchecked completion reasons, clipped overlay text and pages dropped past a page cap were all closed as silent-loss paths, and low-confidence fragments go to an appendix rather than being discarded.
 
-Retrieval-adjacent features also surface inside the apps: [AI Hub](/projects/ai-hub)'s lesson-grounded chat suggestions and prompt-template engine, [parakeet-diarized](/projects/parakeet-diarized)'s local-LLM entity extraction over meeting transcripts, and [NexusOS](/projects/nexusos)'s copilot with read tools scoped over the organization graph. The consistent choice is pragmatic: plain Markdown and SQLite as the interchange formats, local models for enrichment, and heavyweight vector/graph infrastructure deferred until something actually needs it.
+[FasterPPT](/projects/pptx-harness) runs the pipeline in the other direction: a pack of source documents plus a typed brief becomes a native, brand-compliant PowerPoint deck, through Docling ingest, LanceDB retrieval, vLLM models behind a LiteLLM gateway and python-pptx rendering — all on local GPU hardware.
+
+[auto-conf](/projects/auto-conf) handles the documentation case, syncing Markdown against on-prem Confluence in both directions, with its later features aimed squarely at LLM workflows: RAG-optimised Markdown output, metadata sidecars, and LLM-powered knowledge-graph extraction into SQLite.
+
+The copilot knowledge base behind this dashboard is the same pattern applied to the portfolio itself — full session histories synthesised into briefs, themes and an FAQ that a small on-prem model can retrieve but could not have written.
+
+A shared constraint runs through all of them: the small local models used at serve time are good at retrieval and bad at whole-corpus synthesis, so the synthesis is done once, offline, by a larger model and shipped as data.

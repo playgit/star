@@ -2,34 +2,33 @@
 kind: project-brief
 title: transmeet-server
 project: transmeet-server
-sessions_through: 2026-06-15
-generated: 2026-07-28
+sessions_through: 2026-09-06
+generated: 2026-09-11
 ---
 
 ## What it is
 
-transmeet-server is the FastAPI backend for the meeting-recording stack: the [TransMeet](/projects/transmeet) Chrome extension records and uploads audio, and everything else lives here — ASR orchestration against [Parakeet Whisper-Compatible API](/projects/parakeet-diarized), the token-gated meeting page (`/m/<token>`) with speaker rename and per-speaker colouring, LLM summarisation, Mattermost DM link delivery, exports, retention, and deletion. It runs as a single service with SQLite state, deployed on the wanda-gpu-2 box behind a Traefik ingress at a `/transmeet` path prefix, with Kubernetes manifests owned by the marvin-base platform repo.
+transmeet-server is the Python/FastAPI backend behind the TransMeet meeting-capture stack. Its sibling repo, the TransMeet Chrome extension, does one thing — record a meeting and POST the audio to `/ingest`; everything after that lives here: ASR orchestration against a parakeet diarization service, the token-gated meeting page at `/m/<token>`, speaker renaming, LLM summarization, Mattermost DM delivery and retention sweeps. It runs in production on an internal GPU cluster as a single replica with SQLite on a node-local PVC, with no login — the capability link in the DM is the permission, and everything ages out after a retention window.
 
 ## Evolution
 
-The repo's session history opens in late April 2026 already mid-hardening: a full PROJECT_AUDIT fix pass (schema migrations, atomic SQLite worker leases, DM idempotency, 63→91 tests) landed alongside a meeting-page redesign that fixed a path-prefix bug which had silently broken the Summarize button behind the ingress. Late April and early May added the operational layer: a dev-ingest CLI for end-to-end pipeline testing, per-section exports (summary/transcript × md/txt/docx), a second audit batch (DM reconciler, retry budgets, 166 tests), and an immediate upload-receipt DM. A May incident — a mistyped Mattermost username causing HTTP 400 and a discarded recording — produced both a recovery runbook and a policy change: the upload is always saved. June turned toward production maturity: configurable limits for multi-hour meetings, Prometheus metrics with SLO histograms scraped by the platform, transcript download before summarising, on-demand meeting deletion, copy-as-markdown, and finally reliable date-named blob downloads that work behind the ingress prefix.
+The first sessions were a production-readiness pass: a formal audit produced schema migrations, atomic worker leases, DM idempotency and an optional ingest API key, followed by a second audit batch covering a DM reconciler, ASR retry budgets and config validation. From there the work moved to the user-facing meeting page — a dark redesign, per-section exports in Markdown/text/docx, reliable date-named blob downloads, copy-as-markdown, delete. A run of operational work followed: a dev ingest CLI, raising long-meeting ceilings from ~30-minute assumptions to multi-hour configurable limits, and Prometheus instrumentation feeding platform dashboards. The largest arc is the eight-session `ui-improvements-2026-09` roadmap, which turned the page from a transcript viewer into a summary workbench — design tokens and light mode, live progress with a learned ETA, a summary-options backend (framing note, length, extended effort), the options UI, context-document attachments, regenerate-with-previous-version, inline transcript reattribution, and a feedback DM plus `/help` guide. Post-roadmap sessions hardened it: worker drain and stale-job sweeps, a test-suite hang traced to two independent causes, framing-note "direct" mode, and an upload-hardening pass that moved document parsing into a killable child process.
 
 ## Key decisions
 
-- **SQLite compare-and-swap leases over an external lock service** — fits the project's "no Redis/Celery" rule; stale leases auto-expire so a crashed ASR/LLM worker cannot permanently block its job.
-- **Never reject an upload for a bad Mattermost username** — the username is DM-only metadata that ASR/LLM never read; losing a recording over a notification typo was the wrong trade-off, so the username is normalised best-effort and only DM delivery can fail.
-- **Relative URLs instead of `root_path` configuration** — templates use `../static/...` and JS derives API URLs from `window.location.pathname`, so the app works under any deploy prefix with zero platform-repo changes.
-- **Server-side markdown via `markdown-it-py` with `html: false`** — replaces the extension's hand-rolled parser and disables raw HTML, so LLM output cannot inject script tags without needing a separate sanitiser.
-- **Raise limits rather than chunk long audio** — for 5-hour meetings the user explicitly chose env-configurable ceilings (ASR poll timeout, 2 GiB upload cap, LLM timeout/max_tokens) over a much larger chunking project.
-- **JS blob downloads over `Content-Disposition` links** — plain anchors misbehaved behind the ingress prefix; same-origin `fetch()` (already proven by the Copy buttons) with explicit date-based filenames made downloads reliable.
+- Never reject an upload over a bad Mattermost username — the username is DM-only metadata, so a typo must not cost the user their recording; the guard moved down to the DM layer.
+- SQLite compare-and-swap worker leases rather than an external lock service or Redis/Celery, to honour the project's no-extra-infrastructure rule, with stale leases auto-expiring so a crashed worker cannot block a job forever.
+- Document text extraction runs in a spawned child process rather than a thread or executor: a thread cannot be killed, pure-Python parsers hold the GIL, and a child can be counted, memory-capped and denied the parent's secrets.
+- The previous summary is snapshotted inside the same guarded state-transition UPDATE as the claim, so two racing regenerates cannot both snapshot and a crashed worker still leaves the old summary readable.
+- Extended LLM effort defaults to off rather than on-with-a-warning, because an unsupported chat template burns the full extended timeout per job before failing.
 
 ## Current state
 
-Deployed and in real use: 205 passing tests, ruff-clean, Prometheus `/metrics` scraped by a platform ServiceMonitor (pipeline funnel counters, ingest→transcript and ingest→summary SLO histograms, DB-backed state gauges). The meeting page supports rename, summary templates with visible descriptions, per-section export in three formats, copy-as-markdown, and idempotent token-gated deletion. Optional `INGEST_API_KEY` auth exists but the extension side has not enabled it.
+The full pipeline — ingest, ASR, rename, summary, DMs, retention — runs end to end in production behind an ingress prefix, with Prometheus metrics scraped by the platform. The suite is around 693 tests and ruff-clean. Everything shipped since the 2026-09 roadmap is committed but not yet rolled out to the pod.
 
 ## Open threads
 
-- End-to-end validation of a genuinely long meeting against live Parakeet, plus setting the six new limit keys in the marvin-base configmap.
-- A Playwright end-to-end test asserting the saved blob filename — the only coverage gap left by the download-race fix.
-- Platform-side `transmeet-alerts.yaml` (alert rules on the new metrics) was deferred to marvin-base.
-- Deciding whether Delete/Copy belong on the rename page as well as the completed view.
+- The cluster rollout is outstanding: image rebuild via the `redeploy-transmeet` runbook, plus the marvin-base ConfigMap keys for the new context-extraction, feedback and LLM env vars.
+- The extended-effort prompt harness has never been run against the real vLLM; that run gates enabling `LLM_EXTENDED_ENABLED` in production.
+- Deliberately-left security items from the hardening review: no Content-Security-Policy header, no rate limit on `/summarize` or `/context`, and an unauthenticated `GET /v1/models` parakeet proxy.
+- The test suite still hangs roughly one run in fifteen under parallel load, from lifespan tasks cancelled mid-DB-call wedging an aiosqlite worker thread.

@@ -2,33 +2,33 @@
 kind: project-brief
 title: RISE Interactive
 project: RISE-interactive
-sessions_through: 2026-07-22
-generated: 2026-07-28
+sessions_through: 2026-09-09
+generated: 2026-09-11
 ---
 
 ## What it is
 
-RISE Interactive is the web application for the [RISE Framework](/projects/RISE) (Rapid Innovation in Software Execution) — it lets an organization assess, track, and improve AI maturity across teams and roles through role-based assessments, scorecards, and training modules. It is a Next.js/React/Prisma app on PostgreSQL, restructured in July 2026 into a Pluto Silver monorepo (`apps/web/`) with Helm, Prometheus, and a GitLab CDP pipeline aimed at DLCP deployment. A parallel line of the same app lives in [RISE Interactive (TWS line)](/projects/RISE-TWS), with a one-way TWS-to-Silver feature flow.
+RISE Interactive is a web application for the RISE (Rapid Innovation in Software Execution) Framework, letting an organisation assess, track and improve AI maturity role by role. Each role carries behaviours across six dimensions and five levels, a maturity matrix, a training track, and analytics over the results. It holds 21 roles (20 active), 660 behaviours, 630 maturity cells and 726 lessons across 240 modules, on a Next.js + Prisma + PostgreSQL monorepo.
 
 ## Evolution
 
-Work from February to May 2026 was product iteration on the assessment app: role-filtered analytics with CSV metric exports, a Role × Dimension scorecard, fixes to assessment-save and role-change dead ends, and a new Business Process Management role with a full training curriculum. Along the way the project seeded its own ecosystem: a March workshop session produced the "RISE Mini" starter kit that became [RISE Mini](/projects/rise-mini), a public module catalog endpoint was built for the AI Hub team, and an April infrastructure session untangled Docker Compose and TLS-gateway conflicts on the kampoc devserver. July 2026 was dominated by an eight-session Silver adaptation roadmap — monorepo restructure, ECS logging with PII redaction, security headers and Zod validation, soft delete plus PostgreSQL upgrade, CA-secret Docker builds, Prometheus alerts with SOPs, a Helm chart, and a CDP pipeline (Session 8 blocked on corporate GitLab access). It closed with role ports from the TWS line, an EWS email transport, an 18-fix bug hunt, and a reworked foundation-first public landing page with a GPU-backed lesson chat assistant.
+It entered this period already working, in feature-and-fix mode: analytics filters, CSV exports, a role × dimension scorecard, assessment bug fixes. In April it grew a public API so a sibling "AI Hub" app could consume the module catalogue, which dragged in Docker and TLS-gateway firefighting. The major turn was an eight-session "Silver adaptation" roadmap that moved the app into a monorepo and lifted it to the corporate platform standard: ECS logging, Prometheus metrics and alerts, security headers, Zod validation, soft delete, a Helm chart proved on k3d, and a GitLab CI/CDP pipeline that stalled on corporate access, not on code. In parallel the content roughly doubled — Business Process Management, Business Operations, People & Culture, three marketing roles from eight job descriptions, five HR roles from a competency framework — alongside an Exchange/EWS email transport and a foundation-first public landing page with GPU-backed lesson chat. The last stretch was a nine-session team-scoping roadmap: a team taxonomy, per-vertical scoped admin access, lesson feedback and a CSV round trip.
 
 ## Key decisions
 
-- **Regenerate TWS roles from source instead of cherry-picking** — the TWS commit edits generated seed JSON that has diverged between repos, so a cherry-pick would conflict heavily; regeneration is the documented one-way TWS → Silver workflow.
-- **Extend the existing SMTP email service for EWS rather than replace it** — keeping `sendEmail()` returning `Promise<boolean>` meant zero caller changes while preserving graceful-degradation behavior.
-- **Body-size guard inside `withObservability`** rather than per-route helpers — every route is already wrapped, so the 1MB limit is enforced uniformly with metrics, logging, and request IDs for free.
-- **Self-service account deletion soft-deletes** — SILVER-07 requires records archived, not destroyed; the same error message for deleted and unknown emails avoids account enumeration.
-- **Lesson chat uses plain `fetch` + `ReadableStream` through a same-origin proxy**, not the OpenAI SDK — zero new dependencies and the server injects the API key, avoiding CORS and SSL-inspection issues.
+- **Roles model functions, not job titles** — eight marketing job descriptions collapsed into three roles, an HR competency sheet into five; two JDs got no role because they mapped onto existing ones. Keeps the library coherent rather than near-duplicated.
+- **Analytics scope is a ready-made `scope.userWhere` fragment handed to every calculator**, not a filter each route rebuilds, so a route cannot forget the team clause. It was left optional on the filter types so ~40 tests passed unmodified, with a source-text call-site guard test as the compensating control.
+- **Users are soft-deleted, not destroyed**, and filtered from every analytics surface; deleted and unknown emails share one login error, so the form cannot enumerate accounts.
+- **Email transport config layers database over environment field by field**, credentials encrypted and write-only, so an admin changes Exchange credentials without a redeploy and env-configured deployments behave as before.
+- **The two-level team depth ceiling is enforced by a database trigger, not only CHECK constraints**, because a CHECK cannot see the parent row, so a grandchild storing `depth = 1` would slip through.
 
 ## Current state
 
-The app is feature-complete through the Silver roadmap Sessions 1–7 with 579/579 tests passing after the July deep-dive fixes; a multi-agent review confirmed no cross-tenant leaks in the org-scoping layer. The public landing page and anonymous lesson chat shipped 2026-07-22. Production DLCP deployment is not yet live: Session 8 (CDP pipeline + registration) is authored but blocked on corporate GitLab template access.
+The assessment engine, training hub, public landing, admin analytics with org and team scoping, exports and backup, lesson feedback triage, and team CRUD plus CSV import/export all work; 988 unit tests pass, lint and build are clean. It runs in Docker on an internal server and serves the AI Hub over a shared network. The Kubernetes/DLCP path is authored and locally verified but not deployed.
 
 ## Open threads
 
-- DLCP deploy config for the chat: set `llmUpstream`/`llmApiKey` and open the NetworkPolicy egress rule to the GPU host in `helm/values/dlcp-values.yaml`.
-- CDP pipeline blockers on the corporate side (GitLab template project access, registration).
-- Content gaps flagged by the bug hunt: 30 missing project-management maturity cells and Business Analysis content parity.
-- No rate limiting on the anonymous chat endpoint — acceptable while internal-network-only.
+- The real CIO team taxonomy has not landed; `teams.json` seeds placeholders and the vertical leads' grants are unprovisioned.
+- `scope` is still optional on the calculator filter types, so a new route can silently return organisation-wide data; tightening it needs an explicit global scope at ~40 test call sites.
+- L4–L5 lesson content is zero across all 21 roles — the largest content gap, now stated openly in the L&D expansion guide.
+- The CDP pipeline and DLCP deploy remain blocked on external access (template project, registration repo, kubeconfig, CA bundle, production secrets); the Exchange endpoint and GPU egress rule are still Helm placeholders.
