@@ -11,7 +11,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 1 | Foundations + canary deploy | ✅ | `src/lib/llm/{client,config,embed}.ts`, `scripts/lib/env.ts`, `src/lib/md-sections.ts`, sqlite-vec in `db.ts`/`next.config.ts`/`Dockerfile`/compose, `scripts/lab/cosine-by-hand.ts`, `docs/lab/01` | tsc+lint; `enrich` 0-pending; build traces sqlite-vec; `lab:cosine` sane; deploy log clean | 2026-09-18 · all gate lines PASS · code `8a4644d` deployed |
 | 2 | Embed pipeline | ✅ | `src/lib/chunking.ts`, `scripts/lib/chunk-source.ts`, `scripts/embed.ts`, `scripts/lab/chunk-stats.ts`, `sync-data.sh` [n/5], first full index pushed | idempotent re-run; readonly-open check; `sync` no-change skips Wanda | 2026-09-18 · all gate lines PASS · 5,767 chunks live on the box |
 | 3 | Hybrid search | ✅ | `src/lib/search.ts`, `ftsQuery` OR fallback, `scripts/search.ts` (`npm run search`), `/search` modes + provenance badges, `docs/lab/02` | CLI tables 3×3; degrade path no 500 | 2026-09-18 · all gate lines PASS · code only, not deployed (Session 4 deploys) |
-| 4 | Similar items + copilot retrieval | 🟡 | `SimilarBlock`, async `runTool`, hybrid `search_sessions`/`search_knowledge`, `find_similar`, help rewrite, deploy | copilot rows; `VEC #` on the box | |
+| 4 | Similar items + copilot retrieval | ✅ | `SimilarBlock`, async `runTool`, hybrid `search_sessions`/`search_knowledge`, `find_similar`, help rewrite, deploy | copilot rows; `VEC #` on the box | 2026-09-18 · all gate lines PASS · code `9a1c455` deployed |
 | 5 | Eval harness + quantisation labs | ⬜ | `eval/questions.jsonl`, `scripts/eval-retrieval.ts`, `lab:quant`, `lab:mrl`, `docs/lab/05`, `EMBED_DIMS` decision | 4-system table; decision recorded | needs Kam to validate the question set |
 | 6 | Atlas | ⬜ | `scripts/atlas.ts`, `atlas_*` tables, `/atlas` + `AtlasMap`, `--series-*` tokens, `docs/lab/03` | deterministic re-run; highlight; works on box | |
 | 7 | Graph schema + deterministic build | ⬜ | `src/lib/kg/{schema,types,norm}.ts`, tech/shared exports, `build-graph.ts` (deterministic), `kg-overrides.json`, `docs/lab/06` | node/edge counts exact | |
@@ -42,6 +42,15 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - **Kam's call:** index Star instead, by removing `star` from `skipEntries` and running
     `npm run sync`. That changes the dashboard's own data, which is a product decision rather than
     a session's.
+- [ ] **Copilot SSE route: a write after a client Stop throws** (pre-existing, found in S4, not
+  fixed because the route is frozen).
+  - After `cancel()`, `controller.enqueue` throws `TypeError: Invalid state: Controller is already
+    closed` (verified in Node 25). The route's `finally` still sends `data: [DONE]`, so it throws
+    and the stream IIFE rejects unhandled. The 10 s heartbeat can hit the same throw before
+    `clearInterval`.
+  - **Kam's call:** approve a one-line guard in `enqueue`
+    (`try { controller.enqueue(…) } catch { closed = true; }`). It changes no event while the stream
+    is open, and any session can land it.
 - [ ] Study cadence (Kam, not a session task): after each of Sessions 1–6, do the new note's Predict → Try → Quiz before starting the next session; use its "Walk me through it" prompt in a fresh Claude session when something is fuzzy. See `PLAN.md` §4 "The learning layer".
 
 ## Session log
@@ -275,3 +284,100 @@ Interactive `/session` run on Opus 5 (1M context), so there is no autopilot runt
   - Semantic never says no: `x` returns 30 hits, so consider a similarity floor.
   - RRF rewards agreement: for "who spoke when in a meeting recording", semantic's #1 drops to
     hybrid #13 (1/61). The eval should show whether that costs recall.
+
+### Session 4: Similar items + copilot retrieval (✅ 2026-09-18)
+
+Summary: `.planning/sessions/2026-09-18-similar-items-copilot-retrieval.md`. Two commits, as in
+Session 1: code and docs in `9a1c455`, deployed with `npm run deploy` (`deploy.sh` ships HEAD and
+refuses a dirty tree), then this log, the summary and the PLAN updates. No `push:db`: the box
+already had the vectors. Interactive `/session` run on Opus 5 (1M context), so there is no
+autopilot runtime line.
+
+**What landed**
+
+- **Similar items.** `src/components/Similar.tsx` (`SimilarBlock`) is mounted on
+  `/sessions/[id]` (after "Remaining work") and `/projects/[slug]` (between "Activity" and
+  "Sessions").
+  - Sessions reuse `SessionItem` through a new `aside` slot. Projects are a grid of compact cards.
+  - Each item shows `round((1 − distance)·100)%` in a `<Badge end>` whose `.tip` explains cosine
+    similarity.
+  - It renders nothing without a vector index.
+- **Copilot tools** (`src/lib/copilot/tools.ts`):
+  - `runTool` is async, with `return await impl(args)` inside the try/catch; `route.ts` awaits it.
+  - `search_sessions` and `search_knowledge` run hybrid `search()`. `find_similar` is new, with its
+    label, activity summary, prompt routing line and a "search is semantic + keyword" note.
+- **Shared helpers.**
+  - `knowledgeSections` / `knowledgeSectionText` in `src/lib/chunking.ts` are the one source of
+    chunk section names; `cards.tsx` uses them too.
+  - `excerpt` and `chunkBody` in `src/lib/search.ts`.
+  - The `.tip-end` modifier in `globals.css`.
+- **Help and copilot context.** `help_content/sessions-and-search.md` is rewritten; `basics.md`
+  (the injected primer) and `the-copilot.md` are updated. The `/search` page context in
+  `context.ts` is updated, and session pages get a "Similar work" suggestion chip.
+- **Docs.** `docs/lab/02`: What & why, Try 5, Quiz 6–7, walkthrough. Lab README index and
+  glossary; CLAUDE.md, README.md.
+
+**Deviations from PLAN.md / the prompt** (PLAN §1 and §2 now carry the facts)
+
+1. **The `search_sessions` tail is trimmed.**
+   - 20 hits with ≤ 500-char snippets are 12–14 KB raw, so `serializeResult` keeps the top 10–12
+     under `RESULT_CAP` (`truncated: true`). `count` still says 20.
+   - The prompt assumed they all fit. Budgeting the snippets so all 20 fit would leave ~70
+     characters each, so the tail trim was kept.
+2. **Snippets are excerpts.** The snippet is the ≤ 500-char stretch of the matched chunk around the
+   query's words, markdown stripped, rather than the chunk's first 500 characters. A semantic-only
+   match gives the chunk's opening. `search_knowledge` keeps a section's markdown when it fits
+   1,500 characters.
+3. **`search_knowledge` shrink loop** (−100 per step until five fit `RESULT_CAP`), where the
+   prompt estimated "≈ 7.5 KB". Real payloads were 4.4–6.9 KB, so it never fired.
+4. **Tool descriptions.** The top-level `description` of `search_sessions` and `search_knowledge`
+   now says "by keyword and by meaning". Parameter schemas are byte-identical.
+5. **`find_similar` shape.**
+   - Project entries use `last_session`, not `date`, and carry `category`. Session and project
+     entries both carry `headline`.
+   - The result has a calibration `note`.
+   - An item with no embedding returns `similar: []` with a note.
+   - A project resolves by slug or id; a session needs its id.
+6. **Additions not in the prompt:**
+   - the "Similar work" chip, the `basics.md` / `the-copilot.md` edits, and the `/search` page
+     context;
+   - `.tip-end` and `Badge` exported;
+   - the `knowledgeSection` fix: the old lookup returned the *first* section with a repeated
+     heading's name.
+
+**Verification beyond the gate**
+
+- `npm run embed -- --dry-run` after the chunking refactor: 5,767 unchanged, 0 new, changed or
+  removed.
+- **Tools called directly** (no LLM):
+  - Errors (`kind`, missing id, unknown slug, unknown tool) come back as `{error}`.
+  - A scoped search with an unknown project returns the "There is no project" notice.
+  - On a no-vector DB, `find_similar` errors and both searches report `mode: keyword` with the
+    notice.
+- **Playwright at 1280 × 900:** both blocks render, right-edge tips open leftwards and stay on the
+  page, and there are no console errors. The drawer's "Similar work" chip gives the activity row
+  "find_similar: 6 similar sessions".
+- **On the box:** "30 results · semantic" and "· hybrid" with no notice, so the container embeds
+  queries. The copilot's `search_sessions` returned `{"count":20,"mode":"hybrid",…}`.
+- `npm run build` is clean locally.
+
+**Findings for later sessions**
+
+- **Card calibration** (this corpus, 2,560-d):
+  - Random pairs of session cards: median cosine 0.35 (p5–p95 0.24–0.51). Projects: 0.44
+    (0.28–0.63).
+  - A session's nearest neighbour: median 0.72 (0.60–0.85). Its 6th nearest: 0.62.
+  - Useful for Session 5's similarity floor and Session 6's atlas.
+- **Card vs centroid** (similar sessions): overlap 2/6 (212), 4/6 (562), 5/6 (773).
+  - Cards are enrich's value-language, so card neighbours share an *outcome* ("fixed bugs,
+    improved stability"). The centroid includes summary, decisions and changes, so its neighbours
+    share a *subject*: for 212, the pyannote stack.
+  - It is worth an eval column.
+- **Session 5:**
+  - `changes`-section hits make poor snippets (a list of file paths, e.g. 601). Try
+    `EMBED_SECTIONS` without `changes`.
+  - `search_sessions.count` is 20 whatever the relevance. A floor would make it meaningful.
+- **Knowledge sizes.** 153 sections: median 629 chars, 21 over 1,500 (all 9 theme sections), max
+  3,753. Whole docs: median 3,572, max 8,478.
+- **A pre-existing SSE quirk** (see open items): a write after a client Stop throws in the route's
+  `finally`.

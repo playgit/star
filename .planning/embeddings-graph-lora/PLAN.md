@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–3 ✅ 2026-09-18. Run the next with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–4 ✅ 2026-09-18. Run the next with `/session`.
 
 ## 1. Context
 
@@ -107,6 +107,24 @@ they don't, this file wins.
     (`--project star`), 9 (hub list), 10 (`findPath('star', …)`, `/graph?project=star`) and 12 ("How
     is Star connected to LM Studio?") name it. They need a substitute project, or Kam decides to
     index Star (see TRACKER open items).
+- **Verified in Session 4** (the laptop DB, the dev server, the box):
+  - **Card calibration.** Random pairs of session cards have a median cosine similarity of 0.35
+    (p5–p95 0.24–0.51); project cards 0.44 (0.28–0.63). A session's nearest neighbour has a median
+    of 0.72 (0.60–0.85), and its 6th nearest 0.62. The UI's similarity tooltips quote these.
+  - **Card vs centroid** similar sessions overlap 2/6 (212), 4/6 (562) and 5/6 (773). Cards are
+    enrich's value-language, so their neighbours share an outcome. The centroid's neighbours share a
+    subject.
+  - **Copilot payloads.**
+    - `search_sessions`: 20 hits with ≤ 500-char excerpts are 12–14 KB raw, so the top 10–12
+      survive `RESULT_CAP` (8,000).
+    - `search_knowledge`: 5 sections are 4.4–6.9 KB.
+    - Knowledge sections: 153, median 629 chars, 21 over 1,500 (all 9 theme sections), max
+      3,753. Whole docs: median 3,572, max 8,478.
+  - **The container embeds queries through Wanda:** `/search` and the copilot run hybrid on the box
+    with no fallback notice.
+  - **`controller.enqueue` after a stream's `cancel()` throws** ("Controller is already closed").
+    The copilot route's `finally` would hit it after a client Stop: a pre-existing issue, recorded
+    as a TRACKER open item.
 - `tsx` scripts do **not** load `.env.local` (only `next dev` does).
 - `globals.css` has only `--cell-0..4` + `--accent`/`--good`; categorical `--series-1..10` /
   `--kg-*` tokens are added in sessions 6 and 11 (pick hues with the `dataviz` skill against `#0d0d0d`).
@@ -221,6 +239,29 @@ As built in Session 3:
 - **Doc-level search.** `searchSessions` filters by project in SQL, before the LIMIT, so the OR
   fallback sees what the caller sees. `getProjects` applies its filters before deciding on the
   fallback.
+
+As built in Session 4:
+
+- **Similar items UI.** `SimilarBlock` (`src/components/Similar.tsx`) uses `similarItems` with the
+  default `card` strategy, and `find_similar` does too, so the page and the copilot agree.
+  - Sessions render through `SessionItem`'s `aside` slot; projects as a card grid.
+  - The similarity badge is `<Badge end>`. `.tip-end` opens a right-end tip leftwards.
+- **Copilot tools** (`src/lib/copilot/tools.ts`). `runTool` is async and awaits inside its
+  try/catch.
+  - `search_sessions` → `{count, mode, notice?, sessions:[{id, title, date, project, headline,
+    section, snippet}]}`. The snippet is `excerpt(chunkBody(chunk_id), q, 500)`: plain text around
+    the query's words.
+  - `search_knowledge` → `{count, mode, notice?, results:[{slug, kind, title, project, section,
+    content}]}`. The content is the matched section via `knowledgeSectionText`: markdown when it is
+    ≤ 1,500 characters, else an excerpt. The budget shrinks until five fit `RESULT_CAP`.
+  - `find_similar {kind, id?, slug?, limit?}` → `{kind, source, note, similar:[…]}`. Sessions give
+    `{id, title, date, project, headline, similarity}`; projects give `{slug, title, last_session,
+    category, headline, similarity}`.
+  - `searchKnowledge` (doc-level FTS) no longer has a caller. It stays as a keyword baseline for
+    the eval.
+- **Section names.** `knowledgeSections` / `knowledgeSectionText` in `src/lib/chunking.ts` are the
+  one source of knowledge-chunk section names ("intro", heading, "Heading (2)"). The index, the
+  `/search` "Read this section" and the copilot all read through them.
 
 ### Atlas (Session 6), Graph (Sessions 7–12), LoRA lab (Sessions 13–15)
 Designed in full in §5 (each session's Do list is the spec).
