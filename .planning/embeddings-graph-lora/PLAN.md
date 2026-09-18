@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions, none started. Run with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Session 1 ✅ 2026-09-18. Run the next with `/session`.
 
 ## 1. Context
 
@@ -60,6 +60,20 @@ they don't, this file wins.
   `umap-js` 1.4.0, `d3-force` 3.0.0 + `@types/d3-force`. Next 16 matches
   `outputFileTracingIncludes` keys with `picomatch(…, {contains:true})`, so a `"/**/*"` key applies
   to every route.
+- **sqlite-vec facts verified in Session 1** (scratch DBs, the laptop build, a local linux image and
+  the box):
+  - A `TEXT PARTITION KEY` works (`kind`), including in KNN (`AND kind = ?`), so no fallback is needed.
+  - `k = ?` may be a bound parameter.
+  - vec0 rejects a REAL for the `chunk_id` primary key and for INTEGER metadata, and better-sqlite3
+    binds every JS number as REAL, so **inserts must bind them as `BigInt`**. Filter values in a
+    KNN `WHERE` accept plain numbers.
+  - vec0 preallocates vectors in 1,024-slot blocks per partition, about 10 MB at 2,560-d. An
+    empty table costs nothing; a partition's first vector costs one block.
+  - Next's server imports sqlite-vec's ESM entry (`index.mjs`), and the tracer ships only that
+    file.
+  - The tracing include landed as the glob `./node_modules/sqlite-vec-*/**`, which covers
+    linux-x64 in the image and darwin-arm64 in local builds.
+  - `sqlite3` CLI `.backup` and `PRAGMA journal_mode=DELETE` work with vec0 shadow tables present.
 - `tsx` scripts do **not** load `.env.local` (only `next dev` does).
 - `globals.css` has only `--cell-0..4` + `--accent`/`--good`; categorical `--series-1..10` /
   `--kg-*` tokens are added in sessions 6 and 11 (pick hues with the `dataviz` skill against `#0d0d0d`).
@@ -121,9 +135,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
   +section TEXT);                                        -- auxiliary (>12-char text must not be metadata — 0.1.9 bug area)
 ```
 `getDb()` loads sqlite-vec on **every** connection (readonly too) inside try/catch; `vecAvailable()`
-and `hasVecIndex()` let the runtime degrade. `rebuildChunksFts()` mirrors `rebuildFts()`. Vectors
-are never rebuilt wholesale — the hash reconcile in `scripts/embed.ts` is the rebuild; `--rebuild`
-(dims/schema change) re-reads vectors from the old table. Size: ~5.6k × 10 KB ≈ 56 MB; DB 12 → ~75 MB.
+and `hasVecIndex()` let the runtime degrade. As built in Session 1, `hasVecIndex()` means "`vec_chunks`
+exists **and** holds at least one vector", memoised on the DB file's mtime (main file + `-wal`).
+`initSchema` creates `vec_chunks` at `getEmbedConfig().dims`. `rebuildChunksFts()` mirrors
+`rebuildFts()`. Vectors are never rebuilt wholesale: the hash reconcile in `scripts/embed.ts` is the
+rebuild, and `--rebuild` (dims/schema change) re-reads vectors from the old table. Size: ~5.6k ×
+10 KB ≈ 56 MB of vectors. With the 1,024-slot blocks per partition, expect about 7 blocks (~73 MB),
+so DB 12 → ~90 MB.
 
 Chunking (`src/lib/chunking.ts`, pure): every chunk = one-line context header + blank line + body;
 bodies > 3,000 chars split on `\n\n` → `. ` → hard cut (`seq`, header re-applied).
