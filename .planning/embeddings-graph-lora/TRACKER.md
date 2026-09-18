@@ -12,7 +12,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 2 | Embed pipeline | ✅ | `src/lib/chunking.ts`, `scripts/lib/chunk-source.ts`, `scripts/embed.ts`, `scripts/lab/chunk-stats.ts`, `sync-data.sh` [n/5], first full index pushed | idempotent re-run; readonly-open check; `sync` no-change skips Wanda | 2026-09-18 · all gate lines PASS · 5,767 chunks live on the box |
 | 3 | Hybrid search | ✅ | `src/lib/search.ts`, `ftsQuery` OR fallback, `scripts/search.ts` (`npm run search`), `/search` modes + provenance badges, `docs/lab/02` | CLI tables 3×3; degrade path no 500 | 2026-09-18 · all gate lines PASS · code only, not deployed (Session 4 deploys) |
 | 4 | Similar items + copilot retrieval | ✅ | `SimilarBlock`, async `runTool`, hybrid `search_sessions`/`search_knowledge`, `find_similar`, help rewrite, deploy | copilot rows; `VEC #` on the box | 2026-09-18 · all gate lines PASS · code `9a1c455` deployed |
-| 5 | Eval harness + quantisation labs | ⬜ | `eval/questions.jsonl`, `scripts/eval-retrieval.ts`, `lab:quant`, `lab:mrl`, `docs/lab/05`, `EMBED_DIMS` decision | 4-system table; decision recorded | needs Kam to validate the question set |
+| 5 | Eval harness + quantisation labs | ✅ | `eval/questions.jsonl` (45, validated), `scripts/eval-retrieval.ts`, `scripts/lib/{eval-set,vec-lab}.ts`, `lab:quant`, `lab:mrl`, `docs/lab/05`, `eval/results/` | 4-system table + `--compare`; labs ~4 s each; hybrid recall@10 0.88 vs keyword-doc 0.44 | 2026-09-18 · all gate lines PASS · set validated by Kam · `EMBED_DIMS` kept at 2560 · no deploy (DB unchanged) |
 | 6 | Atlas | ⬜ | `scripts/atlas.ts`, `atlas_*` tables, `/atlas` + `AtlasMap`, `--series-*` tokens, `docs/lab/03` | deterministic re-run; highlight; works on box | |
 | 7 | Graph schema + deterministic build | ⬜ | `src/lib/kg/{schema,types,norm}.ts`, tech/shared exports, `build-graph.ts` (deterministic), `kg-overrides.json`, `docs/lab/06` | node/edge counts exact | |
 | 8 | Graph extraction | ⬜ | `scripts/extract-graph.ts`, prompt v1 + schema + validators, `kg_raw` full run | drop rate < 25 %; 0 pending; no emails | ~70–100 min Wanda batch in background |
@@ -30,7 +30,7 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 - [ ] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
 - [ ] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`. **Session 11 (`d3-force`)**: regenerate the lockfile in `node:22-slim` right after installing (see the Session 1 log).
-- [ ] Session 5: Kam validates/edits the drafted `eval/questions.jsonl` before the numbers are trusted (a headless run continues with the draft and says so).
+- [x] Session 5: Kam validates/edits the drafted `eval/questions.jsonl` before the numbers are trusted. *(Validated 2026-09-18: Kam reviewed the 45-question table and accepted it as drafted.)*
 - [ ] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training.
 - [ ] Session 11: `d3-force` becomes a runtime dependency — the mac lockfile preflight in `deploy.sh` must pass.
 - [ ] **There is no `star` project** (found in S3): `config/portfolio.json` `skipEntries` excludes this
@@ -51,6 +51,23 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - **Kam's call:** approve a one-line guard in `enqueue`
     (`try { controller.enqueue(…) } catch { closed = true; }`). It changes no event while the stream
     is open, and any session can land it.
+- [ ] **Fusion could lean on the vectors** (found in S5). This is a candidate, not a decision.
+  - rrf-k 10 or weights 1,3 lifts hybrid recall@5 by ≈ 0.07 [+0.00, +0.14] and hit@10 to 0.98–1.00.
+    The mechanism: q10's lone VEC #1 loses to chunks that are mediocre in both lists.
+  - It was kept at k = 60: the evidence is borderline on 45 questions, the set is 25/45 paraphrase,
+    and note 02's worked numbers assume k = 60.
+  - **Session 12** re-tests it with hybrid+graph (`npm run eval -- --rrf-k 10 --compare …`). Growing
+    the question set would sharpen the call.
+- [ ] **vec0 `chunk_size=256` is free storage** (S5, Kam's call).
+  - vec0 preallocates 8,192 slots for 5,767 vectors, so 256-slot blocks shrink the index 80 → 60 MB
+    (`star.db` 105 → 85 MB) with an identical KNN, because it is exact either way.
+  - It needs `chunk_size=256` in `createVecTable`, then `npm run embed -- --rebuild` (keeps every
+    vector, no network) and `push:db`.
+- [ ] **"What is X?" questions crowd out** (S5, q41). `/search` for "what is Capacity Crunch" returns a
+  dozen sls-2026 sessions ahead of the project card and its brief.
+  - The copilot is unaffected: it has the catalog and `get_project_brief`.
+  - Fixes to consider later: a kind quota for project/knowledge cards, or a boost when a query names a
+    project.
 - [ ] Study cadence (Kam, not a session task): after each of Sessions 1–6, do the new note's Predict → Try → Quiz before starting the next session; use its "Walk me through it" prompt in a fresh Claude session when something is fuzzy. See `PLAN.md` §4 "The learning layer".
 
 ## Session log
@@ -381,3 +398,93 @@ autopilot runtime line.
   3,753. Whole docs: median 3,572, max 8,478.
 - **A pre-existing SSE quirk** (see open items): a write after a client Stop throws in the route's
   `finally`.
+
+### Session 5: Eval harness + quantisation labs (✅ 2026-09-18)
+
+Summary: `.planning/sessions/2026-09-18-eval-harness-quantisation.md`. One commit. There was no deploy:
+the DB and the index are unchanged, and `EMBED_DIMS` was kept. Interactive `/session` run on Opus 5
+(1M context), so there is no autopilot runtime line. **The question set is validated**: Kam reviewed
+the 45-question table and chose "Accept as validated".
+
+**What landed**
+
+- **The eval set.** `eval/questions.jsonl` holds 45 questions over 26 projects: 25 paraphrase, 14
+  exact, 6 keywords, and four twin pairs. The expected items were found by SQL `LIKE` over the raw
+  text and then read. `eval/questions.example.jsonl` documents the format with three worked examples.
+- **`scripts/lib/eval-set.ts`**:
+  - `loadQuestionSet` resolves sessions by file before id, and projects and knowledge by slug;
+  - `questionVectors` keeps a cache in `eval/.cache/`, keyed by model + `queryText`;
+  - `scoreRanking` / `meanScores` compute hit@5/@k, recall@5/@k and MRR.
+- **`scripts/eval-retrieval.ts` (`npm run eval`)**:
+  - four systems, each scored in two scopes (all kinds; sessions only);
+  - reporting: tag tables (wording, expected kind, form), a similar-items sub-eval (card and
+    centroid), and a paired bootstrap against hybrid;
+  - `--compare`: deltas plus paired intervals, and the questions that moved;
+  - output: `eval/results/<date>[-label].json`, one question per line.
+- **Labs.** `scripts/lab/quantization.ts` (`npm run lab:quant`) and `scripts/lab/mrl-truncation.ts`
+  (`npm run lab:mrl`) run on in-memory scratch vec0 tables through the shared `scripts/lib/vec-lab.ts`.
+- **Small source changes.**
+  - `search.ts`: `SearchOpts.queryVector` and `weights`, with `rrfFuse(lists, k, weights)`.
+  - `embed.ts`: `queryText()`, now also used by `embedQuery`.
+  - `scripts/embed.ts` records `meta.embed_sections` right after the reconcile.
+- **Docs.** `docs/lab/05-eval-and-quantization.md`, and in the lab README the index, commands and 9
+  glossary terms. CLAUDE.md, README.md, and PLAN §1/§2/§3.
+- **Results.** Four runs are committed: the baseline, `rrf10`, `no-changes` and `dims1024`. The last
+  two were run on scratch copies. The full sweep is in note 05.
+
+**Decisions** (PLAN §3)
+
+- **`EMBED_DIMS` stays at 2,560, float32.** 1024 ties on the eval, but it changes 12% of the top-10
+  chunks and 14% of Similar neighbours, and shifts cosines. The container would need the setting
+  kept in step, and 48 MB buys nothing at 105 MB. int8, or vec0 `chunk_size`, is the better size
+  lever.
+- **Fusion stays at k = 60, 1:1, depth 60.** The vector-leaning signal is borderline (open item).
+- **`EMBED_SECTIONS` stays unset.** Dropping `changes` bought nothing, and q19 lost its only hit.
+
+**Deviations from PLAN.md / the prompt**
+
+1. **45 questions**, not ~40.
+2. **Two scopes.** `keyword-doc` can only return sessions, so a single all-kinds table would
+   penalise it on the 8 project/doc questions. The sessions-only table is the fair comparison.
+3. **Paired bootstrap intervals** on every comparison, and in `--compare`: added because one question
+   is worth 0.02 at n = 45.
+4. **`--strategy` defaults to both card and centroid.** Passing it narrows the run to one.
+5. **The what-ifs ran on scratch copies.** `EMBED_SECTIONS` and `EMBED_DIMS` were measured end to end on
+   `sqlite3 .backup` copies (via `STAR_DB_PATH`) rather than on `data/star.db`. The drop and the rebuild
+   are both offline.
+6. **Extra lab rows.** `lab:quant` gained an int8 `'unit'` row, a `chunk_size=256` row and a
+   binary → int8 rescore. `lab:mrl` gained 128 dims, a Δcos column and a Similar-block check.
+7. **An `embed.ts` fix beyond the Boundaries**, found while testing on a copy. A reconcile that only
+   drops sections printed "Nothing to embed." and returned before recording `meta.embed_sections`, so
+   the meta described sections the index no longer held. The eval now also reads the sections from
+   `chunks`.
+
+**Verification beyond the gate**
+
+- **Offline behaviour.**
+  - Uncached questions with an unreachable endpoint fail with a VPN hint.
+  - `--systems keyword-doc,keyword-chunk` runs offline, and cached questions need no network.
+  - `eval/questions.example.jsonl` runs.
+- **Scratch copies.** `embed --rebuild` to 1024 and to 256 kept and truncated all 5,767 vectors with
+  no network. `EMBED_SECTIONS=card,summary,decisions,next` removed 1,142 chunks with "Nothing to
+  embed.".
+- **The real index is untouched** (2560, all sections), and `npm run search -- "LDAP login"` ranks
+  exactly as note 02 documents.
+- **vec0 `chunk_size` measured.** 1024 → 80.3 MB, 512 → 65.2, 256 → 60.3, 128 → 57.7, 64 → 57.1; the
+  floor is 56.3 MB of floats.
+
+**Findings for later sessions**
+
+- **Session 6 (atlas).** The card vectors stay 2,560-d. The Session 4 calibration (median nearest
+  card 0.72) still holds, and quoting it is safe.
+- **Session 12.**
+  - Add `hybrid+graph` to `SYSTEMS` in `scripts/eval-retrieval.ts`.
+  - `rrfFuse`'s named lists and `weights` take a third list as-is.
+  - Re-test rrf-k 10 / weights 1,3 there.
+- **Session 13.** The LoRA holdout must resolve `expect.sessions` through `session_files` the way
+  `loadQuestionSet` does, or ids could drift after a rebuild.
+- **Keyword-chunk is weak on paraphrases** (recall@10 0.56, MRR 0.38). Stop-word removal in the OR
+  query (a Session 3 finding) is still untested.
+- **Unjudged items.** Hybrid's #2 for q05 (the marvin-base brief's "Key decisions") partly answers
+  the question but isn't expected. That is worth a look when the set is next revised.
+

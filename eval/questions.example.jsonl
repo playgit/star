@@ -1,0 +1,19 @@
+# The question format for eval/questions.jsonl, with three worked examples.
+# One JSON object per line. Lines starting with # are comments; blank lines are ignored.
+#   id      unique and stable: results files and --compare match questions by id
+#   q       the question, typed the way a person (or the copilot) would ask it
+#   expect  the items a good search must return, any subset of:
+#             sessions       session ids
+#             session_files  the same sessions by file, relative to the scan root (or git://… for
+#                            sessions made from commits). The eval resolves these first, so the set
+#                            survives a re-ingest that renumbers ids.
+#             projects       project slugs
+#             knowledge      knowledge doc slugs (knowledge/**/*.md → e.g. projects-transmeet, faq)
+#   tags    free-form labels. The eval prints recall per tag, so tag a question's form (how, why, …)
+#           and its wording: exact (uses the words the notes use), paraphrase (says it differently)
+#           or keywords (a search-box query rather than a sentence).
+#   note    optional: why the expected set is what it is
+# Run these with: npm run eval -- --questions eval/questions.example.jsonl
+{"id":"ex1","q":"how did I get speaker diarization running on the DGX Spark","expect":{"sessions":[762,773],"session_files":["gx10-meet/.planning/sessions/2026-08-10-parakeet-gb10-spike.md","gx10-meet/.planning/sessions/2026-08-11-parakeet-image-built.md"]},"tags":["how","paraphrase","speech"],"note":"A session question: two sessions answer it."}
+{"id":"ex2","q":"which project is the on-prem M&A deal-pipeline CRM","expect":{"projects":["mama"],"knowledge":["projects-mama"]},"tags":["which","paraphrase","enterprise"],"note":"A project question: the project and its brief."}
+{"id":"ex3","q":"how did the meeting transcription tools evolve","expect":{"knowledge":["themes-speech-and-meetings"]},"tags":["how","paraphrase","speech"],"note":"A knowledge question: one theme doc."}

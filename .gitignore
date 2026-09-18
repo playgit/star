@@ -45,3 +45,6 @@ data/
 
 # Playwright MCP scratch output (snapshots/screenshots from browser verification)
 .playwright-mcp/
+
+# eval question-vector cache (regenerable: scripts/lib/eval-set.ts)
+eval/.cache/

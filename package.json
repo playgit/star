@@ -16,11 +16,14 @@
     "embed": "tsx scripts/embed.ts",
     "embed:plan": "tsx scripts/embed.ts --plan",
     "search": "tsx scripts/search.ts",
+    "eval": "tsx scripts/eval-retrieval.ts",
     "push:db": "bash scripts/push-db.sh",
     "sync": "bash scripts/sync-data.sh",
     "deploy": "bash scripts/deploy.sh",
     "lab:cosine": "tsx scripts/lab/cosine-by-hand.ts",
-    "lab:chunks": "tsx scripts/lab/chunk-stats.ts"
+    "lab:chunks": "tsx scripts/lab/chunk-stats.ts",
+    "lab:quant": "tsx scripts/lab/quantization.ts",
+    "lab:mrl": "tsx scripts/lab/mrl-truncation.ts"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",

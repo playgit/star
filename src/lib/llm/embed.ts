@@ -64,6 +64,11 @@ export async function embedDocuments(
   return out;
 }
 
+/** What embedQuery sends for `q`: the query inside the instruction. The eval caches vectors of exactly this text. */
+export function queryText(q: string, instruct = getEmbedConfig().queryInstruct): string {
+  return `Instruct: ${instruct}\nQuery: ${q.trim()}`;
+}
+
 const QUERY_CACHE_MAX = 256;
 const queryCache = new Map<string, Float32Array>(); // Map keeps insertion order, so the first key is the LRU
 
@@ -83,7 +88,7 @@ export async function embedQuery(q: string, opts: { signal?: AbortSignal } = {})
   }
   let vector: Float32Array;
   try {
-    [vector] = await embedBatch(cfg.endpoint, [`Instruct: ${cfg.queryInstruct}\nQuery: ${q.trim()}`], {
+    [vector] = await embedBatch(cfg.endpoint, [queryText(q, cfg.queryInstruct)], {
       timeoutMs: cfg.queryTimeoutMs,
       signal: opts.signal,
     });

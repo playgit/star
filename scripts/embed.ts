@@ -539,6 +539,11 @@ async function main() {
 
   applyReconcile(rec);
   repairIndex();
+  // The reconcile has just made every session's chunks match EMBED_SECTIONS, even when nothing is
+  // left to embed (a run that only drops a section), so record the sections here.
+  if (opts.scope.ref === undefined && (!opts.scope.kind || opts.scope.kind === "session")) {
+    setMeta("embed_sections", [...sections].join(","));
+  }
   console.log(summaryLine(rec) + scopeNote);
 
   // 3. What is left to embed?
@@ -575,7 +580,6 @@ async function main() {
   // 5. Record what the index is, and check it adds up.
   setMeta("embed_model", ep.model);
   setMeta("vec_dims", String(tableDims() ?? cfg.dims));
-  setMeta("embed_sections", [...sections].join(","));
   if (done > 0) setMeta("last_embed", new Date().toISOString().replace("T", " ").slice(0, 19));
   const vectors = vecCount();
   const embedded = embeddedCount();

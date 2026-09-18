@@ -28,8 +28,14 @@ npm run deploy     # push code → devserver internal remote → rebuild contain
 npm run search -- "q"  # /search from the terminal: each hit's BM25 rank, vector rank, similarity, RRF score
                    #   (--mode hybrid|keyword|semantic, --kind, --project, --limit, --rrf-k; --similar ID)
 
+npm run eval       # retrieval eval: eval/questions.jsonl through keyword-doc / keyword-chunk / semantic /
+                   #   hybrid → hit@k, recall@k, MRR, paired intervals; writes eval/results/<date>[-label].json
+                   #   (--rrf-k / --weights / --depth / --compare FILE / --no-save; offline once questions are cached)
+
 npm run lab:cosine # learning lab (docs/lab/): cosine by hand vs sqlite-vec; the 10-second Wanda smoke test
 npm run lab:chunks # learning lab: chunk counts, splits, storage maths (offline, read-only)
+npm run lab:quant  # learning lab: float32 vs int8 vs binary (+ rescoring) on scratch vec0 copies (read-only)
+npm run lab:mrl    # learning lab: Matryoshka truncation 1024/512/256/128 — recall, score drift, size
 ```
 
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
@@ -64,6 +70,8 @@ server components query via `src/lib/queries.ts`. Search is `src/lib/search.ts`:
 `chunks_fts` (terms ORed) plus a KNN over `vec_chunks` (one per `kind` partition), fused with RRF
 (k = 60), grouped to parents by their best chunk. Every hit carries provenance (ranks, similarity,
 RRF score, section). It falls back to keyword search with a `notice` instead of ever throwing.
+`npm run eval` (`scripts/eval-retrieval.ts`, note `docs/lab/05`) is what tunes it: Session 5 kept
+k = 60, 1:1 weights, depth 60 and 2,560-d float32 vectors on the numbers (PLAN §3).
 The copilot's `search_sessions` / `search_knowledge` call `search()` in hybrid mode
 (`src/lib/copilot/tools.ts`, where `runTool` is async). `similarItems` (the detail pages'
 `SimilarBlock`, the copilot's `find_similar`) is a card-to-card KNN read from the DB, with no
@@ -143,6 +151,19 @@ the model resolves names without a tool round.
   chunked (`card,summary,decisions,next,changes`; projects and knowledge are unaffected), and the
   reconcile deletes chunks and vectors for the dropped ones. Unset it and they re-embed (~2 min for
   the full corpus). A typo is refused. For a look without touching the DB, use `lab:chunks`.
+- **The eval is the yardstick, so keep it honest.** `eval/questions.jsonl` (validated by Kam
+  2026-09-18) lists each question's expected items. They were found by SQL over the raw text, never by
+  the systems under test, so don't "fix" an expectation by running search. After editing a question,
+  re-run `npm run eval`: each results file records the set's sha, and `--compare` warns when two
+  differ. Question vectors are cached in `eval/.cache/embeddings.json` (gitignored), keyed by model
+  and the exact instruct text, so a new or edited question needs Wanda once. `search()`'s
+  `queryVector` (replay a cached embedding) and `weights` (per-list RRF) exist for the eval; their
+  defaults change nothing.
+- **Build a what-if index on a scratch copy, never on `data/star.db`.** Run
+  `sqlite3 data/star.db ".backup $S/x.db"`, then either `STAR_DB_PATH=$S/x.db EMBED_SECTIONS=… npm run embed`
+  or `STAR_DB_PATH=$S/x.db EMBED_DIMS=… npm run embed -- --rebuild`. Both are offline: they only drop
+  or truncate vectors. Then run `STAR_DB_PATH=$S/x.db npm run eval -- --no-save --compare
+  eval/results/<file>.json`. The eval cuts cached question vectors to the index's width.
 - **`embed --rebuild`** is required after changing `EMBED_MODEL` / `EMBED_DIMS`: embed refuses to
   mix vectors, comparing `meta.embed_model` and the width in `vec_chunks`' DDL with the config.
   Same model at a narrower width → vectors are kept (Matryoshka-truncated). Model change or

@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–4 ✅ 2026-09-18. Run the next with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18. Run the next with `/session`.
 
 ## 1. Context
 
@@ -125,6 +125,33 @@ they don't, this file wins.
   - **`controller.enqueue` after a stream's `cancel()` throws** ("Controller is already closed").
     The copilot route's `finally` would hit it after a client Stop: a pre-existing issue, recorded
     as a TRACKER open item.
+- **Verified in Session 5** (the eval and labs on the laptop DB, plus scratch copies re-indexed offline):
+  - **The eval set**: 45 questions, validated by Kam on 2026-09-18, spanning 26 projects.
+    - Wording: 25 paraphrase, 14 exact, 6 keywords. Four twin pairs ask the same thing both ways.
+    - 108 expected items (86 sessions). 8 questions expect only a project or a knowledge doc.
+  - **Hybrid against the old search.** Hybrid recall@10 is 0.88 against `keyword-doc` 0.44, +0.44
+    [+0.31, +0.57] as a paired bootstrap interval; sessions only, 0.90 against 0.55. MRR is 0.83
+    against 0.42.
+  - **Hybrid against semantic.** They are indistinguishable on this set: recall@10 +0.00
+    [−0.05, +0.06], MRR −0.03 [−0.11, +0.06], hit@5 0.89 against 0.96.
+  - **Fusion knobs.** Anything that turns BM25 down (rrf-k 5–10, weights 1,3, depth 20) lifts
+    hybrid's top 5 a little. rrf-k 10: recall@5 +0.07 [+0.00, +0.14]. Weights 2,1 hurt: recall@10
+    0.77.
+  - **Weak spot: "what is X" questions.** A project or doc crowds out behind its many sessions
+    (q41).
+  - **Storage** (semantic top 10 compared with float32):
+    - int8 scaled per vector: 0.998, 20 MB; the `'unit'` range: 0.973.
+    - binary: 0.829, 2.7 MB; binary → int8 rescore of 100 candidates: 0.996, 23 MB.
+    - MRL at 1024 / 512 / 256: 0.88 / 0.80 / 0.68.
+    - vec0 `chunk_size=256`: 80 → 60 MB at no accuracy cost.
+    - The non-vector part of `star.db` is 24.2 MB (`dbstat`).
+  - **1024 dims end to end** (`embed --rebuild` on a copy): hybrid can't be told apart on the eval.
+    At 256, hybrid recall@10 −0.06 [−0.12, −0.01].
+  - **Truncation inflates cosines**: +0.013 at 1024. A session's nearest card moves 0.72 → 0.74 at the
+    median, and 14% of Similar neighbours change.
+  - Dropping the `changes` sections (−1,142 chunks) changes nothing beyond noise.
+  - The eval runs in ~8 s cold (embedding 45 questions) and ~4 s cached. `lab:quant` and `lab:mrl`
+    take ~4 s each.
 - `tsx` scripts do **not** load `.env.local` (only `next dev` does).
 - `globals.css` has only `--cell-0..4` + `--accent`/`--good`; categorical `--series-1..10` /
   `--kg-*` tokens are added in sessions 6 and 11 (pick hues with the `dataviz` skill against `#0d0d0d`).
@@ -263,6 +290,28 @@ As built in Session 4:
   one source of knowledge-chunk section names ("intro", heading, "Heading (2)"). The index, the
   `/search` "Read this section" and the copilot all read through them.
 
+### Eval (Session 5)
+
+As built:
+
+- **`eval/questions.jsonl`**: one JSON object per line, `#` comment lines. The format is documented
+  in `eval/questions.example.jsonl`. A session is resolved by its file (relative to the scan root, or
+  `git://…`) before its id.
+- **`scripts/lib/eval-set.ts`**: `loadQuestionSet`, `questionVectors` (cache in
+  `eval/.cache/embeddings.json`, keyed by model + `queryText`), `scoreRanking`, `meanScores`,
+  `vecTableDims`.
+- **`scripts/eval-retrieval.ts`**:
+  - four systems in two scopes: all kinds, and sessions only;
+  - reporting: the tag tables and a paired `bootstrap` (2,000 resamples, seed 42) against hybrid;
+  - `--compare`: deltas plus paired intervals across runs;
+  - output: `eval/results/<date>[-label].json`, one question per line.
+- **`search()` gained two knobs**: `SearchOpts.queryVector` (skip `embedQuery`) and
+  `SearchOpts.weights` → `rrfFuse(lists, k, weights)`. Both default to the old behaviour.
+- **Labs.** `scripts/lib/vec-lab.ts` builds the scratch tables. `lab:quant` and `lab:mrl` work in
+  in-memory vec0 copies only.
+- **`embed.ts`** records `meta.embed_sections` right after the reconcile, so a run that only drops a
+  section still records it.
+
 ### Atlas (Session 6), Graph (Sessions 7–12), LoRA lab (Sessions 13–15)
 Designed in full in §5 (each session's Do list is the spec).
 
@@ -272,7 +321,8 @@ Designed in full in §5 (each session's Do list is the spec).
 |---|---|---|
 | Embedding model | **Wanda `qwen3-embedding-4b`** for both index and query | Docs and queries must share a model; only Wanda is reachable from laptop *and* container. Nomic in LM Studio is a lab A/B model only. |
 | Vector store | **`sqlite-vec` `vec0` inside `star.db`** | Real vector-DB concepts without breaking the one-file read-only deploy. |
-| Vector storage precision | **float32, 2560-dim** until Session 5's numbers say otherwise | Exact ground truth for the labs; `EMBED_DIMS` + `embed --rebuild` applies an MRL/int8 decision later. |
+| Vector storage precision | **float32, 2560-dim: kept after Session 5** (`EMBED_DIMS` unchanged) | 1024 ties on the eval, but at the chunk level 12% of the top 10 and 14% of Similar neighbours change, and cosines shift (+0.013), which breaks the tooltips' calibration. The container would need `EMBED_DIMS` in step. The 48 MB saved buys nothing at 105 MB. If size ever matters, int8 at full width is the better lever (0.998 of the top 10 at 20 MB), and so is vec0 `chunk_size=256` (−20 MB, lossless). See `docs/lab/05`. |
+| Fusion parameters | **RRF k = 60, weights 1:1, depth 60: kept after Session 5**; `EMBED_SECTIONS` unset (all sections) | Vector-leaning settings (rrf-k 10, weights 1,3) lift recall@5 by ≈ 0.07, but the interval touches 0 on 45 questions, and the set is 25/45 paraphrases. Session 12's eval (hybrid+graph) re-tests fusion. Dropping `changes` bought nothing. |
 | Pipeline order | ingest → enrich → knowledge:sync → **embed** → **atlas** → **graph** → push:db | Embed after knowledge:sync so one reconcile covers everything; `knowledge:push` = `knowledge:sync && embed && push:db`. |
 | Query-time embedding in the container | Defaults to the copilot's URL + key (`EMBED_MODEL` is the only new env) | Zero compose surgery; container already trusts the CA. |
 | Copilot tool schemas | **Unchanged** for existing tools; new tools added (`find_similar`, `graph_*`, `entity_timeline`) | The copilot's contract is frozen; implementations swap underneath. |

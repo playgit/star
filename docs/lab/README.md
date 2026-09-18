@@ -17,7 +17,7 @@ wrote it.
 | 01 | [Embeddings and chunking](01-embeddings-and-chunking.md) | vectors, cosine, instruct prefix, Matryoshka, sqlite-vec; context headers, card chunks, hash reconcile | Sessions 1–2 | ✓ |
 | 02 | [Hybrid search and RRF](02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, chunk → parent grouping, provenance, degradation; similar items (card vs centroid), the copilot's retrieval | Sessions 3–4 | ✓ |
 | 03 | The atlas | UMAP, k-means, cluster labelling | Session 6 | planned |
-| 05 | Eval and quantisation | hit@k, recall, MRR, int8/binary vectors, MRL truncation | Session 5 | planned |
+| 05 | [Eval and quantisation](05-eval-and-quantization.md) | the eval set; hit@k, recall@k, MRR; paired bootstrap intervals; int8 and binary vectors, rescoring, Matryoshka truncation; the `EMBED_DIMS` decision | Session 5 | ✓ |
 | 06 | Knowledge graphs | schema, deterministic edges, LLM extraction, reading the graph | Sessions 7, 8, 11 | planned |
 | 07 | Entity resolution | canonical keys, union-find, embedding merges, thresholds | Session 9 | planned |
 | 08 | GraphRAG | graph context for retrieval, graph tools for the copilot | Session 12 | planned |
@@ -35,13 +35,20 @@ npm run lab:chunks   # what chunking makes of the whole corpus: counts, splits, 
 npm run search -- "query" [--mode hybrid|keyword|semantic] [--kind K] [--project slug] [--rrf-k K]
                      # the /search engine in a terminal: each hit's BM25 rank, vector rank, similarity, RRF score
 npm run search -- --similar ID [--kind K] [--strategy card|centroid]   # nearest items to one item (DB only)
+npm run eval [-- --rrf-k K --weights 1,1 --depth N --compare eval/results/<file>.json]
+                     # the 45-question eval: four systems, hit@k / recall@k / MRR, paired intervals, deltas
+npm run lab:quant    # float32 vs int8 vs binary (+ rescoring) on scratch copies of the index
+npm run lab:mrl      # Matryoshka truncation to 1024/512/256/128: recall, score drift, Similar block, size
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
 VPN and `COPILOT_API_KEY` in `.env.local`. `lab:cosine` doubles as the ten-second check that both
 are working. `lab:chunks` is offline and read-only: it builds every chunk in memory and never
 touches the index. `search` needs Wanda for its semantic and hybrid modes only. Without Wanda it falls
-back to keyword search and says so. Keyword mode and `--similar` work offline.
+back to keyword search and says so. Keyword mode and `--similar` work offline. `eval` embeds its
+questions once and caches them in `eval/.cache/`. After that, `eval`, `lab:quant` and `lab:mrl` run
+offline and only read the DB. Build a what-if index (fewer sections, fewer dimensions) on a
+scratch copy through `STAR_DB_PATH`, never on `data/star.db` (note 05, Try 3).
 
 ## How to study
 
@@ -141,3 +148,29 @@ Grows with every note.
 - **Centroid**: the mean of a set of vectors, rescaled to unit length. As a query it stands for
   everything an item says (all its chunks) rather than its card alone, and it can prefer a
   different neighbour (note 02, Try 5).
+- **Eval set (relevance judgements)**: questions paired with the items that answer them
+  (`eval/questions.jsonl`). The expected sets were found by reading the data, not by running the
+  systems under test. An item nobody judged counts as a miss even when it would help, so every eval
+  undercounts a little.
+- **hit@k**: 1 if any expected item is in the top k, else 0, averaged over the questions. It asks
+  whether the answer was on the page at all.
+- **recall@k**: the share of a question's expected items that made the top k, averaged. It is
+  stricter than hit@k whenever a question has several answers.
+- **MRR (mean reciprocal rank)**: the mean of 1 / (rank of the first expected item), with 0 if none
+  is in the top k. 1.0 is first place every time. It is what a reader that stops at the first good
+  hit, such as the copilot, experiences.
+- **Paired bootstrap interval**: score two systems on the same questions and take the per-question
+  differences. Resample the questions with replacement 2,000 times, and the middle 95% of the
+  resampled means is the interval. If it crosses 0, the set can't tell the two apart
+  (`scripts/eval-retrieval.ts`, `bootstrap`).
+- **int8 (scalar) quantisation**: store each component as an 8-bit integer instead of a 32-bit
+  float, 4× smaller. The scale decides the damage. Scaling each vector to its own largest component
+  keeps 99.8% of the float top 10 here, and a fixed [−1, 1] range keeps 97.3% (`lab:quant`).
+- **Binary quantisation**: keep one sign bit per dimension, 32× smaller, and compare with Hamming
+  distance (bits that differ). It is fast and coarse: 83% of the float top 10 here.
+- **Rescoring**: fetch a cheap index's top N (binary, say), then re-rank those candidates with exact
+  vectors. The top 100 binary candidates rescored with int8 recover 99.6% of the float top 10, from
+  23 MB instead of 80.
+- **vec0 `chunk_size`**: how many vector slots vec0 allocates at a time per partition (1,024 by
+  default). It costs no accuracy. With 256-slot blocks the index shrinks from 80 MB to 60 MB,
+  because fewer slots sit empty.

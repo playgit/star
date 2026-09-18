@@ -77,6 +77,8 @@ export interface SearchOpts {
   depth?: number; // chunks per leg before fusion (default 60)
   limit?: number; // parents returned (default 20)
   rrfK?: number; // RRF's k (default 60); the lab and the eval turn this knob
+  weights?: Partial<Record<"bm25" | "vec", number>>; // per-list RRF weights (default 1 each); the eval's --weights
+  queryVector?: Float32Array; // a precomputed query embedding (the eval's cache): no embedding call is made
   signal?: AbortSignal; // aborts the query embedding
 }
 
@@ -210,12 +212,19 @@ export interface FusedChunk {
  * Reciprocal-rank fusion: score(chunk) = Σ 1/(k + rank) over the lists the chunk appears in.
  * Only positions count, never raw scores, so BM25 (unbounded, lower is better) and cosine
  * distance (0–2) combine without calibrating one against the other. Lists are named ({ bm25,
- * vec }), and the names become the keys of `ranks`.
+ * vec }), and the names become the keys of `ranks`. `weights` scales a list's contributions
+ * (w/(k + rank)); a list without one weighs 1.
  */
-export function rrfFuse(lists: Record<string, ChunkHit[]>, k = RRF_K): Map<number, FusedChunk> {
+export function rrfFuse(
+  lists: Record<string, ChunkHit[]>,
+  k = RRF_K,
+  weights: Partial<Record<string, number>> = {}
+): Map<number, FusedChunk> {
   if (!Number.isFinite(k) || k < 0) throw new RangeError(`RRF k must be a number ≥ 0, got ${k}`);
   const fused = new Map<number, FusedChunk>();
   for (const [name, list] of Object.entries(lists)) {
+    const w = weights[name] ?? 1;
+    if (!Number.isFinite(w) || w < 0) throw new RangeError(`RRF weight for ${name} must be a number ≥ 0, got ${w}`);
     list.forEach((hit, i) => {
       let f = fused.get(hit.chunk_id);
       if (!f) {
@@ -224,7 +233,7 @@ export function rrfFuse(lists: Record<string, ChunkHit[]>, k = RRF_K): Map<numbe
       }
       if (f.ranks[name] !== undefined) return; // a list names each chunk once
       f.ranks[name] = i + 1;
-      f.score += 1 / (k + i + 1);
+      f.score += w / (k + i + 1);
       f.hit.bm25 ??= hit.bm25;
       f.hit.distance ??= hit.distance;
     });
@@ -450,6 +459,7 @@ export async function search(q: string, mode: SearchMode = "hybrid", opts: Searc
   let pendingVec: Promise<Float32Array> | undefined;
   if (mode !== "keyword") {
     if (!vecAvailable() || !hasVecIndex()) notice = NOTICE_NO_INDEX;
+    else if (opts.queryVector) pendingVec = Promise.resolve(opts.queryVector);
     else {
       const te = performance.now();
       pendingVec = embedQuery(query, { signal: opts.signal }).finally(() => {
@@ -485,7 +495,7 @@ export async function search(q: string, mode: SearchMode = "hybrid", opts: Searc
     return done("keyword", groupToParents(rrfFuse({ bm25 }), limit, { terms }), notice);
   }
   if (mode === "semantic") return done("semantic", groupToParents(rrfFuse({ vec }), limit, { terms }));
-  const fused = rrfFuse({ bm25: bm25!, vec }, opts.rrfK ?? RRF_K);
+  const fused = rrfFuse({ bm25: bm25!, vec }, opts.rrfK ?? RRF_K, opts.weights);
   return done("hybrid", groupToParents(fused, limit, { terms, fused: true }));
 }
 

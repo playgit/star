@@ -48,9 +48,15 @@ npm run search -- "how did I handle diarization"            # hybrid (default); 
 npm run search -- "LDAP login" --kind session --project nexusos --limit 10
 npm run search -- --similar 212                             # nearest sessions to session 212 (DB only)
 
+# Retrieval eval: eval/questions.jsonl through the old keyword search, BM25 chunks, vectors and hybrid
+npm run eval                                                # hit@k, recall@k, MRR → eval/results/<date>.json
+npm run eval -- --rrf-k 10 --no-save --compare eval/results/2026-09-18.json   # a knob, with paired deltas
+
 # Learning lab (docs/lab/)
 npm run lab:cosine                   # embed 6 sentences; cosine by hand vs sqlite-vec (needs the VPN)
 npm run lab:chunks                   # chunk distribution, splits, storage maths (offline, read-only)
+npm run lab:quant                    # float32 vs int8 vs binary (+ rescoring) on scratch copies of the index
+npm run lab:mrl                      # Matryoshka truncation: recall, score drift and size at 1024/512/256/128
 ```
 
 Re-run `ingest` any time — it upserts by file path, prunes sessions whose files vanished, and
