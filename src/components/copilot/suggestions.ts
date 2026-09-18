@@ -45,7 +45,8 @@ export function suggestionsFor(pathname: string, entity: PageEntity | null): Sug
   } else if (/^\/sessions\/\d+$/.test(pathname)) {
     out.push(
       { label: "Summarise this session", prompt: "Summarise this session." },
-      { label: "What was decided?", prompt: "What was decided in this session?" }
+      { label: "What was decided?", prompt: "What was decided in this session?" },
+      { label: "Similar work", prompt: "What is similar to this session?" }
     );
   } else if (/^\/day\/\d{4}-\d{2}-\d{2}$/.test(pathname)) {
     out.push({ label: "What did I work on?", prompt: "What did I work on this day?" });

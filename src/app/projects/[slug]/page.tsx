@@ -5,6 +5,7 @@ import { ContributionGraph } from "@/components/ContributionGraph";
 import { SectionHeading, TechChip, CategoryBadge } from "@/components/ui";
 import { Markdown, MarkdownInline } from "@/components/markdown";
 import { SessionItem, parseJsonArray } from "@/components/cards";
+import { SimilarBlock } from "@/components/Similar";
 import { RegisterEntity } from "@/components/copilot/RegisterEntity";
 import { AskButton } from "@/components/copilot/AskButton";
 import { CalendarDaysIcon, CheckCircleIcon, FolderIcon, MinusCircleIcon } from "@heroicons/react/16/solid";
@@ -98,6 +99,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
           <ContributionGraph counts={getDailyCounts(project.id)} from={project.first_session} to={project.last_session} />
         </section>
       ) : null}
+
+      <SimilarBlock kind="project" id={project.id} />
 
       <section>
         <SectionHeading title={`Sessions (${sessions.length})`} />

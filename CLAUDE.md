@@ -64,7 +64,10 @@ server components query via `src/lib/queries.ts`. Search is `src/lib/search.ts`:
 `chunks_fts` (terms ORed) plus a KNN over `vec_chunks` (one per `kind` partition), fused with RRF
 (k = 60), grouped to parents by their best chunk. Every hit carries provenance (ranks, similarity,
 RRF score, section). It falls back to keyword search with a `notice` instead of ever throwing.
-The session parser is `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`;
+The copilot's `search_sessions` / `search_knowledge` call `search()` in hybrid mode
+(`src/lib/copilot/tools.ts`, where `runTool` is async). `similarItems` (the detail pages'
+`SimilarBlock`, the copilot's `find_similar`) is a card-to-card KNN read from the DB, with no
+embedding call. The session parser is `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`;
 scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio.json`.
 
 **Shared LLM plumbing** (`src/lib/llm/`, used by scripts and the Next server alike):
@@ -87,7 +90,8 @@ portfolio overview, theme docs, FAQ) is written by Claude via the `/build-knowle
 into the `knowledge` table by `npm run knowledge:sync`. It ships to the devserver inside
 star.db via `push:db` — knowledge refreshes never need a Docker rebuild, so the finisher after
 `/build-knowledge` is `npm run knowledge:push` (sync + embed + push:db), not `deploy`. The copilot reads it
-through `get_project_brief` / `search_knowledge` (`src/lib/copilot/knowledge.ts`), and a
+through `get_project_brief` (`src/lib/copilot/knowledge.ts`) and `search_knowledge` (hybrid over
+the knowledge chunks, returning each doc's matched section, not the whole doc), and a
 compact project catalog (`src/lib/copilot/catalog.ts`) is injected into the system prompt so
 the model resolves names without a tool round.
 
@@ -246,7 +250,9 @@ Gotchas (hard-won — do not rediscover):
   which seals the tooltip's `z-index` inside it so later siblings paint over it — this is why
   contribution-graph cells put `hover:scale-125` on an inner span. Raising the z-index does not
   fix it (tried twice); the scrollport's `paddingTop`/`paddingInline` are what keep the tip
-  from being clipped by `overflow-x`'s implied `overflow-y`.
+  from being clipped by `overflow-x`'s implied `overflow-y`. The tip is centred and `nowrap`, so
+  a badge at the right end of a row adds `.tip-end` (`<Badge end>` in `cards.tsx`), which opens
+  it leftwards; a centred tip there runs off the page.
 - **Every long-form DB text field is markdown** (session summary/decisions/remaining work,
   change descriptions, project overview/description) — render it through `<Markdown>` or
   `<MarkdownInline>` from `src/components/markdown.tsx`, never as a bare string. Styling is the

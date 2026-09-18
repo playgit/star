@@ -15,7 +15,7 @@ wrote it.
 | # | Note | Technique | Written in | Status |
 |---|---|---|---|---|
 | 01 | [Embeddings and chunking](01-embeddings-and-chunking.md) | vectors, cosine, instruct prefix, Matryoshka, sqlite-vec; context headers, card chunks, hash reconcile | Sessions 1–2 | ✓ |
-| 02 | [Hybrid search and RRF](02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, chunk → parent grouping, provenance, degradation | Sessions 3–4 | ✓ (Session 4 adds similar items) |
+| 02 | [Hybrid search and RRF](02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, chunk → parent grouping, provenance, degradation; similar items (card vs centroid), the copilot's retrieval | Sessions 3–4 | ✓ |
 | 03 | The atlas | UMAP, k-means, cluster labelling | Session 6 | planned |
 | 05 | Eval and quantisation | hit@k, recall, MRR, int8/binary vectors, MRL truncation | Session 5 | planned |
 | 06 | Knowledge graphs | schema, deterministic edges, LLM extraction, reading the graph | Sessions 7, 8, 11 | planned |
@@ -135,3 +135,9 @@ Grows with every note.
   the order. Nothing outside the legs' top 60 can appear in the results.
 - **Provenance**: the record of why a hit ranked. On `/search` it is shown as badges: the rank in each
   list, the similarity, the fused score, and the section of the parent that matched best.
+- **Item-to-item similarity (similar items)**: a KNN whose query is a stored vector instead of an
+  embedded question: "what is nearest to *this* session?". It needs no embedding call. On every
+  session and project page, and behind the copilot's `find_similar` (`similarItems`).
+- **Centroid**: the mean of a set of vectors, rescaled to unit length. As a query it stands for
+  everything an item says (all its chunks) rather than its card alone, and it can prefer a
+  different neighbour (note 02, Try 5).

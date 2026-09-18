@@ -394,6 +394,33 @@ export function highlightSnippet(text: string, terms: string[], words = SNIPPET_
   return out.replace(/\s+/g, " ").trim();
 }
 
+/** Cut `text` to at most `max` characters, at a word boundary where there is one past halfway. */
+function clipText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${space > max / 2 ? cut.slice(0, space) : cut}…`;
+}
+
+/**
+ * `text` as plain text of at most `max` characters, for a reader who needs the passage rather
+ * than a highlight (the copilot's search tools). Markdown is stripped. A longer text is cut to
+ * the stretch around the query's words (highlightSnippet's window, unmarked), or to its opening
+ * when none of them appears, as in a match on meaning alone.
+ */
+export function excerpt(text: string, q: string, max: number): string {
+  const plain = stripMarkdown(text);
+  if (plain.length <= max) return plain;
+  const window = highlightSnippet(plain, ftsTerms(q), Math.floor(max / 6));
+  return window ? clipText(window.replace(/<\/?mark>/g, ""), max) : leadText(plain, max);
+}
+
+/** A chunk's body: its text under the context header, as markdown. "" when the chunk is gone. */
+export function chunkBody(chunkId: number): string {
+  const row = getDb().prepare(`SELECT text FROM chunks WHERE id = ?`).get(chunkId) as { text: string } | undefined;
+  return row ? stripHeader(row.text) : "";
+}
+
 // --- entry points --------------------------------------------------------------------------------
 
 /**

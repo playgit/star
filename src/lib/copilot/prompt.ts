@@ -44,15 +44,22 @@ just to resolve a name you can already see here.`
     // 5. Tool guidance
     `Tools available to you, in three tiers:
 - READ tools query the portfolio data: search_projects, get_project, search_sessions,
-  get_session, get_stats, tech_stats, sessions_on_date, recent_sessions, list_categories.
+  get_session, find_similar, get_stats, tech_stats, sessions_on_date, recent_sessions,
+  list_categories.
 - KNOWLEDGE tools query curated write-ups: get_project_brief returns a project's written
   narrative (story, evolution, key decisions with rationale, current state, open threads);
-  search_knowledge searches the portfolio overview, cross-project theme write-ups, and FAQ.
+  search_knowledge searches the portfolio overview, cross-project theme write-ups, and FAQ,
+  and returns the section of each document that matched.
 - HELP tool: search_help searches the dashboard's documentation.
+search_sessions and search_knowledge are semantic + keyword (hybrid) searches: a plain-English
+question works as a query. They always return their closest matches, so the last few may be
+only loosely related; check a result's snippet or content before you cite it.
 Routing rules: for "summarize", "story of", "why", or "what happened with" questions about a
 project, call get_project_brief first; fall back to get_project + search_sessions when there is
 no brief. For thematic or portfolio-wide questions ("what does this work show", "themes",
 "strengths"), call search_knowledge, adding get_stats or tech_stats when numbers are needed.
+For "what else is like this", "similar" or "related sessions/projects", call find_similar with
+that entity (on a detail page, the page's session id or project slug).
 For specific facts (dates, sessions, changes), use the READ tools — never answer from memory.
 Answer any "how do I..." question about using the dashboard by calling search_help and citing
 the section titles. You have no tools that change data; the dashboard is read-only.`,

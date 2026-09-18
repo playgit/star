@@ -1,9 +1,10 @@
 # 02: Hybrid search and RRF
 
-> Written in Session 3 of `.planning/embeddings-graph-lora`. Session 4 extends it with similar
-> items and the copilot's retrieval. Lab: `npm run search -- "query" --mode hybrid|keyword|semantic`
-> (`scripts/search.ts`). The semantic and hybrid modes embed the query through Wanda, so they need
-> the VPN and `COPILOT_API_KEY` in `.env.local`. Keyword mode runs offline.
+> Written in Session 3 of `.planning/embeddings-graph-lora`. Session 4 added similar items and the
+> copilot's retrieval (the last two paragraphs of What & why, Try 5, Quiz 6–7). Lab:
+> `npm run search -- "query" --mode hybrid|keyword|semantic` (`scripts/search.ts`). The semantic and
+> hybrid modes embed the query through Wanda, so they need the VPN and `COPILOT_API_KEY` in
+> `.env.local`. Keyword mode and `--similar` run offline.
 
 ## What & why
 
@@ -67,6 +68,20 @@ A real run:
 `/search` shows the same numbers as badges (`BM25 #6`, `VEC #10 (0.43)`, `RRF 0.0294`,
 `§ summary`), and each explains itself on hover. A rank of `—` means that list never saw the chunk.
 
+**Similar items: an item is the query.** `similarItems` reads an item's card vector from
+`vec_chunks` (no embedding call, so it works offline) and runs one KNN over the other cards of its
+kind. `SimilarBlock` (`src/components/Similar.tsx`) shows the six nearest on every session and
+project page, as cosine similarity. For scale: random pairs of session cards score a median 0.35
+(projects 0.44), and a session's nearest neighbour 0.72. The `centroid` strategy queries with the
+normalised mean of all the item's chunk vectors instead: the whole session, not just its card.
+
+**The copilot runs the same engine.** `search_sessions` and `search_knowledge` in
+`src/lib/copilot/tools.ts` call `search()` in hybrid mode behind unchanged parameters. The best
+chunk says where each hit matched, so `search_sessions` returns that chunk (≤ 500 characters, cut
+around the query's words) as its snippet, and `search_knowledge` returns the matched section
+(≤ 1,500) rather than the whole doc. `find_similar` wraps `similarItems`. `runTool` is async now
+and awaits each tool inside its try/catch, so a rejection still becomes `{error}`.
+
 ## Predict
 
 Answer these before running anything.
@@ -111,6 +126,20 @@ Answer these before running anything.
 4. **Pull the plug.** Start `EMBED_URL=http://127.0.0.1:9 npm run dev` and open
    `/search?q=diarization&mode=semantic`. The count line says `keyword`, a notice says why, and the
    terminal logs `[search] embedding service unreachable`. Nothing returns a 500.
+5. **Similar items: the page and the copilot.** Open `/sessions/212`, a Parakeet diarization
+   regression, and note the top of **Similar sessions**: `601`, parakeet-diarized "fixing the
+   bugs", 70%. Then open the copilot on that page and ask "what is similar to this session?" (or
+   click the **Similar work** chip). The activity row reads `find_similar: 6 similar sessions`.
+   - Do they agree? Both call `similarItems` with the default `card` strategy, so the lists should
+     match, order included. A difference means the model dropped or reordered items.
+   - Run `npm run search -- --similar 212 --strategy centroid`. The top is now `762`, gx10-meet
+     "Parakeet + pyannote spike" (0.765), and only 2 of the 6 are in both lists. Read 212's
+     **Delivered** bullets, then its summary. Which one is about pyannote and CUDA, and which one
+     could describe any bug fix? The cards are enrich's value-language, so card-to-card similarity
+     leans towards "the same kind of outcome", and the centroid towards "the same technical
+     subject".
+   - Repeat with `--similar 562` (ai-dmz, LDAP roles): 4 of 6 overlap. When do the two strategies
+     agree?
 
 ## Quiz
 
@@ -144,6 +173,24 @@ Answer these before running anything.
    results." `search()` catches the `EmbedUnavailableError` from `embedQuery` (8-second timeout) and
    uses the BM25 list it already built while the request was in flight. The server log records the
    cause.</details>
+6. The copilot's `search_knowledge` used to return up to three whole docs, each clipped to 2,400
+   characters. Now it returns the matched section of up to five. Why is the section the better
+   unit?
+   <details><summary>Answer</summary>A doc's opening is rarely the part that answers the question.
+   Docs run to a median of ~3,600 characters, and the clip kept the first 2,400, so the part that
+   matched could sit past the cut. Retrieval now works on chunks, so each hit knows which section
+   matched (`provenance.section`), and `knowledgeSectionText` returns exactly that section. Sections
+   are short (median 629 characters), so five docs fit the 8,000-character `RESULT_CAP` where three
+   clipped docs took 7,200, and the model reads the passage that matched instead of an
+   introduction.</details>
+7. `EVIDENCE_ITEM_CAP` is 2,000 characters. What would it do to a `search_knowledge` result made of
+   whole docs?
+   <details><summary>Answer</summary>The route keeps only the first 2,000 characters of each
+   serialized tool result (`serialized.slice(0, EVIDENCE_ITEM_CAP)` in `route.ts`), and the drawer
+   sends those back as evidence with the next question. For whole docs that is part of the first
+   doc and none of the others, cut mid-JSON. A follow-up would be answered from the wrong part of
+   the wrong doc, or the model would have to search again. A section of at most 1,500 characters
+   fits whole, so the best match survives into the follow-up.</details>
 
 ## Read
 
@@ -166,10 +213,12 @@ Paste this into a fresh Claude session:
 
 > I'm learning hybrid retrieval: BM25, dense vector search and reciprocal-rank fusion. Read
 > `docs/lab/02-hybrid-search-and-rrf.md` and the files it points to: `src/lib/search.ts`
-> (`keywordChunkSearch`, `vectorSearch`, `rrfFuse`, `groupToParents`, `search`, `highlightSnippet`),
-> `ftsQuery` and `withOrFallback` in `src/lib/queries.ts`, `scripts/search.ts`,
-> `src/app/search/page.tsx`, and `ProvenanceBadges` in `src/components/cards.tsx`. Walk me through how
-> it works in this repo one concept at a time: BM25 and the OR query, the KNN per partition, RRF by
-> hand, grouping chunks into parents, the provenance badges, and the fallback to keyword search. Ask
-> me to predict before you reveal, show the exact code, and quiz me at the end. Don't change any
-> files.
+> (`keywordChunkSearch`, `vectorSearch`, `rrfFuse`, `groupToParents`, `search`, `highlightSnippet`,
+> `similarItems`, `excerpt`), `ftsQuery` and `withOrFallback` in `src/lib/queries.ts`,
+> `scripts/search.ts`, `src/app/search/page.tsx`, `ProvenanceBadges` in `src/components/cards.tsx`,
+> `src/components/Similar.tsx`, and `src/lib/copilot/tools.ts` (`search_sessions`,
+> `search_knowledge`, `find_similar`, `runTool`). Walk me through how it works in this repo one
+> concept at a time: BM25 and the OR query, the KNN per partition, RRF by hand, grouping chunks into
+> parents, the provenance badges, the fallback to keyword search, similar items (card vs centroid),
+> and how the copilot's tools reuse the same search. Ask me to predict before you reveal, show the
+> exact code, and quiz me at the end. Don't change any files.

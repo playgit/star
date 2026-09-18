@@ -104,13 +104,16 @@ If the numbers differ, run `ingest`.
    through `src/lib/search.ts`, which runs BM25 over `chunks_fts` and a KNN over `vec_chunks`, fuses
    them with reciprocal-rank fusion and groups the chunks back to their sessions, projects and
    knowledge docs. When semantic search is unavailable it falls back to keyword search with a notice.
+   The copilot's `search_sessions` and `search_knowledge` tools run the same hybrid search, and
+   "similar sessions/projects" (on the detail pages and the copilot's `find_similar`) are a KNN
+   over the stored card vectors, with no embedding call.
 
 ## Pages
 
 - `/` — stat tiles, GitHub-style contribution graph (click a day), most active projects, latest work
 - `/projects` — searchable/filterable grid (category, tech, forks toggle)
-- `/projects/[slug]` — overview, tech, per-project activity graph, all sessions
-- `/sessions/[id]` — delivered-value bullets, summary, changes table, decisions
+- `/projects/[slug]` — overview, tech, per-project activity graph, similar projects, all sessions
+- `/sessions/[id]` — delivered-value bullets, summary, changes table, decisions, similar sessions
 - `/day/[date]` — everything done on one day
 - `/search` — hybrid (keyword + semantic, RRF), semantic or keyword search over sessions, projects
   and knowledge docs; kind and project filters; provenance badges on each hit (`BM25 #3`,

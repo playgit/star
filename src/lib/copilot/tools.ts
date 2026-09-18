@@ -1,14 +1,15 @@
 /**
  * Copilot tools (READ + HELP only — Star's data is read-only and regenerable, so there are
- * no PROPOSE/draft-write tools). Each tool wraps an existing src/lib/queries.ts function,
- * is try/caught so a failure returns {error} instead of crashing the loop, and has its
- * serialized result capped before it re-enters the message list.
+ * no PROPOSE/draft-write tools). Each tool wraps an existing src/lib function: queries.ts for
+ * records, search.ts for the hybrid searches and similar items. runTool awaits it inside a
+ * try/catch, so a failure returns {error} instead of crashing the loop, and each result is
+ * capped when serialized, before it re-enters the message list.
  */
 import {
   getProjects,
   getProject,
+  getProjectById,
   getProjectSessions,
-  searchSessions,
   getSession,
   getStats,
   getTechStats,
@@ -18,11 +19,18 @@ import {
   type ProjectRow,
   type SessionRow,
 } from "../queries";
+import { hasVecIndex, vecAvailable } from "../db";
+import { chunkBody, excerpt, search, similarItems } from "../search";
+import { knowledgeSectionText } from "../chunking";
 import { searchHelp } from "./help";
-import { getProjectBrief, searchKnowledge } from "./knowledge";
+import { getProjectBrief } from "./knowledge";
 import type { ToolSchema } from "./llm";
 
 const RESULT_CAP = 8000;
+/** search_sessions: how much of each hit's matched chunk the model sees. */
+const SNIPPET_MAX = 500;
+/** search_knowledge: how much of each doc's matched section. One fits EVIDENCE_ITEM_CAP (2,000). */
+const SECTION_MAX = 1500;
 
 function parseTech(json: string): string[] {
   try {
@@ -61,7 +69,7 @@ function sessionHit(s: SessionRow & { snippet?: string }) {
 
 export type ToolResult = Record<string, unknown>;
 
-const impls: Record<string, (args: Record<string, unknown>) => ToolResult> = {
+const impls: Record<string, (args: Record<string, unknown>) => ToolResult | Promise<ToolResult>> = {
   search_projects: (args) => {
     const q = String(args.query ?? "").trim();
     const rows = getProjects({ q: q || undefined, includeForks: args.include_forks === true });
@@ -86,12 +94,22 @@ const impls: Record<string, (args: Record<string, unknown>) => ToolResult> = {
     };
   },
 
-  search_sessions: (args) => {
+  search_sessions: async (args) => {
     const q = String(args.query ?? "").trim();
     if (!q) return { error: "query is required" };
     const project = args.project ? String(args.project) : undefined;
-    const hits = searchSessions(q, { project, limit: 20 });
-    return { count: hits.length, sessions: hits.map(sessionHit) };
+    const r = await search(q, "hybrid", { kinds: ["session"], project, limit: 20 });
+    // A hit's snippet is its best chunk (provenance), so it shows the part of the session that matched.
+    const sessions = r.hits.map((h) => ({
+      id: h.id,
+      title: h.title,
+      date: h.date,
+      project: h.project_slug,
+      headline: h.headline,
+      section: h.provenance.section,
+      snippet: excerpt(chunkBody(h.provenance.chunk_id), q, SNIPPET_MAX),
+    }));
+    return { count: sessions.length, mode: r.effectiveMode, ...(r.notice ? { notice: r.notice } : {}), sessions };
   },
 
   get_session: (args) => {
@@ -173,25 +191,86 @@ const impls: Record<string, (args: Record<string, unknown>) => ToolResult> = {
     };
   },
 
-  search_knowledge: (args) => {
+  search_knowledge: async (args) => {
     const q = String(args.query ?? "").trim();
     if (!q) return { error: "query is required" };
-    const results = searchKnowledge(q).map((r) => ({
-      slug: r.slug,
-      kind: r.kind,
-      title: r.title,
-      project: r.project_slug,
-      content: r.content,
-    }));
-    return { count: results.length, results };
+    const r = await search(q, "hybrid", { kinds: ["knowledge"], limit: 5 });
+    // Each doc's best chunk names the section that matched; the tool returns that section, not
+    // the whole doc. A section longer than the budget is cut to the stretch around the query.
+    const sections = r.hits.flatMap((h) =>
+      h.kind === "knowledge"
+        ? [{ h, text: knowledgeSectionText(h.row.content, h.provenance.section) ?? chunkBody(h.provenance.chunk_id) }]
+        : []
+    );
+    // Shrink the per-section budget until all five fit RESULT_CAP, rather than drop the last doc.
+    for (let max = SECTION_MAX; ; max -= 100) {
+      const results = sections.map(({ h, text }) => ({
+        slug: h.row.slug,
+        kind: h.row.kind,
+        title: h.row.title,
+        project: h.row.project_slug,
+        section: h.provenance.section,
+        content: text.length <= max ? text : excerpt(text, q, max),
+      }));
+      const out = { count: results.length, mode: r.effectiveMode, ...(r.notice ? { notice: r.notice } : {}), results };
+      if (max <= 500 || JSON.stringify(out).length <= RESULT_CAP) return out;
+    }
+  },
+
+  find_similar: (args) => {
+    const kind = args.kind === "session" || args.kind === "project" ? args.kind : null;
+    if (!kind) return { error: 'kind must be "session" or "project".' };
+    const n = Math.floor(Number(args.limit));
+    const limit = Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 6;
+    const id = Number(args.id);
+    const slug = args.slug ? String(args.slug).trim() : "";
+
+    let sourceId: number;
+    let source: ToolResult;
+    if (kind === "session") {
+      const s = Number.isInteger(id) ? getSession(id) : undefined;
+      if (!s) return { error: Number.isInteger(id) ? `No session with id ${id}.` : "find_similar needs the session's numeric id." };
+      sourceId = s.id;
+      source = { id: s.id, title: s.title, date: s.date, project: s.project_slug };
+    } else {
+      const p = slug ? getProject(slug) : Number.isInteger(id) ? getProjectById(id) : undefined;
+      if (!p) {
+        return slug || Number.isInteger(id)
+          ? { error: `No project "${slug || id}". Use search_projects to find the slug.` }
+          : { error: "find_similar needs the project's slug." };
+      }
+      sourceId = p.id;
+      source = { id: p.id, slug: p.slug, title: p.name };
+    }
+    if (!vecAvailable() || !hasVecIndex()) {
+      return { error: "Similar items are unavailable: the vector index is not loaded on this server." };
+    }
+    const hits = similarItems(kind, sourceId, { limit });
+    if (!hits.length) {
+      return { kind, source, similar: [], note: "This item has no embedding yet (it is newer than the index), so there is nothing to compare." };
+    }
+    const similar = hits.map((h) => {
+      const similarity = h.provenance.distance === null ? null : Math.round((1 - h.provenance.distance) * 100) / 100;
+      if (h.kind === "project") {
+        return { slug: h.slug, title: h.title, last_session: h.date, category: h.row.category, headline: h.headline, similarity };
+      }
+      return { id: h.id, title: h.title, date: h.date, project: h.project_slug, headline: h.headline, similarity };
+    });
+    return {
+      kind,
+      source,
+      note: "similarity = cosine similarity of the two items' card embeddings (1 = same meaning; unrelated sessions score about 0.35, unrelated projects about 0.45).",
+      similar,
+    };
   },
 };
 
-export function runTool(name: string, args: Record<string, unknown>): ToolResult {
+export async function runTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const impl = impls[name];
   if (!impl) return { error: `Unknown tool "${name}".` };
   try {
-    return impl(args);
+    // `await` inside the try, so a rejected promise becomes {error} just like a throw.
+    return await impl(args);
   } catch (e) {
     return { error: (e as Error).message };
   }
@@ -230,6 +309,9 @@ export function serializeResult(result: ToolResult): string {
 /** A short human-readable line for the activity row in the UI. */
 export function summarizeResult(name: string, result: ToolResult): string {
   if ("error" in result) return `${name}: ${String(result.error).slice(0, 80)}`;
+  if (name === "find_similar" && Array.isArray(result.similar)) {
+    return `${name}: ${result.similar.length} similar ${String(result.kind)}s`;
+  }
   const countables = ["projects", "sessions", "technologies", "categories", "results"] as const;
   for (const key of countables) {
     const v = result[key];
@@ -281,7 +363,7 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
     function: {
       name: "search_sessions",
       description:
-        "Full-text search over work sessions (titles, summaries, headlines, change descriptions, decisions, remaining work). Optionally scope to one project slug. Returns id, title, date, project, headline, and a snippet.",
+        "Hybrid search over work sessions, by keyword and by meaning (headlines, value bullets, summaries, decisions, remaining work, changes). Optionally scope to one project slug. Returns up to 20 sessions, best first: id, title, date, project, headline, the section that matched, and a snippet of it.",
       parameters: {
         type: "object",
         properties: {
@@ -302,6 +384,24 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
         type: "object",
         properties: { id: { type: "integer", description: "The session id." } },
         required: ["id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "find_similar",
+      description:
+        "Find the sessions or projects closest in meaning to one session or project (nearest neighbours of its embedding). Use for 'what else is like this', 'similar' or 'related' work. Give a session's id, or a project's slug. Returns each item with a similarity from 0 to 1.",
+      parameters: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["session", "project"], description: "Compare a session or a project." },
+          id: { type: "integer", description: "The session id (a project's numeric id also works)." },
+          slug: { type: "string", description: "The project slug." },
+          limit: { type: "integer", description: "How many similar items (default 6, max 20)." },
+        },
+        required: ["kind"],
       },
     },
   },
@@ -387,7 +487,7 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
     function: {
       name: "search_knowledge",
       description:
-        "Search the curated knowledge base: the portfolio overview, cross-project theme write-ups, and an FAQ. Use for thematic, cross-project, or 'what does this portfolio show' questions; combine with get_stats or tech_stats when numbers are needed.",
+        "Search the curated knowledge base (the portfolio overview, cross-project theme write-ups, an FAQ, and the project briefs) by keyword and by meaning. Returns the best-matching section of up to 5 documents. Use for thematic, cross-project, or 'what does this portfolio show' questions; combine with get_stats or tech_stats when numbers are needed.",
       parameters: {
         type: "object",
         properties: { query: { type: "string", description: "The theme or question to look up." } },

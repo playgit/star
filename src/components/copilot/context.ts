@@ -49,7 +49,11 @@ export function describePage(pathname: string, entity: PageEntity | null): PageD
   if (pathname === "/tech")
     return { label: "Technologies", context: "the technologies ranking page; use tech_stats." };
   if (pathname === "/search")
-    return { label: "Search", context: "the session search page; use search_sessions." };
+    return {
+      label: "Search",
+      context:
+        "the search page (hybrid keyword + semantic search over sessions, projects and knowledge docs); use search_sessions / search_knowledge.",
+    };
   if (pathname === "/")
     return { label: "Overview", context: "the portfolio overview page (stats + contribution graph); use get_stats." };
 

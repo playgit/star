@@ -56,12 +56,17 @@ const TOOL_LABELS: Record<string, string> = {
   search_help: "Searching help docs",
   get_project_brief: "Reading project brief",
   search_knowledge: "Searching knowledge base",
+  find_similar: "Finding similar work",
 };
 
 /** Human label for a tool call, including the interesting argument when there is one. */
 function labelFor(name: string, args: Record<string, unknown>): string {
   const base = TOOL_LABELS[name] ?? name;
-  const detail = args.query ?? args.slug ?? args.date ?? args.id;
+  // find_similar's id alone would read as a bare number, so it says what the id is: "session 212".
+  const detail =
+    name === "find_similar" && (args.slug || args.id !== undefined)
+      ? `${String(args.kind ?? "")} ${String(args.slug || args.id)}`.trim()
+      : (args.query ?? args.slug ?? args.date ?? args.id);
   if (detail === undefined || detail === "") return base;
   return `${base}: ${String(detail).slice(0, 60)}`;
 }
@@ -166,7 +171,8 @@ export async function POST(req: Request) {
                   /* malformed args — let the tool report the missing field */
                 }
                 send({ type: "tool_call", name, label: labelFor(name, args) });
-                const result = runTool(name, args);
+                // Never rejects: runTool turns a tool's throw or rejection into {error}.
+                const result = await runTool(name, args);
                 const serialized = serializeResult(result);
                 send({
                   type: "tool_result",

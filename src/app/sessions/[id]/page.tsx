@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAdjacentSessions, getSession } from "@/lib/queries";
 import { SessionNav } from "@/components/SessionNav";
+import { SimilarBlock } from "@/components/Similar";
 import { SectionHeading, TechChip } from "@/components/ui";
 import { Markdown, MarkdownInline } from "@/components/markdown";
 import { parseJsonArray } from "@/components/cards";
@@ -130,6 +131,8 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
           <Markdown className="text-[14px] leading-relaxed">{session.remaining_work}</Markdown>
         </section>
       ) : null}
+
+      <SimilarBlock kind="session" id={session.id} />
 
       <div className="border-t border-hairline pt-4">
         <SessionNav

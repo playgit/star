@@ -30,6 +30,11 @@ export function getKnowledgeById(id: number): KnowledgeRow | undefined {
   return getDb().prepare(`SELECT * FROM knowledge WHERE id=?`).get(id) as KnowledgeRow | undefined;
 }
 
+/**
+ * Whole-document keyword search (FTS5 over `knowledge_fts`, AND then OR). The copilot's
+ * search_knowledge no longer uses it: it runs the hybrid chunk search in src/lib/search.ts and
+ * returns the matched section. This stays as the document-level keyword baseline for the eval.
+ */
 export function searchKnowledge(q: string, limit = 3): KnowledgeRow[] {
   const stmt = getDb().prepare(
     `SELECT k.* FROM knowledge_fts f JOIN knowledge k ON k.rowid = f.rowid

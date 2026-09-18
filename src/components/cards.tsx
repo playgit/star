@@ -2,7 +2,7 @@ import Link from "next/link";
 import { DocumentTextIcon } from "@heroicons/react/16/solid";
 import type { ProjectRow, SessionRow } from "@/lib/queries";
 import type { SearchMode, UnifiedHit } from "@/lib/search";
-import { splitSections } from "@/lib/md-sections";
+import { knowledgeSectionText } from "@/lib/chunking";
 import { Sparkline } from "./Sparkline";
 import { CategoryBadge } from "./ui";
 import { Markdown, MarkdownInline, sanitizeSnippet, stripMarkdown } from "./markdown";
@@ -63,11 +63,14 @@ export function SessionItem({
   session,
   showProject = false,
   footer,
+  aside,
 }: {
   session: SessionRow & { snippet?: string };
   showProject?: boolean;
   /** Rendered under the snippet, indented with it (search puts the provenance badges here). */
   footer?: React.ReactNode;
+  /** Rendered at the right end of the title line (similar sessions put their similarity here). */
+  aside?: React.ReactNode;
 }) {
   const bullets = parseJsonArray(session.value_bullets);
   return (
@@ -90,6 +93,7 @@ export function SessionItem({
             git
           </span>
         ) : null}
+        {aside ? <span className="ml-auto shrink-0">{aside}</span> : null}
       </div>
       {session.snippet ? (
         <p
@@ -137,7 +141,7 @@ export function SearchHitRow({ hit, mode }: { hit: UnifiedHit; mode: SearchMode 
   // Knowledge docs have no page of their own, so the matched section unfolds in place.
   // A project brief's title links to its project.
   const k = hit.row;
-  const section = knowledgeSection(k.content, hit.provenance.section);
+  const section = knowledgeSectionText(k.content, hit.provenance.section);
   const title = <MarkdownInline>{k.title}</MarkdownInline>;
   return (
     <div className={ROW}>
@@ -180,15 +184,6 @@ function HitSnippet({ snippet }: { snippet: string }) {
       dangerouslySetInnerHTML={{ __html: sanitizeSnippet(snippet) }}
     />
   );
-}
-
-/** The body of a knowledge doc's section by its chunk section name ("intro", a heading, or "Heading (2)" for a repeat). */
-function knowledgeSection(content: string, section: string): string | null {
-  const name = section.replace(/ \(\d+\)$/, "");
-  const match = splitSections(content).find((s) =>
-    s.heading === null ? name === "intro" : s.heading.replace(/\s+/g, " ").trim() === name
-  );
-  return match?.content || null;
 }
 
 const SESSION_SECTIONS: Record<string, string> = {
@@ -253,12 +248,26 @@ export function ProvenanceBadges({ hit, mode }: { hit: UnifiedHit; mode: SearchM
   );
 }
 
-// No overflow or transform here: either would clip or trap the .tip tooltip (see globals.css).
-function Badge({ tip, muted = false, children }: { tip: string; muted?: boolean; children: React.ReactNode }) {
+/**
+ * A small monospace badge that explains itself on hover. `end` is for a badge at the end of a
+ * row: its tip opens leftwards (.tip-end) instead of centred, so it stays on the page.
+ * No overflow or transform here: either would clip or trap the .tip tooltip (see globals.css).
+ */
+export function Badge({
+  tip,
+  muted = false,
+  end = false,
+  children,
+}: {
+  tip: string;
+  muted?: boolean;
+  end?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <span
       data-tip={tip}
-      className={`tip rounded border border-hairline px-1.5 font-mono text-[10.5px] leading-4 ${
+      className={`tip${end ? " tip-end" : ""} rounded border border-hairline px-1.5 font-mono text-[10.5px] leading-4 ${
         muted ? "text-ink-3" : "bg-surface-2 text-ink-2"
       }`}
     >

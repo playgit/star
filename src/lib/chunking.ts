@@ -291,23 +291,43 @@ export interface KnowledgeChunkInput {
   sessions_through: string | null;
 }
 
+export interface KnowledgeSection {
+  section: string; // the chunks' section name: "intro", the heading, or "Heading (2)" for a repeat
+  heading: string | null; // the heading on one line; null for the intro
+  content: string;
+}
+
 /**
- * A knowledge doc's chunks: one per `## ` section, plus "intro" for any text before the first
- * heading. The first section is the doc's card.
+ * A knowledge doc's non-empty sections under the names its chunks carry: "intro" for any text
+ * before the first `## ` heading, then one per heading. `section` is part of a chunk's key, so
+ * a heading repeated within one doc gets a suffix: "Notes", "Notes (2)".
  */
-export function knowledgeChunks(k: KnowledgeChunkInput): ChunkSpec[] {
-  const docHeader = `${oneLine(k.title)} (${[k.kind, k.project_slug].filter(Boolean).join(", ")})`;
-  const base = { kind: "knowledge" as const, ref_id: k.id, project_id: k.project_id, date: k.sessions_through };
+export function knowledgeSections(content: string): KnowledgeSection[] {
   const used = new Set<string>();
-  const out: ChunkSpec[] = [];
-  for (const { heading, content } of splitSections(k.content)) {
-    if (!content) continue;
+  const out: KnowledgeSection[] = [];
+  for (const { heading, content: body } of splitSections(content)) {
+    if (!body) continue;
     const name = heading ? oneLine(heading) : "intro";
-    // `section` is part of the chunk's key, so a heading repeated within one doc gets a suffix
     let section = name;
     for (let n = 2; used.has(section); n++) section = `${name} (${n})`;
     used.add(section);
-    const header = heading ? `${docHeader} — ${name}` : docHeader;
+    out.push({ section, heading: heading ? name : null, content: body });
+  }
+  return out;
+}
+
+/** The body of one knowledge-doc section, by the section name its chunks carry (a hit's `provenance.section`). */
+export function knowledgeSectionText(content: string, section: string): string | null {
+  return knowledgeSections(content).find((s) => s.section === section)?.content ?? null;
+}
+
+/** A knowledge doc's chunks: one per section (see knowledgeSections). The first section is the doc's card. */
+export function knowledgeChunks(k: KnowledgeChunkInput): ChunkSpec[] {
+  const docHeader = `${oneLine(k.title)} (${[k.kind, k.project_slug].filter(Boolean).join(", ")})`;
+  const base = { kind: "knowledge" as const, ref_id: k.id, project_id: k.project_id, date: k.sessions_through };
+  const out: ChunkSpec[] = [];
+  for (const { section, heading, content } of knowledgeSections(k.content)) {
+    const header = heading ? `${docHeader} — ${heading}` : docHeader;
     out.push(...sectionChunks(base, section, header, content, out.length === 0));
   }
   return out;

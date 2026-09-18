@@ -93,6 +93,13 @@ mark {
   z-index: 50;
   pointer-events: none;
 }
+/* A badge at the end of a row opens its tip leftwards, from its own right edge: a centred tip
+   there would run past the edge of the page. */
+.tip-end:hover::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
 
 /* recessive scrollbars */
 * {

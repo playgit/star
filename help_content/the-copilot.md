@@ -8,8 +8,9 @@ order: 5
 
 The copilot is a chat assistant available on every page. It answers questions about the
 portfolio by reading the same data the dashboard shows: it can search and summarize projects and
-sessions, report stats, rank technologies, list what was worked on for a given date, and explain
-how to use the dashboard itself. For bigger-picture questions it also has a curated knowledge
+sessions, report stats, rank technologies, list what was worked on for a given date, find the
+sessions or projects most similar to one, and explain how to use the dashboard itself. Its
+searches match meaning as well as keywords, so a question in plain English works. For bigger-picture questions it also has a curated knowledge
 base — written project briefs (the story, key decisions, and current state of the major
 projects), cross-project theme write-ups, and a portfolio overview — so asking "what's the story
 of X" or "what themes run across this work" gets a grounded narrative, not a guess. Projects and
