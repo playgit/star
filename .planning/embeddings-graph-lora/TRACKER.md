@@ -10,7 +10,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 |---|---|---|---|---|---|
 | 1 | Foundations + canary deploy | ✅ | `src/lib/llm/{client,config,embed}.ts`, `scripts/lib/env.ts`, `src/lib/md-sections.ts`, sqlite-vec in `db.ts`/`next.config.ts`/`Dockerfile`/compose, `scripts/lab/cosine-by-hand.ts`, `docs/lab/01` | tsc+lint; `enrich` 0-pending; build traces sqlite-vec; `lab:cosine` sane; deploy log clean | 2026-09-18 · all gate lines PASS · code `8a4644d` deployed |
 | 2 | Embed pipeline | ✅ | `src/lib/chunking.ts`, `scripts/lib/chunk-source.ts`, `scripts/embed.ts`, `scripts/lab/chunk-stats.ts`, `sync-data.sh` [n/5], first full index pushed | idempotent re-run; readonly-open check; `sync` no-change skips Wanda | 2026-09-18 · all gate lines PASS · 5,767 chunks live on the box |
-| 3 | Hybrid search | ⬜ | `src/lib/search.ts`, `ftsQuery` OR fallback, `scripts/search.ts`, `/search` modes + provenance badges, `docs/lab/02` | CLI tables 3×3; degrade path no 500 | |
+| 3 | Hybrid search | ✅ | `src/lib/search.ts`, `ftsQuery` OR fallback, `scripts/search.ts` (`npm run search`), `/search` modes + provenance badges, `docs/lab/02` | CLI tables 3×3; degrade path no 500 | 2026-09-18 · all gate lines PASS · code only, not deployed (Session 4 deploys) |
 | 4 | Similar items + copilot retrieval | ⬜ | `SimilarBlock`, async `runTool`, hybrid `search_sessions`/`search_knowledge`, `find_similar`, help rewrite, deploy | copilot rows; `VEC #` on the box | |
 | 5 | Eval harness + quantisation labs | ⬜ | `eval/questions.jsonl`, `scripts/eval-retrieval.ts`, `lab:quant`, `lab:mrl`, `docs/lab/05`, `EMBED_DIMS` decision | 4-system table; decision recorded | needs Kam to validate the question set |
 | 6 | Atlas | ⬜ | `scripts/atlas.ts`, `atlas_*` tables, `/atlas` + `AtlasMap`, `--series-*` tokens, `docs/lab/03` | deterministic re-run; highlight; works on box | |
@@ -33,6 +33,15 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 - [ ] Session 5: Kam validates/edits the drafted `eval/questions.jsonl` before the numbers are trusted (a headless run continues with the draft and says so).
 - [ ] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training.
 - [ ] Session 11: `d3-force` becomes a runtime dependency — the mac lockfile preflight in `deploy.sh` must pass.
+- [ ] **There is no `star` project** (found in S3): `config/portfolio.json` `skipEntries` excludes this
+  repo, so the DB has no Star row and no Star sessions. Sessions 8 (`--limit 25 --project star`),
+  9 (the expected hubs), 10 (`findPath('star','wanda-gpu-2')`, `/graph?project=star&depth=2`) and
+  12 ("How is Star connected to LM Studio?") name it.
+  - **Default:** each of those sessions substitutes a comparable, well-documented project
+    (`nexusos`, `marvin-base`, `transmeet`) and records which one in its log.
+  - **Kam's call:** index Star instead, by removing `star` from `skipEntries` and running
+    `npm run sync`. That changes the dashboard's own data, which is a product decision rather than
+    a session's.
 - [ ] Study cadence (Kam, not a session task): after each of Sessions 1–6, do the new note's Predict → Try → Quiz before starting the next session; use its "Walk me through it" prompt in a fresh Claude session when something is fuzzy. See `PLAN.md` §4 "The learning layer".
 
 ## Session log
@@ -174,3 +183,95 @@ autopilot runtime line.
 - `push-db.sh` uploads the full file on every push (no rsync basis on the box). That is an
   optional improvement, for Kam to decide, since the script is frozen here.
 
+
+### Session 3: Hybrid search (✅ 2026-09-18)
+
+Summary: `.planning/sessions/2026-09-18-hybrid-search-rrf.md`. One commit. Session 3 has no deploy
+step, so `/search` goes live with Session 4's `npm run deploy`, and the DB is unchanged (no push).
+Interactive `/session` run on Opus 5 (1M context), so there is no autopilot runtime line.
+
+**What landed**
+
+- **`src/lib/search.ts`**:
+  - the legs: `keywordChunkSearch` (BM25, terms ORed, `bm25(chunks_fts, 1.0, 3.0)`) and
+    `vectorSearch` (one KNN per kind, with a validated `k` literal);
+  - fusion and grouping: `rrfFuse` (named lists, k = 60) and `groupToParents` (best chunk per
+    parent, hydrated in score order);
+  - entry points: `search()` (three modes, degradation notices, timings) and `similarItems` (card or
+    centroid, `sameProject`);
+  - `highlightSnippet`, which builds the snippet in JS.
+- **`src/lib/queries.ts`**:
+  - `ftsTerms`, `ftsQuery(q, "and"|"or")` and `withOrFallback`;
+  - `searchSessions`, `searchKnowledge` and `getProjects({q})` now fall back from AND to OR;
+  - `getProjectById`.
+- **Knowledge and markdown helpers**: `getKnowledgeById` in `copilot/knowledge.ts`
+  (`KnowledgeRow.id`). `stripMarkdown` moved to `src/lib/md-sections.ts` and now flattens tables.
+- **The CLI**: `scripts/search.ts`, run as `npm run search -- "q"`, prints a provenance table. It
+  also takes `--similar ID`.
+- **The `/search` page**:
+  - a three-link mode toggle and kind chips, both plain GET;
+  - `N results · effectiveMode`, the timings, and the notice;
+  - `SearchHitRow` and `ProvenanceBadges` in `cards.tsx`, with `.tip` explanations;
+  - knowledge rows unfold their matched section.
+- **Docs**: `docs/lab/02-hybrid-search-and-rrf.md`, the lab README (index, commands, 6 glossary
+  terms), CLAUDE.md, README.md, and PLAN §1/§2.
+
+**Deviations from PLAN.md / the prompt** (PLAN §1 and §2 now carry the facts)
+
+1. **Snippets are built in JS.** FTS5's `snippet()` returns NULL on contentless tables:
+   `chunks_fts`, and `sessions_fts` too, so the old `/search` never showed one.
+   - `highlightSnippet` mirrors unicode61 tokens with prefix matching, runs on markdown-stripped
+     text, and skips stop words and one-letter terms.
+   - `ChunkHit` has no `snippet`. `Provenance.snippet` is made for displayed hits only.
+2. **API shape.**
+   - `rrfFuse` takes named lists, and `ranks` is a `Record`.
+   - `UnifiedHit` is a discriminated union with a typed `row`.
+   - `Provenance` gained `seq`, and `rrf_score` is null outside hybrid mode.
+   - `SearchOpts.rrfK` and `--rrf-k` expose k for the lab.
+   - New `getProjectById`, because chunks carry ids and `getProject` takes a slug.
+3. **`searchSessions` filters by project in SQL.** It needs to for the OR fallback to be right, and
+   it also fixes a latent bug in the copilot's scoped `search_sessions`: nexusos "login" with limit
+   20 returned 8 sessions before, because the filter ran after the LIMIT, and returns 20 now.
+   Results are identical to before whenever AND matches (checked on 3 queries).
+4. **CLI.**
+   - Timings go on the header line rather than in a per-row `ms` column, and there is a `sim` column.
+   - Added `--limit`, `--depth`, `--rrf-k`, `--similar ID [--strategy card|centroid]
+     [--same-project]`, and the `npm run search` alias.
+5. **Extra behaviour beyond the prompt.**
+   - Degradation also covers a failing KNN (e.g. a width mismatch).
+   - An unknown project slug gives a notice.
+   - Hybrid mode overlaps BM25 with the in-flight embedding.
+   - Knowledge rows get a `<details>` "Read this section", because docs have no page of their own.
+   - `.tip` tooltips now use the sans font.
+
+**Verification beyond the gate**
+
+- Unit checks on a scratch script: `ftsQuery` modes, `rrfFuse` sums against hand-computed values
+  (#2 in both lists = 2/62 beats #1 alone = 1/61), `highlightSnippet` (centring, ellipses,
+  diacritics, `null` on no match), and table flattening in `stripMarkdown`.
+- Empty `vec_chunks` on a scratch copy: semantic runs as keyword, with the "vector index not
+  loaded" notice, and `similarItems` returns `[]`.
+- A `STAR_READONLY=1` read-only snapshot (`.backup`, `journal_mode=DELETE`, `chmod 444`): hybrid
+  search and centroid similar-items work and create no sidecar files. The `-shm` that appeared came
+  from the sqlite3 CLI's WAL→DELETE switch.
+- `/`, `/projects`, `/sessions/212` and `/tech` still return 200. The real DB still holds 5,767
+  vectors = chunks = embedded = FTS rows.
+
+**Findings for later sessions**
+
+- **No `star` project**; see the open item above.
+- **Session 4:**
+  - `Provenance.snippet` is a `<mark>` window, not the chunk body. For `search_sessions`' "matched
+    chunk body ≤ 500 chars", read `chunks.text` by `provenance.chunk_id` and `stripHeader` it.
+  - `knowledgeSection(content, section)` (private, in `cards.tsx`) maps a chunk's section name back
+    to the doc's `## ` section. It is worth moving to `src/lib` if `search_knowledge` needs whole
+    sections.
+  - Two things are now stale and Session 4 owns both: `help_content/sessions-and-search.md`, and the
+    copilot's `/search` page description in `src/components/copilot/context.ts` ("the session search
+    page").
+- **Session 5 knobs:**
+  - Stop words in the OR query: keyword #1 for "how did I handle diarization" is an ai-hub session
+    matched on "handle".
+  - Semantic never says no: `x` returns 30 hits, so consider a similarity floor.
+  - RRF rewards agreement: for "who spoke when in a meeting recording", semantic's #1 drops to
+    hybrid #13 (1/61). The eval should show whether that costs recall.

@@ -15,7 +15,7 @@ wrote it.
 | # | Note | Technique | Written in | Status |
 |---|---|---|---|---|
 | 01 | [Embeddings and chunking](01-embeddings-and-chunking.md) | vectors, cosine, instruct prefix, Matryoshka, sqlite-vec; context headers, card chunks, hash reconcile | Sessions 1–2 | ✓ |
-| 02 | Hybrid search and RRF | BM25 + KNN, reciprocal-rank fusion, provenance | Sessions 3–4 | planned |
+| 02 | [Hybrid search and RRF](02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, chunk → parent grouping, provenance, degradation | Sessions 3–4 | ✓ (Session 4 adds similar items) |
 | 03 | The atlas | UMAP, k-means, cluster labelling | Session 6 | planned |
 | 05 | Eval and quantisation | hit@k, recall, MRR, int8/binary vectors, MRL truncation | Session 5 | planned |
 | 06 | Knowledge graphs | schema, deterministic edges, LLM extraction, reading the graph | Sessions 7, 8, 11 | planned |
@@ -32,12 +32,16 @@ cost and what it bought.
 ```bash
 npm run lab:cosine   # embed 6 sentences; cosine matrix by hand vs sqlite-vec; raw vs instruct query
 npm run lab:chunks   # what chunking makes of the whole corpus: counts, splits, lengths, storage
+npm run search -- "query" [--mode hybrid|keyword|semantic] [--kind K] [--project slug] [--rrf-k K]
+                     # the /search engine in a terminal: each hit's BM25 rank, vector rank, similarity, RRF score
+npm run search -- --similar ID [--kind K] [--strategy card|centroid]   # nearest items to one item (DB only)
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
 VPN and `COPILOT_API_KEY` in `.env.local`. `lab:cosine` doubles as the ten-second check that both
 are working. `lab:chunks` is offline and read-only: it builds every chunk in memory and never
-touches the index.
+touches the index. `search` needs Wanda for its semantic and hybrid modes only. Without Wanda it falls
+back to keyword search and says so. Keyword mode and `--similar` work offline.
 
 ## How to study
 
@@ -111,3 +115,23 @@ Grows with every note.
   filter on while it searches. It can't hold NULL, so "no project" is stored as 0.
 - **Auxiliary column**: a vec0 column prefixed `+` (`+section`) that is stored with the vector
   and returned by queries, but can't be filtered on. It is cheap, and safe for long text.
+- **BM25**: the standard keyword ranking. A document scores for each query word it contains, more for
+  a rare word (IDF). Repeats of a word add less and less (k1), and long documents are discounted (b).
+  FTS5's `bm25()` returns the score negated, so lower is better (`keywordChunkSearch` in
+  `src/lib/search.ts`).
+- **Dense retrieval**: finding documents by how near their embeddings are to the query's, rather than
+  by shared words. The vectors are "dense": every dimension carries a value. A keyword index is the
+  "sparse" alternative, with one dimension per word, almost all zero. Here: `embedQuery` +
+  `vectorSearch`.
+- **Hybrid search**: running keyword and dense retrieval on the same query and fusing their rankings.
+  Each covers the other's blind spot: typos and paraphrase for keywords, exact identifiers for
+  vectors.
+- **RRF (reciprocal-rank fusion)**: merging ranked lists by summing `1/(k + rank)` over the lists each
+  item appears in, with k = 60. It uses positions only, so lists whose scores can't be compared (BM25,
+  cosine) fuse without calibration. Agreement wins: #2 in both lists (2/62) beats #1 in one (1/61)
+  (`rrfFuse`).
+- **Recall leg**: one retriever in a hybrid system, whose job is to *find candidates* (recall), not to
+  order them. Here BM25 and the KNN each contribute their top 60 chunks (`depth`), and fusion decides
+  the order. Nothing outside the legs' top 60 can appear in the results.
+- **Provenance**: the record of why a hit ranked. On `/search` it is shown as badges: the rank in each
+  list, the similarity, the fused score, and the section of the parent that matched best.

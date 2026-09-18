@@ -91,28 +91,26 @@ export interface ProjectFilter {
 
 export function getProjects(filter: ProjectFilter = {}): ProjectRow[] {
   const db = getDb();
+  const keep = (r: ProjectRow) => {
+    if (!filter.includeForks && r.is_fork) return false;
+    if (filter.category && r.category !== filter.category) return false;
+    if (!filter.tech) return true;
+    try {
+      return (JSON.parse(r.tech) as string[]).includes(filter.tech);
+    } catch {
+      return false;
+    }
+  };
   let rows: ProjectRow[];
   if (filter.q) {
-    const match = ftsQuery(filter.q);
-    rows = db
-      .prepare(
-        `SELECT p.* FROM projects_fts f JOIN projects p ON p.rowid = f.rowid
-         WHERE projects_fts MATCH ? ORDER BY rank`
-      )
-      .all(match) as ProjectRow[];
+    const stmt = db.prepare(
+      `SELECT p.* FROM projects_fts f JOIN projects p ON p.rowid = f.rowid
+       WHERE projects_fts MATCH ? ORDER BY rank`
+    );
+    // filter before deciding on the OR fallback: "nothing matched" means nothing left to show
+    rows = withOrFallback(filter.q, (match) => (stmt.all(match) as ProjectRow[]).filter(keep));
   } else {
-    rows = db.prepare(`SELECT * FROM projects`).all() as ProjectRow[];
-  }
-  if (!filter.includeForks) rows = rows.filter((r) => !r.is_fork);
-  if (filter.category) rows = rows.filter((r) => r.category === filter.category);
-  if (filter.tech) {
-    rows = rows.filter((r) => {
-      try {
-        return (JSON.parse(r.tech) as string[]).includes(filter.tech!);
-      } catch {
-        return false;
-      }
-    });
+    rows = (db.prepare(`SELECT * FROM projects`).all() as ProjectRow[]).filter(keep);
   }
   const sort = filter.sort ?? "activity";
   if (!filter.q || sort !== "activity") {
@@ -128,6 +126,10 @@ export function getProjects(filter: ProjectFilter = {}): ProjectRow[] {
 
 export function getProject(slug: string): ProjectRow | undefined {
   return getDb().prepare(`SELECT * FROM projects WHERE slug=?`).get(slug) as ProjectRow | undefined;
+}
+
+export function getProjectById(id: number): ProjectRow | undefined {
+  return getDb().prepare(`SELECT * FROM projects WHERE id=?`).get(id) as ProjectRow | undefined;
 }
 
 export function getProjectSessions(projectId: number): SessionRow[] {
@@ -199,33 +201,50 @@ export interface SearchHit extends SessionRow {
   snippet: string;
 }
 
-/** Escape user input into a safe FTS5 MATCH expression (quoted prefix terms). */
-export function ftsQuery(q: string): string {
-  const terms = q
+/** The search terms ftsQuery uses: FTS5 syntax characters dropped, at most 8. */
+export function ftsTerms(q: string): string[] {
+  return q
     .replace(/["'*():^\-]/g, " ")
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 8);
+}
+
+/**
+ * Escape user input into a safe FTS5 MATCH expression of quoted prefix terms. "and" (the
+ * default) requires every term; "or" accepts any of them and leaves ranking to BM25, which
+ * weighs a rare term far above a common one.
+ */
+export function ftsQuery(q: string, mode: "and" | "or" = "and"): string {
+  const terms = ftsTerms(q);
   if (!terms.length) return '""';
-  return terms.map((t) => `"${t}"*`).join(" ");
+  return terms.map((t) => `"${t}"*`).join(mode === "or" ? " OR " : " ");
+}
+
+/**
+ * Run a search with its terms ANDed, and when that finds nothing and the query has more than
+ * one term, run it again with them ORed. A natural-language question ("why sqlite over
+ * postgres") rarely has every word in one document, so AND alone often finds nothing.
+ */
+export function withOrFallback<T>(q: string, run: (match: string) => T[]): T[] {
+  const rows = run(ftsQuery(q, "and"));
+  return rows.length || ftsTerms(q).length < 2 ? rows : run(ftsQuery(q, "or"));
 }
 
 export function searchSessions(q: string, opts: { project?: string; limit?: number } = {}): SearchHit[] {
-  const db = getDb();
-  const match = ftsQuery(q);
-  let rows = db
-    .prepare(
-      `SELECT s.*, p.slug AS project_slug, p.name AS project_name,
-              snippet(sessions_fts, -1, '<mark>', '</mark>', '…', 24) AS snippet
-       FROM sessions_fts f
-       JOIN sessions s ON s.rowid = f.rowid
-       JOIN projects p ON p.id = s.project_id
-       WHERE sessions_fts MATCH ?
-       ORDER BY rank LIMIT ?`
-    )
-    .all(match, opts.limit ?? 100) as SearchHit[];
-  if (opts.project) rows = rows.filter((r) => r.project_slug === opts.project);
-  return rows;
+  // The project filter is in the SQL, before the LIMIT, so a scoped search isn't cut short by
+  // other projects' matches and the OR fallback sees what the caller will see.
+  const stmt = getDb().prepare(
+    `SELECT s.*, p.slug AS project_slug, p.name AS project_name,
+            snippet(sessions_fts, -1, '<mark>', '</mark>', '…', 24) AS snippet
+     FROM sessions_fts f
+     JOIN sessions s ON s.rowid = f.rowid
+     JOIN projects p ON p.id = s.project_id
+     WHERE sessions_fts MATCH ?${opts.project ? " AND p.slug = ?" : ""}
+     ORDER BY rank LIMIT ?`
+  );
+  const scope = opts.project ? [opts.project] : [];
+  return withOrFallback(q, (match) => stmt.all(match, ...scope, opts.limit ?? 100) as SearchHit[]);
 }
 
 export interface TechStat {

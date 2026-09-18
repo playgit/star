@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–2 ✅ 2026-09-18. Run the next with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–3 ✅ 2026-09-18. Run the next with `/session`.
 
 ## 1. Context
 
@@ -89,6 +89,24 @@ they don't, this file wins.
     2.8 MB, so `data/star.db` 12 → ~110 MB.
   - Node's `fetch` reaches Wanda even without `NODE_EXTRA_CA_CERTS`, and so does `curl` without
     `-k`. TLS is no obstacle for the Finder-launched sync.
+- **Verified in Session 3** (the laptop DB, a read-only snapshot, the dev server):
+  - **FTS5 `snippet()` returns NULL on contentless tables.** That covers `chunks_fts` and also
+    `sessions_fts`, so the old `/search` never showed a snippet. Search builds snippets in JS
+    (`highlightSnippet`). `chunks_fts` stays contentless: an external-content table answers
+    `COUNT(*)` from `chunks`, which would blind `embed.ts`'s drift check.
+  - **KNN costs.** About 15 ms over the session partition (5.5k × 2,560) and about 1.5 ms over
+    project or knowledge. A KNN with no `kind` constraint also works (18 ms), but the per-kind form
+    was kept. `SELECT embedding FROM vec_chunks WHERE chunk_id = ?` accepts a plain number (reads
+    don't need BigInt), and so do a subquery and `IN`.
+  - **An OR query with a one-letter prefix term is cheap.** `"I"*` matches 5,605 of 5,767 chunks and
+    the query still runs in about 7 ms.
+  - **Query embedding** takes about 380 ms warm from the laptop and about 1.4 s cold (first call in
+    a process). Hybrid totals about 420 ms, with BM25 at 1–25 ms and the three KNNs at 25–30 ms.
+  - **There is no `star` project.** `config/portfolio.json` `skipEntries` excludes this repo, so
+    `getProject("star")` is undefined and none of Star's own sessions are ingested. Sessions 8
+    (`--project star`), 9 (hub list), 10 (`findPath('star', …)`, `/graph?project=star`) and 12 ("How
+    is Star connected to LM Studio?") name it. They need a substitute project, or Kam decides to
+    index Star (see TRACKER open items).
 - `tsx` scripts do **not** load `.env.local` (only `next dev` does).
 - `globals.css` has only `--cell-0..4` + `--accent`/`--good`; categorical `--series-1..10` /
   `--kg-*` tokens are added in sessions 6 and 11 (pick hues with the `dataviz` skill against `#0d0d0d`).
@@ -183,6 +201,26 @@ KNN per kind merged by distance); `rrfFuse(lists, k=60)` (`Σ 1/(60+rank)`; pare
 its chunks; provenance = the argmax chunk); `groupToParents`; `similarItems(kind, id, {limit 6,
 strategy card|centroid})` (sync, no network). `ftsQuery(q, "and"|"or")`; doc-level searches rerun
 with OR when AND finds nothing. Degradation → `effectiveMode: "keyword"` + notice, never a 500.
+
+As built in Session 3:
+
+- **Fusion.** `rrfFuse` takes *named* lists (`{ bm25, vec }`), and `FusedChunk.ranks` is a
+  `Record<string, number>`, so Session 12's graph list is one more key. `SearchOpts.rrfK` (and the
+  CLI's `--rrf-k`) exposes k; the default is unchanged.
+- **Hit shape.** `UnifiedHit` is a union discriminated on `kind`, with a typed `row` (`SessionRow` /
+  `ProjectRow` / `KnowledgeRow`, which gained `id`). `Provenance` also carries `seq`. `rrf_score`
+  is null outside hybrid mode.
+- **Snippets.** `ChunkHit` has no snippet: the keyword `snippet()` is NULL on contentless tables, so
+  `Provenance.snippet` is made at grouping time, for the displayed hits only. It is the
+  `highlightSnippet` window over the markdown-stripped chunk body, with `<mark>` tags, or the body's
+  first ~200 characters when no query word is in the body. It is not the raw chunk body: read that
+  with `SELECT text FROM chunks WHERE id = provenance.chunk_id` + `stripHeader`.
+- **Search flow.** In hybrid mode `search()` runs BM25 while the query embedding is in flight. A
+  failing KNN (e.g. a width mismatch) degrades like an unreachable endpoint, and an unknown project
+  slug returns no hits with a notice.
+- **Doc-level search.** `searchSessions` filters by project in SQL, before the LIMIT, so the OR
+  fallback sees what the caller sees. `getProjects` applies its filters before deciding on the
+  fallback.
 
 ### Atlas (Session 6), Graph (Sessions 7–12), LoRA lab (Sessions 13–15)
 Designed in full in §5 (each session's Do list is the spec).

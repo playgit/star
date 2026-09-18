@@ -15,6 +15,7 @@
     "knowledge:push": "npm run knowledge:sync && npm run embed && npm run push:db",
     "embed": "tsx scripts/embed.ts",
     "embed:plan": "tsx scripts/embed.ts --plan",
+    "search": "tsx scripts/search.ts",
     "push:db": "bash scripts/push-db.sh",
     "sync": "bash scripts/sync-data.sh",
     "deploy": "bash scripts/deploy.sh",

@@ -25,6 +25,9 @@ npm run push:db    # ship freshly-enriched data/star.db to the devserver + reloa
 
 npm run deploy     # push code → devserver internal remote → rebuild container
 
+npm run search -- "q"  # /search from the terminal: each hit's BM25 rank, vector rank, similarity, RRF score
+                   #   (--mode hybrid|keyword|semantic, --kind, --project, --limit, --rrf-k; --similar ID)
+
 npm run lab:cosine # learning lab (docs/lab/): cosine by hand vs sqlite-vec; the 10-second Wanda smoke test
 npm run lab:chunks # learning lab: chunk counts, splits, storage maths (offline, read-only)
 ```
@@ -57,7 +60,10 @@ than the raw chain in three ways worth knowing:
 fully regenerable) → `scripts/enrich.ts` (LM Studio, writes headline/bullets per session,
 tagline/overview/category per project) → `scripts/embed.ts` (chunks via `src/lib/chunking.ts`,
 hash-reconciles the `chunks` table, embeds pending chunks into `vec_chunks` via Wanda) →
-server components query via `src/lib/queries.ts`.
+server components query via `src/lib/queries.ts`. Search is `src/lib/search.ts`: BM25 over
+`chunks_fts` (terms ORed) plus a KNN over `vec_chunks` (one per `kind` partition), fused with RRF
+(k = 60), grouped to parents by their best chunk. Every hit carries provenance (ranks, similarity,
+RRF score, section). It falls back to keyword search with a `notice` instead of ever throwing.
 The session parser is `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`;
 scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio.json`.
 
@@ -103,6 +109,12 @@ the model resolves names without a tool round.
   (fenced-JSON parse + retry at 2× budget) — keep that pattern.
 - **Contentless FTS5 tables** reject `DELETE FROM`; use
   `INSERT INTO <t>(<t>) VALUES('delete-all')` (see `rebuildFts` in `src/lib/db.ts`).
+- **Contentless FTS5 tables return NULL from `snippet()` and `highlight()`**, because they store no
+  text. The `snippet(sessions_fts, …)` in `searchSessions` has always been NULL. Search snippets are
+  built in JS (`highlightSnippet` in `src/lib/search.ts`) from `chunks.text` with the markdown
+  stripped. Don't make `chunks_fts` an external-content table to get `snippet()` back: FTS5 answers a
+  full scan of such a table from the content table, so the `COUNT(*) FROM chunks_fts` drift check in
+  `scripts/embed.ts` would silently compare `chunks` with itself.
 - **Never ingest `*.local.md`** session files — they are credentials. The nexusos README
   leads with a live admin JWT; the description extractor in `scripts/ingest.ts` filters
   credential/blob/HTML lines and any change there must keep those filters.
@@ -138,6 +150,9 @@ the model resolves names without a tool round.
   KNN filtered by a real project id never matches them.
 - Data quirk: the lone 2025-02-25 session (it-assets) is a suspected typo for 2026-02-25;
   kept as found, and the overview contribution graph caps at 53 weeks because of it.
+- **Star doesn't index itself.** `skipEntries` in `config/portfolio.json` lists `star`, so there is
+  no `star` project row and none of this repo's sessions are in the DB. `--project star` and
+  `getProject("star")` find nothing.
 - `better-sqlite3` is a native module: it needs `serverExternalPackages` in
   `next.config.ts`, and it does not load under Bun (run DB one-liners with `node -e`).
 - **sqlite-vec loads per connection.** `getDb()` calls `loadVec()` on every open, read-only

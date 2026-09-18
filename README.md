@@ -43,6 +43,11 @@ npm run embed -- --rebuild           # after changing EMBED_MODEL / EMBED_DIMS
 # 4. Run the dashboard
 npm run dev                          # http://localhost:3000
 
+# Search from the terminal: the /search engine with each hit's BM25 rank, vector rank and RRF score
+npm run search -- "how did I handle diarization"            # hybrid (default); --mode keyword|semantic
+npm run search -- "LDAP login" --kind session --project nexusos --limit 10
+npm run search -- --similar 212                             # nearest sessions to session 212 (DB only)
+
 # Learning lab (docs/lab/)
 npm run lab:cosine                   # embed 6 sentences; cosine by hand vs sqlite-vec (needs the VPN)
 npm run lab:chunks                   # chunk distribution, splits, storage maths (offline, read-only)
@@ -95,7 +100,10 @@ If the numbers differ, run `ingest`.
    (card) and knowledge doc (one chunk per `##` section) with `src/lib/chunking.ts`, reconciles the
    `chunks` table by key and text hash, and embeds only what is new or changed into sqlite-vec's
    `vec_chunks` (Wanda's `qwen3-embedding-4b`, 2,560 dims).
-4. **The app** reads the DB directly via server components (`src/lib/queries.ts`).
+4. **The app** reads the DB directly via server components (`src/lib/queries.ts`). Search goes
+   through `src/lib/search.ts`, which runs BM25 over `chunks_fts` and a KNN over `vec_chunks`, fuses
+   them with reciprocal-rank fusion and groups the chunks back to their sessions, projects and
+   knowledge docs. When semantic search is unavailable it falls back to keyword search with a notice.
 
 ## Pages
 
@@ -104,7 +112,9 @@ If the numbers differ, run `ingest`.
 - `/projects/[slug]` — overview, tech, per-project activity graph, all sessions
 - `/sessions/[id]` — delivered-value bullets, summary, changes table, decisions
 - `/day/[date]` — everything done on one day
-- `/search` — FTS5 full-text search with `<mark>` snippets, per-project filter
+- `/search` — hybrid (keyword + semantic, RRF), semantic or keyword search over sessions, projects
+  and knowledge docs; kind and project filters; provenance badges on each hit (`BM25 #3`,
+  `VEC #1 (0.81)`, `RRF 0.0325`, `§ decisions`) — see `docs/lab/02-hybrid-search-and-rrf.md`
 - `/tech` — technology usage ranked by session mentions
 
 ## Deployment

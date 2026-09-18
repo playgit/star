@@ -1,5 +1,8 @@
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { stripMarkdown } from "@/lib/md-sections";
+
+export { stripMarkdown };
 
 /**
  * Session and project copy is authored markdown (`/wrapup` summaries) or LLM output that
@@ -30,32 +33,13 @@ export function Markdown({ children, className }: { children: string | null | un
   );
 }
 
-/**
- * One-liner contexts: table cells, card taglines, truncated headings. Paragraphs, lists and
- * headings unwrap to their text so nothing breaks `truncate`/`line-clamp`, and links unwrap
- * to their label (these often sit inside a card-wide `<Link>`, where a nested `<a>` is invalid).
- */
-/** Flatten markdown to its plain text — for truncated one-liners and FTS snippets. */
-export function stripMarkdown(text: string): string {
-  return text
-    .replace(/```+/g, "")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1") // links/images → label
-    .replace(/(\*\*|__)(.*?)\1/g, "$2") // bold
-    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s.,;:!?)]|$)/g, "$1$2") // italics
-    .replace(/`+/g, "")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "") // headings
-    .replace(/^\s{0,3}>\s?/gm, "") // blockquotes
-    .replace(/^\s*([-*+]|\d+\.)\s+/gm, "") // list markers
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 const HTML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 
 /**
- * FTS5 hands back a snippet of the raw session text with `<mark>` wrappers already inserted.
- * It is rendered as HTML, so everything except those wrappers must be escaped, and the
- * markdown syntax carried over from the source file has to be flattened out.
+ * A search snippet is source text with `<mark>` wrappers already inserted (src/lib/search.ts
+ * builds them; FTS5's snippet() returns NULL on the contentless tables). It is rendered as
+ * HTML, so everything except those wrappers must be escaped, and any markdown syntax carried
+ * over from the source file has to be flattened out.
  */
 export function sanitizeSnippet(snippet: string): string {
   return snippet
@@ -70,6 +54,11 @@ export function sanitizeSnippet(snippet: string): string {
     .join("");
 }
 
+/**
+ * One-liner contexts: table cells, card taglines, truncated headings. Paragraphs, lists and
+ * headings unwrap to their text so nothing breaks `truncate`/`line-clamp`, and links unwrap
+ * to their label (these often sit inside a card-wide `<Link>`, where a nested `<a>` is invalid).
+ */
 export function MarkdownInline({ children, className }: { children: string | null | undefined; className?: string }) {
   if (!children?.trim()) return null;
   return (

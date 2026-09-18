@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { DocumentTextIcon } from "@heroicons/react/16/solid";
 import type { ProjectRow, SessionRow } from "@/lib/queries";
+import type { SearchMode, UnifiedHit } from "@/lib/search";
+import { splitSections } from "@/lib/md-sections";
 import { Sparkline } from "./Sparkline";
 import { CategoryBadge } from "./ui";
-import { MarkdownInline, sanitizeSnippet, stripMarkdown } from "./markdown";
+import { Markdown, MarkdownInline, sanitizeSnippet, stripMarkdown } from "./markdown";
 import { categoryColor } from "./icons";
 
 export function parseJsonArray(s: string | null | undefined): string[] {
@@ -59,9 +62,12 @@ export function ProjectCard({ project, spark }: { project: ProjectRow; spark?: n
 export function SessionItem({
   session,
   showProject = false,
+  footer,
 }: {
   session: SessionRow & { snippet?: string };
   showProject?: boolean;
+  /** Rendered under the snippet, indented with it (search puts the provenance badges here). */
+  footer?: React.ReactNode;
 }) {
   const bullets = parseJsonArray(session.value_bullets);
   return (
@@ -95,7 +101,169 @@ export function SessionItem({
           {session.headline ?? bullets[0] ?? firstSentence(session.summary)}
         </p>
       )}
+      {footer ? <div className="mt-2 pl-[4.5rem]">{footer}</div> : null}
     </Link>
+  );
+}
+
+// --- search results ----------------------------------------------------------------------------
+
+const ROW = "rounded-lg border border-transparent px-4 py-3 transition-colors hover:border-hairline hover:bg-surface-2";
+
+/** One /search result: the row for its kind with the provenance badges underneath. */
+export function SearchHitRow({ hit, mode }: { hit: UnifiedHit; mode: SearchMode }) {
+  const badges = <ProvenanceBadges hit={hit} mode={mode} />;
+  if (hit.kind === "session") {
+    return <SessionItem session={{ ...hit.row, snippet: hit.provenance.snippet }} showProject footer={badges} />;
+  }
+  if (hit.kind === "project") {
+    const p = hit.row;
+    return (
+      <Link href={`/projects/${p.slug}`} className={`group block ${ROW}`}>
+        <div className="flex items-center gap-3">
+          <span className="w-[3.75rem] shrink-0">
+            <CategoryBadge category={p.category} />
+          </span>
+          <span className="shrink-0 text-[14px] font-medium text-ink group-hover:text-accent">{p.name}</span>
+          <span className="truncate text-[13px] text-ink-3">
+            <MarkdownInline>{p.tagline}</MarkdownInline>
+          </span>
+        </div>
+        <HitSnippet snippet={hit.provenance.snippet} />
+        <div className="mt-2 pl-[4.5rem]">{badges}</div>
+      </Link>
+    );
+  }
+  // Knowledge docs have no page of their own, so the matched section unfolds in place.
+  // A project brief's title links to its project.
+  const k = hit.row;
+  const section = knowledgeSection(k.content, hit.provenance.section);
+  const title = <MarkdownInline>{k.title}</MarkdownInline>;
+  return (
+    <div className={ROW}>
+      <div className="flex items-center gap-3">
+        <span className="w-[3.75rem] shrink-0 text-ink-3">
+          <DocumentTextIcon className="size-4" aria-hidden="true" />
+        </span>
+        {k.project_slug ? (
+          <Link href={`/projects/${k.project_slug}`} className="truncate text-[14px] font-medium text-ink hover:text-accent">
+            {title}
+          </Link>
+        ) : (
+          <span className="truncate text-[14px] font-medium text-ink">{title}</span>
+        )}
+        <span className="shrink-0 text-[11px] text-ink-3">{KNOWLEDGE_KINDS[k.kind] ?? k.kind}</span>
+      </div>
+      <HitSnippet snippet={hit.provenance.snippet} />
+      <div className="mt-2 pl-[4.5rem]">{badges}</div>
+      {section ? (
+        <details className="mt-2 pl-[4.5rem]">
+          <summary className="cursor-pointer text-[12px] text-ink-3 hover:text-ink">Read this section</summary>
+          <Markdown className="prose-sm mt-2">{section}</Markdown>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+const KNOWLEDGE_KINDS: Record<string, string> = {
+  "project-brief": "project brief",
+  overview: "portfolio overview",
+  theme: "theme",
+  faq: "FAQ",
+};
+
+function HitSnippet({ snippet }: { snippet: string }) {
+  return (
+    <p
+      className="mt-1 line-clamp-2 pl-[4.5rem] text-[13px] leading-relaxed text-ink-2"
+      dangerouslySetInnerHTML={{ __html: sanitizeSnippet(snippet) }}
+    />
+  );
+}
+
+/** The body of a knowledge doc's section by its chunk section name ("intro", a heading, or "Heading (2)" for a repeat). */
+function knowledgeSection(content: string, section: string): string | null {
+  const name = section.replace(/ \(\d+\)$/, "");
+  const match = splitSections(content).find((s) =>
+    s.heading === null ? name === "intro" : s.heading.replace(/\s+/g, " ").trim() === name
+  );
+  return match?.content || null;
+}
+
+const SESSION_SECTIONS: Record<string, string> = {
+  card: "its card (headline and value bullets)",
+  summary: "its summary",
+  decisions: "its decisions",
+  next: "its remaining work and resumption notes",
+  changes: "its list of changes",
+};
+
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/**
+ * Why a hit ranked, as badges: its rank in the keyword (BM25) and vector lists, the fused RRF
+ * score, and the section that matched. `mode` is the mode that actually ran, so a keyword
+ * search shows no vector badges. In hybrid mode a missing rank reads "—": that list didn't
+ * have the chunk at all. Each badge explains itself on hover (.tip).
+ */
+export function ProvenanceBadges({ hit, mode }: { hit: UnifiedHit; mode: SearchMode }) {
+  const p = hit.provenance;
+  const similarity = p.distance === null ? null : (1 - p.distance).toFixed(2);
+  const part = p.seq > 0 ? ` · part ${p.seq + 1}` : "";
+  const sectionTip =
+    hit.kind === "session"
+      ? `Best-matching part of this session: ${SESSION_SECTIONS[p.section] ?? p.section}`
+      : hit.kind === "project"
+        ? "Matched the project card: tagline, tech, overview"
+        : `Best-matching section of this doc: ${clip(p.section, 60)}`;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="rounded border border-hairline px-1.5 text-[10px] uppercase leading-4 tracking-wide text-ink-3">
+        {hit.kind}
+      </span>
+      {mode !== "semantic" ? (
+        p.bm25_rank !== null ? (
+          <Badge tip={`Keyword rank ${p.bm25_rank}: BM25 scores how well your words match`}>BM25 #{p.bm25_rank}</Badge>
+        ) : (
+          <Badge tip="No keyword match in the top 60: found by meaning alone" muted>
+            BM25 —
+          </Badge>
+        )
+      ) : null}
+      {mode !== "keyword" ? (
+        p.vec_rank !== null ? (
+          <Badge tip={`Vector rank ${p.vec_rank}: cosine similarity ${similarity} to your query`}>
+            VEC #{p.vec_rank} ({similarity})
+          </Badge>
+        ) : (
+          <Badge tip="Not among the 60 nearest chunks by meaning: found by keywords alone" muted>
+            VEC —
+          </Badge>
+        )
+      ) : null}
+      {p.rrf_score !== null ? (
+        <Badge tip="Fused score: 1/(60 + rank) summed over both lists">RRF {p.rrf_score.toFixed(4)}</Badge>
+      ) : null}
+      <Badge tip={sectionTip}>
+        § {clip(p.section, 36)}
+        {part}
+      </Badge>
+    </div>
+  );
+}
+
+// No overflow or transform here: either would clip or trap the .tip tooltip (see globals.css).
+function Badge({ tip, muted = false, children }: { tip: string; muted?: boolean; children: React.ReactNode }) {
+  return (
+    <span
+      data-tip={tip}
+      className={`tip rounded border border-hairline px-1.5 font-mono text-[10.5px] leading-4 ${
+        muted ? "text-ink-3" : "bg-surface-2 text-ink-2"
+      }`}
+    >
+      {children}
+    </span>
   );
 }
 
