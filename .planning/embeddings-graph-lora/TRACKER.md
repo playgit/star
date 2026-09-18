@@ -9,7 +9,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | # | Session | Status | Key artifacts | Verification | Notes |
 |---|---|---|---|---|---|
 | 1 | Foundations + canary deploy | ✅ | `src/lib/llm/{client,config,embed}.ts`, `scripts/lib/env.ts`, `src/lib/md-sections.ts`, sqlite-vec in `db.ts`/`next.config.ts`/`Dockerfile`/compose, `scripts/lab/cosine-by-hand.ts`, `docs/lab/01` | tsc+lint; `enrich` 0-pending; build traces sqlite-vec; `lab:cosine` sane; deploy log clean | 2026-09-18 · all gate lines PASS · code `8a4644d` deployed |
-| 2 | Embed pipeline | ⬜ | `src/lib/chunking.ts`, `scripts/embed.ts`, `scripts/lab/chunk-stats.ts`, `sync-data.sh` [n/5], first full index pushed | idempotent re-run; readonly-open check; `sync` no-change skips Wanda | |
+| 2 | Embed pipeline | ✅ | `src/lib/chunking.ts`, `scripts/lib/chunk-source.ts`, `scripts/embed.ts`, `scripts/lab/chunk-stats.ts`, `sync-data.sh` [n/5], first full index pushed | idempotent re-run; readonly-open check; `sync` no-change skips Wanda | 2026-09-18 · all gate lines PASS · 5,767 chunks live on the box |
 | 3 | Hybrid search | ⬜ | `src/lib/search.ts`, `ftsQuery` OR fallback, `scripts/search.ts`, `/search` modes + provenance badges, `docs/lab/02` | CLI tables 3×3; degrade path no 500 | |
 | 4 | Similar items + copilot retrieval | ⬜ | `SimilarBlock`, async `runTool`, hybrid `search_sessions`/`search_knowledge`, `find_similar`, help rewrite, deploy | copilot rows; `VEC #` on the box | |
 | 5 | Eval harness + quantisation labs | ⬜ | `eval/questions.jsonl`, `scripts/eval-retrieval.ts`, `lab:quant`, `lab:mrl`, `docs/lab/05`, `EMBED_DIMS` decision | 4-system table; decision recorded | needs Kam to validate the question set |
@@ -28,7 +28,7 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 ## Open items / blockers
 
-- [ ] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓ 2026-09-18. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go.)*
+- [ ] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
 - [ ] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`. **Session 11 (`d3-force`)**: regenerate the lockfile in `node:22-slim` right after installing (see the Session 1 log).
 - [ ] Session 5: Kam validates/edits the drafted `eval/questions.jsonl` before the numbers are trusted (a headless run continues with the draft and says so).
 - [ ] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training.
@@ -104,3 +104,73 @@ and deployed. This log, the summary and the PLAN updates follow in a second comm
 - Wanda's scores wobble around ±0.002 between runs.
 - The instruct prefix roughly doubled the relevant-vs-irrelevant margin in the lab
   (0.128 → 0.267).
+
+### Session 2: Embed pipeline (✅ 2026-09-18)
+
+Summary: `.planning/sessions/2026-09-18-embed-pipeline-first-index.md`. It is one commit, code and
+docs together. The session's deploy step is data-only (`push:db` via `npm run sync`), so no
+two-commit split was needed. Interactive `/session` run on Opus 5 (1M context), so there is no
+autopilot runtime line.
+
+**What landed**
+
+- **Chunking.** `src/lib/chunking.ts` (pure) turns each parent into context-headed section chunks,
+  with one card per parent. `scripts/lib/chunk-source.ts` loads the desired chunks from the DB.
+- **The embed step.** `scripts/embed.ts` (`npm run embed`) does the hash reconcile, the repair
+  step, the Wanda batches with a split-on-timeout, the vec0 writes with BigInt ids and
+  `project_id ?? 0`, and `--plan` / `--dry-run` / `--rebuild`.
+- **The lab.** `scripts/lab/chunk-stats.ts` (`npm run lab:chunks`).
+- **The sync.** `sync-data.sh` is now `[n/5]`, with the embed gate.
+- **Docs.** The chunking half of `docs/lab/01`, the glossary, and the CLAUDE.md / README / PLAN
+  updates.
+- **The data.** 5,767 chunks and vectors in `data/star.db` (12 → ~110 MB), live on the
+  devserver.
+
+**Deviations from PLAN.md / the prompt** (PLAN §1 and §2 now carry the verified facts)
+
+1. **vec0 metadata can't be NULL.** Project-less knowledge docs therefore get `project_id = 0` in
+   `vec_chunks`, and `chunks` keeps the NULL. Session 3's project filter must know this.
+2. **`--plan` applies the reconcile** (writes `chunks`, drops stale vectors, rebuilds `chunks_fts`;
+   no network). **`--dry-run` writes nothing.** `--plan` also prints `endpoint=`, which
+   `sync-data.sh` uses instead of `node -p` on `portfolio.json`, so `EMBED_URL` and `.env.local`
+   are honoured.
+3. **Sync step 4 degrades on every failure except a missing key.** A refused `--plan`, an
+   unreachable Wanda (000), a non-200 or a failed embed each WARN and push, and a closing nudge
+   names the reason. The prompt's `$(… 2>/dev/null | …)` form would have killed the sync silently
+   under `set -e`/`pipefail`. The key goes to curl via `-H @-`.
+4. **The FTS rebuild lives in the reconcile transaction** (when rows change, or the FTS count
+   drifts), not after embedding. Added `repairIndex()` and a `text_hash` guard on store; neither
+   was in the plan.
+5. **Splitting.** The cap covers header + body. Added a `\n` level between `\n\n` and `. `, and
+   parts are balanced. The no-headline card fallback is `leadText` (~300 chars), not the first
+   sentence.
+6. **Smaller behaviour choices.**
+   - `--force` re-embeds in place, without resetting everything first.
+   - `--ref` requires `--kind`, and unknown args are refused.
+   - The ping retries 3× with a 15 s timeout.
+   - An empty `vec_chunks` at the wrong width is recreated without `--rebuild`.
+   - `meta.embed_sections` is recorded too.
+7. **Size is ~110 MB, not ~75–90 MB.** vec0 is 80.5 MB (8 blocks), `chunks` 9.3 MB, `chunks_fts`
+   2.8 MB.
+8. **The first `npm run sync` was not a no-change run.**
+   - 29 new sessions were on disk. It ingested them, loaded LM Studio, enriched them, embedded 185
+     chunks, pushed, and unloaded.
+   - A second run caught one more session written meanwhile by another project's session (5
+     chunks).
+   - The third run was the no-change run the gate asks for.
+9. **The gate's knowledge edit was reverted** (`marvin-base.md` "Open threads"), and the original
+   text re-embedded.
+
+**Findings for later sessions**
+
+- Wanda embeds at about 41 chunks/s with batch 32 × concurrency 2 (0 failures in 5,767). A full
+  re-embed is about 2½ minutes.
+- The biggest sessions make 10–11 chunks: 635 through splits of every section, 1104 through a
+  6-part summary.
+- vec0 supports metadata `UPDATE`, `SELECT embedding` read-back, and `DROP`+recreate inside a
+  transaction.
+- `fetch` to a blocked port (e.g. `:9`) fails with no `cause.code`, so use an unresolvable host to
+  simulate "off the VPN".
+- `push-db.sh` uploads the full file on every push (no rsync basis on the box). That is an
+  optional improvement, for Kam to decide, since the script is frozen here.
+

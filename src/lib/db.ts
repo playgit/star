@@ -92,7 +92,9 @@ export function hasVecIndex(conn: Database.Database = getDb()): boolean {
  * `is_card` / `ref_id` are metadata usable in a KNN's WHERE, and `+section` is auxiliary
  * (stored, not filterable). Its width is fixed at creation, and changing it later is
  * `npm run embed -- --rebuild`'s job. Bind chunk_id and the INTEGER metadata as BigInt:
- * better-sqlite3 binds a JS number as REAL, which vec0 rejects for these columns.
+ * better-sqlite3 binds a JS number as REAL, which vec0 rejects for these columns. Metadata
+ * can't be NULL either, so a knowledge doc about no single project has project_id 0 here
+ * (chunks.project_id keeps the NULL).
  */
 export function createVecTable(conn: Database.Database, dims: number): void {
   if (!Number.isInteger(dims) || dims <= 0) throw new Error(`invalid vector width: ${dims}`);

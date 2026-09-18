@@ -32,11 +32,20 @@ npm run enrich -- --sessions-only    # or --projects-only
 npm run enrich -- --limit 20         # smoke-test a few
 npm run enrich -- --force            # redo everything (e.g. after a prompt change)
 
-# 3. Run the dashboard
+# 3. Embeddings: chunk sessions/projects/knowledge, embed via Wanda into vec_chunks
+#    (resumable, hash-reconciled; needs the VPN and COPILOT_API_KEY in .env.local)
+npm run embed                        # embed whatever is pending; "Nothing to embed." = no network call
+npm run embed -- --plan              # reconcile + count only; last line is pending=<n> (no network)
+npm run embed -- --dry-run           # change nothing; list what would be embedded
+npm run embed -- --kind session --ref 635 --dry-run   # one parent's chunks
+npm run embed -- --rebuild           # after changing EMBED_MODEL / EMBED_DIMS
+
+# 4. Run the dashboard
 npm run dev                          # http://localhost:3000
 
-# Learning lab (docs/lab/): needs the VPN and COPILOT_API_KEY in .env.local
-npm run lab:cosine                   # embed 6 sentences; cosine by hand vs sqlite-vec; raw vs instruct query
+# Learning lab (docs/lab/)
+npm run lab:cosine                   # embed 6 sentences; cosine by hand vs sqlite-vec (needs the VPN)
+npm run lab:chunks                   # chunk distribution, splits, storage maths (offline, read-only)
 ```
 
 Re-run `ingest` any time — it upserts by file path, prunes sessions whose files vanished, and
@@ -82,7 +91,11 @@ If the numbers differ, run `ingest`.
 2. **`scripts/enrich.ts`** calls LM Studio (4-way concurrent, resumable) to write:
    - per-session `headline` + `value_bullets` — portfolio-voice, no file paths
    - per-project `tagline`, `overview`, `category`
-3. **The app** reads the DB directly via server components (`src/lib/queries.ts`).
+3. **`scripts/embed.ts`** chunks every session (card, summary, decisions, next, changes), project
+   (card) and knowledge doc (one chunk per `##` section) with `src/lib/chunking.ts`, reconciles the
+   `chunks` table by key and text hash, and embeds only what is new or changed into sqlite-vec's
+   `vec_chunks` (Wanda's `qwen3-embedding-4b`, 2,560 dims).
+4. **The app** reads the DB directly via server components (`src/lib/queries.ts`).
 
 ## Pages
 
@@ -106,7 +119,9 @@ npm run deploy     # CODE: git push to the internal remote → rebuild the conta
 npm run push:db    # DATA: ship a fresh data/star.db + reload  (run after ingest + enrich)
 ```
 
-Everyday flow to publish new work: `npm run ingest && npm run enrich && npm run push:db`.
+Everyday flow to publish new work: `npm run sync`, which runs ingest → enrich → knowledge:sync →
+embed → push:db and skips enrich/embed when nothing is pending. With embeddings the shipped file is
+~110 MB (it was ~12 MB), about 80 MB of which is vectors.
 
 The container (`docker-compose.yml`, a `next build --output standalone` image) opens the DB
 read-only (`STAR_READONLY=1`) and never writes it, so `push:db` can atomically swap the file and

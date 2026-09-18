@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Session 1 ✅ 2026-09-18. Run the next with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–2 ✅ 2026-09-18. Run the next with `/session`.
 
 ## 1. Context
 
@@ -74,6 +74,21 @@ they don't, this file wins.
   - The tracing include landed as the glob `./node_modules/sqlite-vec-*/**`, which covers
     linux-x64 in the image and darwin-arm64 in local builds.
   - `sqlite3` CLI `.backup` and `PRAGMA journal_mode=DELETE` work with vec0 shadow tables present.
+- **Verified in Session 2** (the full index on the laptop, a read-only snapshot, the box):
+  - **vec0 INTEGER metadata rejects NULL** ("Expected integer for INTEGER metadata column
+    project_id, received NULL"). Knowledge docs about no single project (overview, themes, FAQ) are
+    stored with `project_id = 0` in `vec_chunks`. `chunks.project_id` keeps the NULL, and no project
+    has id 0, so a KNN filtered by a real project never matches them.
+  - vec0 also supports `UPDATE` of a metadata column, `SELECT chunk_id, embedding` read-back (a raw
+    little-endian float32 blob), and `DROP TABLE` + recreate inside a transaction (it rolls back
+    cleanly). `embed --rebuild` relies on the last two.
+  - The full index is 5,579 chunks at 1,087 sessions and took 2 min 15 s at ~41 chunks/s (batch 32 ×
+    concurrency 2, 173 requests, 0 failures). This session's syncs then added 30 sessions, for 5,767
+    chunks at 1,117 sessions (still 8 vec0 blocks). Actual size:
+    vec0 = 80.5 MB (8 blocks: session 6, project 1, knowledge 1), `chunks` 9.3 MB, `chunks_fts`
+    2.8 MB, so `data/star.db` 12 → ~110 MB.
+  - Node's `fetch` reaches Wanda even without `NODE_EXTRA_CA_CERTS`, and so does `curl` without
+    `-k`. TLS is no obstacle for the Finder-launched sync.
 - `tsx` scripts do **not** load `.env.local` (only `next dev` does).
 - `globals.css` has only `--cell-0..4` + `--accent`/`--good`; categorical `--series-1..10` /
   `--kg-*` tokens are added in sessions 6 and 11 (pick hues with the `dataviz` skill against `#0d0d0d`).
@@ -139,12 +154,16 @@ and `hasVecIndex()` let the runtime degrade. As built in Session 1, `hasVecIndex
 exists **and** holds at least one vector", memoised on the DB file's mtime (main file + `-wal`).
 `initSchema` creates `vec_chunks` at `getEmbedConfig().dims`. `rebuildChunksFts()` mirrors
 `rebuildFts()`. Vectors are never rebuilt wholesale: the hash reconcile in `scripts/embed.ts` is the
-rebuild, and `--rebuild` (dims/schema change) re-reads vectors from the old table. Size: ~5.6k ×
-10 KB ≈ 56 MB of vectors. With the 1,024-slot blocks per partition, expect about 7 blocks (~73 MB),
-so DB 12 → ~90 MB.
+rebuild, and `--rebuild` (dims/schema change) re-reads vectors from the old table. Size (measured in
+Session 2): 5,579 × 10 KB = 54.5 MB of floats, stored in 8 blocks of 1,024 slots = 80.5 MB. With
+`chunks` and `chunks_fts` the DB grows 12 → ~110 MB. `project_id` is 0, not NULL, in `vec_chunks`
+for knowledge docs without a project (vec0 metadata can't be NULL).
 
-Chunking (`src/lib/chunking.ts`, pure): every chunk = one-line context header + blank line + body;
-bodies > 3,000 chars split on `\n\n` → `. ` → hard cut (`seq`, header re-applied).
+Chunking (`src/lib/chunking.ts`, pure): every chunk = one-line context header + blank line + body.
+As built, the 3,000-char cap covers the whole text, header included. Longer bodies split on
+`\n\n` → `\n` (keeps list items whole) → sentence end → hard cut, into parts of even size, with
+the header re-applied and `seq` numbering the parts. A card whose session has no headline uses
+the summary's first ~300 chars, not just its first sentence.
 
 | kind | section | header | body | card |
 |---|---|---|---|---|

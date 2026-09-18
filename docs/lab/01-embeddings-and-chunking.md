@@ -1,10 +1,13 @@
 # 01: Embeddings and chunking
 
-> Written in Session 1 (embeddings) of `.planning/embeddings-graph-lora`. The chunking half
-> lands in Session 2. Lab: `npm run lab:cosine` (`scripts/lab/cosine-by-hand.ts`). Needs the VPN
-> and `COPILOT_API_KEY` in `.env.local`.
+> Written in Sessions 1 (embeddings) and 2 (chunking) of `.planning/embeddings-graph-lora`.
+> Labs: `npm run lab:cosine` (`scripts/lab/cosine-by-hand.ts`), which needs the VPN and
+> `COPILOT_API_KEY` in `.env.local`, and `npm run lab:chunks` (`scripts/lab/chunk-stats.ts`),
+> which runs offline and changes nothing.
 
 ## What & why
+
+### Embeddings (Session 1)
 
 **An embedding is a model's description of a text as a point in space.** `qwen3-embedding-4b`,
 served by Wanda, turns a text of up to 8,192 tokens into 2,560 float32 numbers. Anything longer is
@@ -61,14 +64,64 @@ Trade-offs:
 3. **Storage is preallocated** in blocks of 1,024 vectors per partition, about 10 MB at 2,560
    dims.
 
-**Chunking (completed in Session 2).** One vector per session would blur its summary, decisions
-and file list into a single point. Chunking embeds each section separately, with a one-line
-context header and splits above 3,000 characters, so a hit can point at the section that matched
-(`src/lib/chunking.ts`).
+### Chunking (Session 2)
+
+**Why chunk at all.** One vector per session would average its summary, decisions, remaining work
+and file list into a single point. That point sits near nothing in particular, and a hit on it
+can't say which part matched. So `src/lib/chunking.ts` cuts every parent into sections, and each
+section gets its own vector:
+
+| Kind | Chunks |
+|---|---|
+| session | `card` (headline + value bullets), `summary`, `decisions`, `next` (remaining work + resumption), `changes` (the first 40 file changes) |
+| project | one `card`: tagline, `Tech: …`, overview, README description |
+| knowledge | one per `## ` section, plus `intro` for any text before the first heading |
+
+**Context headers.** A decisions section rarely names its project ("Kept SQLite because…"). So
+every chunk opens with a one-line header, such as `NexusOS · UI III — Brands view… · 2026-08-24 —
+Decisions`, then a blank line, then the body. The header goes into the vector *and* into
+`chunks_fts`, so semantic and keyword search both know where a chunk came from. Anthropic's
+"contextual retrieval" has an LLM write this context for each chunk. Here it is plain metadata:
+free, and stable, so re-running doesn't change a chunk's hash.
+
+**The card chunk.** Each parent has exactly one chunk with `is_card = 1`. Similar-items (Session
+4) and the atlas (Session 6) compare parents, so they need one point per session, project or doc,
+and the card is that point. `npm run lab:chunks` checks there are exactly as many cards as
+parents.
+
+**Splitting.** `MAX_CHUNK_CHARS = 3000` caps the whole text, header included. That is about 750
+tokens, well under the model's 8,192. `splitLong` breaks a longer body on blank lines first, then on
+line breaks (so a markdown list is never cut mid-item), then on sentence ends, and cuts mid-text only
+when a run has no separator at all. It aims for even parts: 4,000 characters become two parts of
+2,000, not 2,900 plus a weak 1,100-character tail. Only 178 of the 5,767 chunks are such extra
+parts.
+
+**Hash reconcile, not rebuild.** Every chunk has a key, `kind:ref_id:section:seq`, and a
+`text_hash`, the sha256 of exactly what was embedded. `scripts/embed.ts` builds the chunks the data
+*should* produce, compares them with what `chunks` holds, and applies four outcomes in one
+transaction:
+
+- **new**: insert it; it is now pending.
+- **changed**: update the text and delete its vector; it is now pending.
+- **unchanged**: nothing.
+- **vanished**: delete the row and its vector.
+
+Only pending chunks are sent to Wanda. A no-change sync therefore makes zero requests, and a
+one-line knowledge edit makes one. A full re-embed (about 2½ minutes, ~180 requests) happens only
+with `--force` or after a model change. The invariant: every vector belongs to exactly the text
+beside it, so `COUNT(vec_chunks)` equals the number of chunks marked embedded.
+
+**Size maths.** 5,767 vectors × 2,560 dims × 4 bytes = 56.3 MB of floats. vec0, though,
+allocates each partition in blocks of 1,024 slots: 6 for sessions, 1 for projects, 1 for
+knowledge, so 8 blocks of 10 MB = 80.5 MB measured. With `chunks` (~9 MB) and `chunks_fts`
+(~3 MB), `star.db` grew from 12 MB to about 110 MB. Matryoshka at 1,024 dims would shrink the
+vector part to 40 %; Session 5 measures what that would cost in recall.
 
 ## Predict
 
 Answer these before running anything.
+
+**Embeddings**
 
 1. Of the six sentences in `scripts/lab/cosine-by-hand.ts`, which pair will score highest, and
    roughly how high? Will the unrelated sentences (sourdough, cycling) score near 0 against the
@@ -79,6 +132,13 @@ Answer these before running anything.
 3. Against *"Users sign in to the asset tracker with their Active Directory account."*, which
    scores higher: **"LDAP login"**, which shares no words with it, or **"directory
    authentication"**, which shares "directory"?
+
+**Chunking**
+
+4. How many chunks will the biggest session produce, and which of its sections will split most?
+   A session with every section filled makes five chunks; what pushes one beyond that?
+5. Enrich rewrites a session's headline. Which of that session's chunks change, what happens to
+   their vectors, and what does `npm run embed -- --plan` print afterwards?
 
 ## Try
 
@@ -107,6 +167,28 @@ Answer these before running anything.
    Scores drift at low width, so a cosine threshold tuned at 2,560 dims doesn't transfer, and a
    single example proves little about rankings. Session 5 measures recall at 1,024 / 512 / 256
    over the whole eval set.
+4. **The shape of the corpus.** Run `npm run lab:chunks` and check Predict 4 against "Sessions
+   with the most chunks". Then look at:
+   - the per-section table: which section splits most, and why (its median length is a clue)?
+   - the histogram: where do most chunks sit in characters and tokens?
+   - the storage lines: floats vs vec0's 1,024-slot blocks.
+
+   Then run `EMBED_SECTIONS=card,summary npm run lab:chunks`. How many chunks, tokens and vec0
+   blocks are left, and what could semantic search no longer find? Session 5's eval turns that
+   question into recall numbers. Keep `EMBED_SECTIONS` to `lab:chunks`: on `npm run embed` it
+   changes the index itself and deletes the dropped sections' vectors.
+5. **Watch the reconcile.** Change one line under a `## ` heading in a knowledge doc (for example
+   the last bullet of "Open threads" in `knowledge/projects/marvin-base.md`). Then run
+   `npm run knowledge:sync && npm run embed -- --plan` and look for `1 changed` and `pending=1`.
+   Add a new `## Risks` heading with one line and run the two commands again: what does the plan
+   say now? Finally `git checkout knowledge/`, sync, and plan once more. The original text counts
+   as changed again (its hash differs from your edit) and the Risks chunk as removed.
+   `npm run embed` puts the one vector back.
+6. **One parent, dry.** Run `npm run embed -- --dry-run --kind session --ref <id>` with the id of
+   the biggest session from Try 4. Nothing is pending, so add `--force` to see all its chunks.
+   The parts of a split section share one header; `seq` (`#1`, `#2`) tells them apart. Then set
+   `MAX_CHUNK_CHARS` to 1500 in `src/lib/chunking.ts`, run `npm run lab:chunks` (not `embed`: that
+   would re-chunk the whole index), note how many extra parts appear, and set it back.
 
 ## Quiz
 
@@ -137,6 +219,32 @@ Answer these before running anything.
    steps. Truncating is allowed only because the model was trained with Matryoshka Representation
    Learning, which makes prefixes usable embeddings. Truncating an ordinary embedding would discard
    arbitrary information.</details>
+6. Why does every chunk start with a context header, and what would a bare "Decisions" chunk lose?
+   <details><summary>Answer</summary>Its identity. Section text often never names its project or
+   session. The header puts project, title and date into the vector, so a question about "NexusOS
+   auth decisions" lands near it, and into `chunks_fts`, so keyword search matches the project
+   name too. It is built from metadata, so it doesn't change between runs and doesn't churn the
+   hash.</details>
+7. The summary chunk already describes a session. Why is there a card chunk as well?
+   <details><summary>Answer</summary>To give each parent exactly one point. Similar-items and the
+   atlas compare sessions, projects and docs, not sections, so each needs one representative
+   vector. The card (headline and value bullets for a session) is short and written to say what
+   the work delivered, which makes it a focused vector for that comparison.</details>
+8. Name the reconcile's four outcomes. Which of them delete a vector?
+   <details><summary>Answer</summary>New → insert (pending); changed → update the text and hash
+   (pending); unchanged → nothing; vanished → delete. Changed and vanished both delete the vector,
+   so no vector ever outlives the text it was computed from. A change to only the date is applied
+   in place and keeps its vector, because the date isn't part of the vector.</details>
+9. A no-change `npm run sync` sends zero requests to Wanda. What makes that true?
+   <details><summary>Answer</summary>Step 4 of `scripts/sync-data.sh` runs `embed --plan` first. The
+   reconcile finds every chunk unchanged, the last line reads `pending=0`, and the script skips the
+   Wanda step (`[4/5] Nothing to embed`). A direct `npm run embed` also prints "Nothing to embed."
+   before it pings anything.</details>
+10. The FAQ's chunks have `project_id = NULL` in `chunks` but `0` in `vec_chunks`. Why?
+    <details><summary>Answer</summary>vec0 metadata columns reject NULL ("Expected integer for
+    INTEGER metadata column project_id, received NULL"). 0 is safe because no project has id 0
+    (SQLite rowids start at 1), so a KNN filtered by a real project id never matches them. Code
+    that wants "chunks with no project" from `vec_chunks` must ask for 0.</details>
 
 ## Read
 
@@ -151,10 +259,14 @@ Answer these before running anything.
   and [KNN queries](https://alexgarcia.xyz/sqlite-vec/features/knn.html). The column kinds
   (partition key, metadata, auxiliary) and the `MATCH … AND k = N` query shape used by
   `createVecTable` and, from Session 3, `src/lib/search.ts`.
+- **Contextual Retrieval** (Anthropic, 2024), <https://www.anthropic.com/news/contextual-retrieval>.
+  Adding chunk-specific context before embedding and BM25-indexing each chunk markedly cut
+  retrieval failures in their tests. Star's context header is the cheap, deterministic version of
+  that idea: metadata instead of an LLM-written sentence.
 
 ## Walk me through it
 
-Paste into a fresh Claude session:
+For the embeddings half, paste this into a fresh Claude session:
 
 > I'm learning text embeddings and vector search. Read `docs/lab/01-embeddings-and-chunking.md`
 > and the files it points to (`src/lib/llm/embed.ts`, `src/lib/llm/config.ts`,
@@ -163,3 +275,14 @@ Paste into a fresh Claude session:
 > time: what an embedding is, cosine similarity on unit vectors, the asymmetric instruct prefix,
 > Matryoshka truncation, and how vec0 stores and searches vectors. Ask me to predict before you
 > reveal, show the exact code, and quiz me at the end. Don't change any files.
+
+For the chunking half:
+
+> I'm learning chunking and incremental indexing for vector search. Read
+> `docs/lab/01-embeddings-and-chunking.md` (the chunking half) and the files it points to
+> (`src/lib/chunking.ts`, `scripts/lib/chunk-source.ts`, `scripts/embed.ts`, step 4 of
+> `scripts/sync-data.sh`, and `scripts/lab/chunk-stats.ts`). Walk me through how it works in this
+> repo one concept at a time: section chunks and context headers, the card chunk, `splitLong`'s
+> separator ladder, the hash reconcile and the invariant it keeps, and the `--plan` gate in the
+> sync. Ask me to predict before you reveal, show the exact code, and quiz me at the end. Don't
+> change any files.

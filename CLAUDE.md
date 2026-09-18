@@ -8,7 +8,7 @@ Next.js UI. Read `README.md` for the full architecture and page map.
 ## Commands
 
 ```bash
-npm run sync       # ★ THE BUTTON: ingest → enrich → knowledge:sync → push:db (see below)
+npm run sync       # ★ THE BUTTON: ingest → enrich → knowledge:sync → embed → push:db (see below)
 npm run dev        # dashboard on http://localhost:3000
 npm run lint       # eslint
 npx tsc --noEmit   # typecheck
@@ -18,18 +18,21 @@ npm run ingest     # scan + parse + load DB (deterministic, safe to re-run)
 npm run enrich     # LLM pass via LM Studio (resumable; --force / --limit N / --sessions-only)
 npm run knowledge:sync   # load knowledge/**/*.md (briefs/overview/themes/FAQ) into the DB
 npm run knowledge:stale  # which project briefs have fallen behind the sessions (--json)
-npm run knowledge:push   # knowledge:sync && push:db — the /build-knowledge finisher
+npm run knowledge:push   # knowledge:sync && embed && push:db — the /build-knowledge finisher
+npm run embed      # chunk + embed pending chunks via Wanda (resumable; --plan / --dry-run / --limit N /
+                   #   --kind K [--ref ID] / --force / --rebuild)
 npm run push:db    # ship freshly-enriched data/star.db to the devserver + reload
 
 npm run deploy     # push code → devserver internal remote → rebuild container
 
 npm run lab:cosine # learning lab (docs/lab/): cosine by hand vs sqlite-vec; the 10-second Wanda smoke test
+npm run lab:chunks # learning lab: chunk counts, splits, storage maths (offline, read-only)
 ```
 
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
 `~/Desktop/Star.command` is a **symlink to `scripts/star-command.sh`** — a thin Finder wrapper
 around that same script, so edit it in the repo, never on the Desktop. The pipeline is smarter
-than the raw chain in two ways worth knowing:
+than the raw chain in three ways worth knowing:
 
 - **It only starts LM Studio when there is something to enrich.** ingest runs first, then it
   counts `enriched_at IS NULL` rows across sessions+projects; zero means the 26B model is never
@@ -40,12 +43,21 @@ than the raw chain in two ways worth knowing:
   / `STAR_UNLOAD=0` forces either way; the prompt is skipped entirely when stdin is not a TTY.
   It also prints a nudge when project briefs have fallen behind (`npm run knowledge:stale`) —
   regenerating them is a Claude job (`/build-knowledge`), so the script only ever reports.
+- **It only calls Wanda when chunks are pending, and never lets Wanda block the push.** Step 4
+  runs `embed --plan` (reconcile, no network) and reads its `pending=<n>` line; zero prints
+  `[4/5] Nothing to embed` and skips. Otherwise it checks `<endpoint>/models` with the key
+  (`curl -H @-`, so the key never reaches `ps`) and runs `embed`; unreachable → WARN
+  "Wanda not reachable (VPN?)", the chunks stay pending, the push happens anyway, and a
+  closing nudge says embeddings are behind. A failed `--plan` also warns and pushes. Only a
+  missing key stops the sync.
 
 ## Architecture in one breath
 
 `scripts/ingest.ts` (scan/parse) → `data/star.db` (SQLite + contentless FTS5, gitignored,
 fully regenerable) → `scripts/enrich.ts` (LM Studio, writes headline/bullets per session,
-tagline/overview/category per project) → server components query via `src/lib/queries.ts`.
+tagline/overview/category per project) → `scripts/embed.ts` (chunks via `src/lib/chunking.ts`,
+hash-reconciles the `chunks` table, embeds pending chunks into `vec_chunks` via Wanda) →
+server components query via `src/lib/queries.ts`.
 The session parser is `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`;
 scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio.json`.
 
@@ -68,7 +80,7 @@ portfolio overview, theme docs, FAQ) is written by Claude via the `/build-knowle
 (NOT by enrich.ts — whole-history synthesis is deliberately a laptop/Claude job) and synced
 into the `knowledge` table by `npm run knowledge:sync`. It ships to the devserver inside
 star.db via `push:db` — knowledge refreshes never need a Docker rebuild, so the finisher after
-`/build-knowledge` is `npm run knowledge:push` (sync + push:db), not `deploy`. The copilot reads it
+`/build-knowledge` is `npm run knowledge:push` (sync + embed + push:db), not `deploy`. The copilot reads it
 through `get_project_brief` / `search_knowledge` (`src/lib/copilot/knowledge.ts`), and a
 compact project catalog (`src/lib/copilot/catalog.ts`) is injected into the system prompt so
 the model resolves names without a tool round.
@@ -102,6 +114,28 @@ the model resolves names without a tool round.
   Check disk↔DB drift by comparing the on-disk session-file count (`*.md`, excluding `*.local.md`)
   against `SELECT COUNT(*) FROM sessions`. `npm run sync` enforces the order and reports that
   drift on every run, which is why it is the preferred entry point over running the steps by hand.
+- **`embed` comes last: ingest → enrich → knowledge:sync → embed.** `embed` chunks what is *in
+  the DB*, so a new `.md` needs `ingest` first. Run it before `enrich` and a new session's card is
+  embedded from its summary's opening, then re-embedded once enrich writes the headline: one wasted
+  request each, never wrong. Chunks are hash-reconciled (`${kind}:${ref_id}:${section}:${seq}` +
+  sha256 of the text), so an unchanged corpus costs zero requests, and "Nothing to embed." is
+  the normal answer, not a bug.
+- **The `--plan` gate contract**: `npm run embed -- --plan` reconciles the `chunks` table (it
+  writes; no network) and prints `endpoint=<url>` and, last, `pending=<n>`. `sync-data.sh` parses
+  both lines, so keep their format. `--dry-run` is the one that writes nothing.
+- **`EMBED_SECTIONS` changes the index, not a query.** It narrows which *session* sections get
+  chunked (`card,summary,decisions,next,changes`; projects and knowledge are unaffected), and the
+  reconcile deletes chunks and vectors for the dropped ones. Unset it and they re-embed (~2 min for
+  the full corpus). A typo is refused. For a look without touching the DB, use `lab:chunks`.
+- **`embed --rebuild`** is required after changing `EMBED_MODEL` / `EMBED_DIMS`: embed refuses to
+  mix vectors, comparing `meta.embed_model` and the width in `vec_chunks`' DDL with the config.
+  Same model at a narrower width → vectors are kept (Matryoshka-truncated). Model change or
+  widening → the table is recreated and everything re-embeds. An *empty* `vec_chunks` at the wrong
+  width is simply recreated.
+- **vec0 metadata can't be NULL** ("Expected integer for INTEGER metadata column project_id,
+  received NULL"). Knowledge docs about no single project (overview, themes, FAQ) are stored with
+  `project_id = 0` in `vec_chunks`; `chunks.project_id` keeps the NULL. No project has id 0, so a
+  KNN filtered by a real project id never matches them.
 - Data quirk: the lone 2025-02-25 session (it-assets) is a suspected typo for 2026-02-25;
   kept as found, and the overview contribution graph caps at 53 weeks because of it.
 - `better-sqlite3` is a native module: it needs `serverExternalPackages` in
@@ -119,7 +153,9 @@ the model resolves names without a tool round.
   `.backup` and `PRAGMA journal_mode` are page-level and fine with vec0 tables present (verified
   2026-09-18), and they are all `push-db.sh` does. Keep it that way.
 - vec0 preallocates storage in 1,024-vector chunks per partition (about 10 MB at 2,560 dims),
-  so a partition's first vector grows the file by 10 MB.
+  so a partition's first vector grows the file by 10 MB. With the full index that is 8 blocks
+  (session 6, project 1, knowledge 1) = 80 MB, and `data/star.db` is ~110 MB (it was 12 MB),
+  so `push:db` now ships ~110 MB.
 - **`tsx` scripts don't load `.env.local`**; only `next dev` does. A script that needs a key
   calls `loadLocalEnv()` from `scripts/lib/env.ts` first (real env wins). Never import it from
   `src/`.

@@ -4,16 +4,22 @@
 #   1 ingest          scan new/changed *.md into SQLite            (no LLM needed)
 #   2 enrich          LLM pass via LM Studio      — SKIPPED when nothing is pending
 #   3 knowledge:sync  load knowledge/**/*.md into the DB
-#   4 push:db         rsync the enriched star.db to the devserver + reload
+#   4 embed           chunk + embed via Wanda     — SKIPPED when nothing is pending
+#   5 push:db         rsync the enriched star.db to the devserver + reload
 #
 # Two entry points, one implementation: `npm run sync` from a terminal, or
 # double-click ~/Desktop/Star.command (-> scripts/star-command.sh, which just
 # wraps this). The real work (and its gotchas) lives in ingest.ts / enrich.ts /
-# knowledge-sync.ts / push-db.sh; this only orchestrates and guards.
+# knowledge-sync.ts / embed.ts / push-db.sh; this only orchestrates and guards.
 #
 # LM Studio is treated as an expensive resource, because it is: the model is
 # ~26B and sits in RAM until something evicts it. So we (a) only touch it when
 # ingest actually produced work to enrich, and (b) offer to unload it after.
+#
+# Wanda (embeddings) is only reachable on the VPN, so step 4 degrades instead of
+# failing: `embed --plan` (no network) says how many chunks are pending, and when
+# Wanda doesn't answer we warn, leave them pending and push anyway. Search on the
+# box keeps working; the new text is just keyword-only until the next sync.
 #
 # Usage: npm run sync           (or: bash scripts/sync-data.sh)
 #   STAR_UNLOAD=1   always unload afterwards, no prompt  (for cron/CI)
@@ -39,6 +45,10 @@ MODEL="$(node -p "require('./${CONFIG}').lmstudio.model || ''")"
 SERVER_STARTED_BY_US=0
 MODEL_LOADED_BY_US=0
 ENRICH_RAN=0
+# Step 4's outcome: EMBED_RAN=1 once embed.ts has run (later steps that build on
+# fresh vectors hang off it); EMBED_BEHIND says why chunks were left without vectors.
+EMBED_RAN=0
+EMBED_BEHIND=""
 
 # Count on-disk session files (canonical location: each project's
 # .planning/sessions/). *.local.md are credentials and never ingested.
@@ -62,10 +72,25 @@ pending_count() {
           + (SELECT COUNT(*) FROM projects WHERE enriched_at IS NULL);" 2>/dev/null || echo 0
 }
 lms_up() { curl -sf --max-time 3 "${LMS_ORIGIN}/v1/models" >/dev/null 2>&1; }
+# The embeddings key, resolved the way embed.ts resolves it: real env first, then
+# .env.local (util.parseEnv is the parser process.loadEnvFile uses), EMBED_API_KEY
+# before COPILOT_API_KEY. It only ever lands in a variable, never on screen.
+embed_key() {
+  node -e '
+    const fs = require("fs"), util = require("util");
+    let file = {};
+    try { file = util.parseEnv(fs.readFileSync(".env.local", "utf8")); } catch {}
+    const pick = (k) => process.env[k] ?? file[k];
+    let cfg; try { cfg = require("./config/portfolio.json").embeddings?.apiKey; } catch {}
+    process.stdout.write(pick("EMBED_API_KEY") ?? pick("COPILOT_API_KEY") ?? cfg ?? "");
+  '
+}
+# Pending chunks, from embed.ts --plan's last `pending=<n>` line (0 if absent).
+plan_pending() { printf '%s\n' "$1" | sed -n 's/^pending=//p' | tail -1; }
 
 # --- 1. Ingest ------------------------------------------------------------------
 echo "> Sessions before ingest:  $(disk_count) *.md on disk | $(db_count) rows in DB (DB >= disk: git-derived have no file)"
-echo "> [1/4] Ingesting session files ..."
+echo "> [1/5] Ingesting session files ..."
 npm run --silent ingest
 echo "> Sessions after ingest:   $(disk_count) *.md on disk | $(db_count) rows in DB"
 echo
@@ -73,14 +98,14 @@ echo
 # --- 2. Enrich (only if ingest left something to enrich) ------------------------
 PENDING="$(pending_count)"
 if [ "${PENDING}" -eq 0 ]; then
-  echo "> [2/4] Nothing to enrich - skipping LM Studio entirely."
+  echo "> [2/5] Nothing to enrich - skipping LM Studio entirely."
   # `lms ps` prints "No models are currently loaded." when empty — on STDERR, and
   # containing the word "loaded" — so merge the streams and match the negative.
   if command -v lms >/dev/null 2>&1 && ! lms ps 2>&1 | grep -qi 'no models'; then
     echo "        (a model is still resident from an earlier run - 'lms unload -a' frees the RAM)"
   fi
 else
-  echo "> [2/4] ${PENDING} row(s) need enriching - bringing LM Studio up ..."
+  echo "> [2/5] ${PENDING} row(s) need enriching - bringing LM Studio up ..."
 
   # Must be :1235 — OrbStack owns :1234 and answers with 404s that look like a
   # broken LM Studio.
@@ -126,15 +151,75 @@ echo
 # --- 3. Knowledge base ----------------------------------------------------------
 # Cheap and idempotent; without it an edited knowledge/**/*.md never reaches the
 # shipped DB. The docs themselves are written by Claude via /build-knowledge.
-echo "> [3/4] Syncing knowledge docs ..."
+echo "> [3/5] Syncing knowledge docs ..."
 npm run --silent knowledge:sync
 echo
 
-# --- 4. Push to devserver -------------------------------------------------------
-echo "> [4/4] Pushing DB to devserver ..."
+# --- 4. Embed (only if chunks are pending AND Wanda answers) --------------------
+# `embed --plan` reconciles the chunks table against sessions/projects/knowledge
+# (bookkeeping, no network) and ends with a machine line `pending=<n>`; zero means
+# every chunk already has its vector, so Wanda is never contacted. It runs after
+# enrich and knowledge:sync on purpose: their rewrites change chunk text, and one
+# reconcile then covers them all.
+PENDING_EMBED=0
+if PLAN_OUT="$(npm run --silent embed -- --plan 2>&1)"; then
+  PENDING_EMBED="$(plan_pending "${PLAN_OUT}")"
+  PENDING_EMBED="${PENDING_EMBED:-0}"
+  EMBED_BASE="$(printf '%s\n' "${PLAN_OUT}" | sed -n 's/^endpoint=//p' | tail -1)"
+  if [ "${PENDING_EMBED}" -eq 0 ]; then
+    echo "> [4/5] Nothing to embed - skipping Wanda."
+  else
+    echo "> [4/5] ${PENDING_EMBED} chunk(s) need embedding - checking Wanda ..."
+    EMBED_KEY="$(embed_key)"
+    if [ -z "${EMBED_KEY}" ]; then
+      echo "X No key for the embeddings endpoint: set COPILOT_API_KEY (or EMBED_API_KEY) in .env.local." >&2
+      exit 1
+    fi
+    # The header goes in on stdin (-H @-) so the key never shows up in `ps`.
+    HTTP_CODE="$(printf 'Authorization: Bearer %s\n' "${EMBED_KEY}" \
+      | curl -s -o /dev/null -w '%{http_code}' --max-time 8 -H @- "${EMBED_BASE}/models" || true)"
+    if [ "${HTTP_CODE}" = "200" ]; then
+      echo "  OK - Wanda answering at ${EMBED_BASE}"
+      if npm run --silent embed; then
+        # shellcheck disable=SC2034  # for later steps that build on fresh vectors
+        EMBED_RAN=1
+      else
+        echo "  WARN embed failed (above) - pushing what is indexed so far." >&2
+      fi
+      # Batches that failed stay pending; count what is left for the closing nudge.
+      PENDING_EMBED="$(plan_pending "$(npm run --silent embed -- --plan 2>/dev/null || true)")"
+      PENDING_EMBED="${PENDING_EMBED:-0}"
+      [ "${PENDING_EMBED}" -eq 0 ] || EMBED_BEHIND="${PENDING_EMBED} chunk(s) still pending after the run"
+    elif [ "${HTTP_CODE}" = "000" ]; then
+      echo "  WARN Wanda not reachable at ${EMBED_BASE} (VPN?) - ${PENDING_EMBED} chunk(s) left unembedded; pushing anyway." >&2
+      EMBED_BEHIND="${PENDING_EMBED} chunk(s) left unembedded (Wanda unreachable)"
+    else
+      echo "  WARN Wanda answered HTTP ${HTTP_CODE} at ${EMBED_BASE}/models (bad key?) - ${PENDING_EMBED} chunk(s) left unembedded; pushing anyway." >&2
+      EMBED_BEHIND="${PENDING_EMBED} chunk(s) left unembedded (Wanda answered HTTP ${HTTP_CODE})"
+    fi
+  fi
+else
+  # A refusal (model/dims mismatch, sqlite-vec missing) must not block the push:
+  # the vectors already in the DB are untouched and still match each other.
+  echo "> [4/5] WARN embed --plan failed - skipping embeddings; pushing anyway:" >&2
+  printf '%s\n' "${PLAN_OUT}" | sed 's/^/        /' >&2
+  EMBED_BEHIND="embed --plan failed (see the warning above)"
+fi
+echo
+
+# --- 5. Push to devserver -------------------------------------------------------
+echo "> [5/5] Pushing DB to devserver ..."
 npm run --silent push:db
 echo
 echo "OK Sync complete. Live at https://kampoc.gsq.internal:3050"
+
+# --- Nudge: chunks left without vectors? ----------------------------------------
+if [ -n "${EMBED_BEHIND}" ]; then
+  echo
+  echo "!  Embeddings are behind: ${EMBED_BEHIND}."
+  echo "   Semantic search on the box won't see that text yet. Fix the cause above (usually: get on"
+  echo "   the VPN), then re-run: npm run sync"
+fi
 
 # --- Nudge: are the briefs behind the data? -------------------------------------
 # Advisory only — regenerating them is a Claude job, not a scriptable one.

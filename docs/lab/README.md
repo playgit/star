@@ -14,7 +14,7 @@ wrote it.
 
 | # | Note | Technique | Written in | Status |
 |---|---|---|---|---|
-| 01 | [Embeddings and chunking](01-embeddings-and-chunking.md) | vectors, cosine, instruct prefix, Matryoshka, sqlite-vec | Sessions 1–2 | embeddings half ✓ · chunking half in Session 2 |
+| 01 | [Embeddings and chunking](01-embeddings-and-chunking.md) | vectors, cosine, instruct prefix, Matryoshka, sqlite-vec; context headers, card chunks, hash reconcile | Sessions 1–2 | ✓ |
 | 02 | Hybrid search and RRF | BM25 + KNN, reciprocal-rank fusion, provenance | Sessions 3–4 | planned |
 | 03 | The atlas | UMAP, k-means, cluster labelling | Session 6 | planned |
 | 05 | Eval and quantisation | hit@k, recall, MRR, int8/binary vectors, MRL truncation | Session 5 | planned |
@@ -31,11 +31,13 @@ cost and what it bought.
 
 ```bash
 npm run lab:cosine   # embed 6 sentences; cosine matrix by hand vs sqlite-vec; raw vs instruct query
+npm run lab:chunks   # what chunking makes of the whole corpus: counts, splits, lengths, storage
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
 VPN and `COPILOT_API_KEY` in `.env.local`. `lab:cosine` doubles as the ten-second check that both
-are working.
+are working. `lab:chunks` is offline and read-only: it builds every chunk in memory and never
+touches the index.
 
 ## How to study
 
@@ -89,3 +91,23 @@ Grows with every note.
   columns* (`+col`, stored but not filterable).
 - **KNN (k-nearest neighbours)**: "the k stored vectors closest to this one". vec0 does it by
   brute force (exact, no approximation), which is fine at Star's scale of a few thousand chunks.
+- **Chunk**: one embedded piece of a document. Here a chunk is a one-line context header, a blank
+  line and one section of a session, project or knowledge doc, at most 3,000 characters
+  (`src/lib/chunking.ts`). Retrieval finds chunks; the UI shows their parents.
+- **Context header**: the line a chunk starts with (`{project} · {title} · {date} — Decisions`). It
+  puts the chunk's identity into its vector and its keyword index, because a bare section often
+  never names its project.
+- **Card chunk**: the one chunk per parent (`is_card = 1`) that stands for the whole thing: a
+  session's headline and value bullets, a project's tagline, tech and overview, or a knowledge
+  doc's first section. Similar-items and the atlas use one point per parent, and this is it.
+- **Reconcile (hash reconcile)**: comparing the chunks the data *should* produce with the chunks the
+  index *has*, by key (`kind:ref_id:section:seq`) and text hash (sha256). The result is new →
+  insert, changed → drop the vector and re-embed, unchanged → nothing, vanished → delete. It is why
+  a no-change sync sends zero requests and a one-line edit sends one (`scripts/embed.ts`).
+- **Partition key**: a vec0 column (`kind TEXT PARTITION KEY`) that splits the index into one
+  sub-index per value. A KNN with `AND kind = 'session'` only scans that partition. vec0
+  allocates storage per partition, 1,024 vectors at a time.
+- **Metadata column**: a vec0 column (`project_id`, `is_card`, `ref_id`) that a KNN's `WHERE` can
+  filter on while it searches. It can't hold NULL, so "no project" is stored as 0.
+- **Auxiliary column**: a vec0 column prefixed `+` (`+section`) that is stored with the vector
+  and returned by queries, but can't be filtered on. It is cheap, and safe for long text.

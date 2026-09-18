@@ -12,11 +12,14 @@
     "enrich": "tsx scripts/enrich.ts",
     "knowledge:sync": "tsx scripts/knowledge-sync.ts",
     "knowledge:stale": "tsx scripts/knowledge-stale.ts",
-    "knowledge:push": "npm run knowledge:sync && npm run push:db",
+    "knowledge:push": "npm run knowledge:sync && npm run embed && npm run push:db",
+    "embed": "tsx scripts/embed.ts",
+    "embed:plan": "tsx scripts/embed.ts --plan",
     "push:db": "bash scripts/push-db.sh",
     "sync": "bash scripts/sync-data.sh",
     "deploy": "bash scripts/deploy.sh",
-    "lab:cosine": "tsx scripts/lab/cosine-by-hand.ts"
+    "lab:cosine": "tsx scripts/lab/cosine-by-hand.ts",
+    "lab:chunks": "tsx scripts/lab/chunk-stats.ts"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
