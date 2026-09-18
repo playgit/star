@@ -15,7 +15,8 @@
     "knowledge:push": "npm run knowledge:sync && npm run push:db",
     "push:db": "bash scripts/push-db.sh",
     "sync": "bash scripts/sync-data.sh",
-    "deploy": "bash scripts/deploy.sh"
+    "deploy": "bash scripts/deploy.sh",
+    "lab:cosine": "tsx scripts/lab/cosine-by-hand.ts"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
@@ -25,7 +26,8 @@
     "react": "19.2.4",
     "react-dom": "19.2.4",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1"
+    "remark-gfm": "^4.0.1",
+    "sqlite-vec": "^0.1.9"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

@@ -11,6 +11,7 @@
 import fs from "fs";
 import path from "path";
 import { getDb, rebuildFts } from "../src/lib/db";
+import { backoffMs, chatOnce, parseJsonReply, pool, sleep, type Endpoint } from "../src/lib/llm/client";
 
 const config = JSON.parse(fs.readFileSync(path.join(process.cwd(), "config", "portfolio.json"), "utf8"));
 const BASE_URL: string = process.env.LMSTUDIO_URL ?? config.lmstudio.baseUrl;
@@ -26,93 +27,21 @@ const db = getDb();
 const CONCURRENCY = Number(process.env.ENRICH_CONCURRENCY ?? 4);
 const RETRIES = Number(process.env.ENRICH_RETRIES ?? 3);
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-/** LM Studio's 5xx bodies are HTML error pages — flatten them so logs stay readable. */
-function tidyError(body: string): string {
-  const pre = body.match(/<pre>([\s\S]*?)<\/pre>/i);
-  return (pre ? pre[1] : body).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
-}
-
-/** Run tasks over items with a fixed-size worker pool. */
-async function pool<T>(items: T[], worker: (item: T) => Promise<void>) {
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(CONCURRENCY, items.length) }, async () => {
-      while (next < items.length) {
-        const item = items[next++];
-        await worker(item);
-      }
-    })
-  );
-}
-
-async function postChat(system: string, user: string, maxTokens: number): Promise<string> {
-  const res = await fetch(`${BASE_URL}/chat/completions`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: MODEL,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-      temperature: 0.3,
-      max_tokens: maxTokens,
-    }),
-  });
-  if (!res.ok) {
-    const err = new Error(`LM Studio ${res.status}: ${tidyError(await res.text())}`);
-    // 4xx is our fault (bad model id, malformed body) — never worth retrying.
-    if (res.status < 500) Object.assign(err, { fatal: true });
-    throw err;
-  }
-  const j = (await res.json()) as { choices: { message: { content: string } }[] };
-  let text = j.choices[0]?.message?.content ?? "";
-  // strip <think> blocks some local models emit
-  text = text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-  return text;
-}
+/** Built per call, because MODEL is only settled once pickModel() has run. */
+const lmStudio = (): Endpoint => ({ baseUrl: BASE_URL, model: MODEL, label: "LM Studio" });
 
 /**
  * LM Studio answers 5xx (an HTML error page) while it JIT-loads a model, and a cold
- * 26B load takes far longer than one request — so transient failures get backed off
- * and retried rather than burning the session.
+ * 26B load takes far longer than one request — so chatOnce backs off and retries
+ * transient failures (RETRIES attempts) rather than burning the session.
  */
-async function chatOnce(system: string, user: string, maxTokens: number, attempts = RETRIES): Promise<string> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await postChat(system, user, maxTokens);
-    } catch (e) {
-      if ((e as { fatal?: boolean }).fatal || attempt >= attempts) throw e;
-      await sleep(Math.min(2000 * 2 ** (attempt - 1), 15_000));
-    }
-  }
-}
+const CHAT = { temperature: 0.3, attempts: RETRIES };
 
 /** Thinking models sometimes burn the whole budget on reasoning — retry once with a bigger cap. */
 async function chat(system: string, user: string, maxTokens: number): Promise<string> {
-  const first = await chatOnce(system, user, maxTokens);
+  const first = await chatOnce(lmStudio(), system, user, maxTokens, CHAT);
   if (first.includes("{")) return first;
-  return chatOnce(system, user, maxTokens * 2);
-}
-
-/** Extract the first JSON object/array from a model reply (handles code fences and prose). */
-function parseJsonReply<T>(text: string): T {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  const candidate = fenced ? fenced[1] : text;
-  const start = candidate.search(/[[{]/);
-  if (start < 0) throw new Error("no JSON in reply");
-  // walk to matching close
-  const open = candidate[start];
-  const close = open === "{" ? "}" : "]";
-  let depth = 0;
-  for (let i = start; i < candidate.length; i++) {
-    if (candidate[i] === open) depth++;
-    else if (candidate[i] === close) depth--;
-    if (depth === 0) return JSON.parse(candidate.slice(start, i + 1)) as T;
-  }
-  throw new Error("unbalanced JSON in reply");
+  return chatOnce(lmStudio(), system, user, maxTokens * 2, CHAT);
 }
 
 const SESSION_SYSTEM = `You summarize software work sessions for an executive portfolio dashboard.
@@ -166,7 +95,7 @@ async function warmUp(): Promise<void> {
   console.log(`Warming up ${MODEL}${state ? ` (${state})` : ""} — a cold load can take a few minutes…`);
   for (let attempt = 1; ; attempt++) {
     try {
-      await postChat("Reply with the single word: ok", "ok", 8);
+      await chatOnce(lmStudio(), "Reply with the single word: ok", "ok", 8, { ...CHAT, attempts: 1 });
       console.log(`Model ready after ${Math.round((Date.now() - started) / 1000)}s.`);
       return;
     } catch (e) {
@@ -175,7 +104,7 @@ async function warmUp(): Promise<void> {
         throw new Error(`Model ${MODEL} never became ready: ${msg}`);
       }
       if (attempt === 1 || attempt % 5 === 0) console.log(`  still loading… (${msg})`);
-      await sleep(Math.min(2000 * 2 ** (attempt - 1), 15_000));
+      await sleep(backoffMs(attempt));
     }
   }
 }
@@ -195,7 +124,7 @@ async function enrichSessions() {
   );
   let done = 0,
     failed = 0;
-  await pool(todo, async (r) => {
+  await pool(todo, CONCURRENCY, async (r) => {
     const changes = (() => {
       try {
         return (JSON.parse(r.changes) as { path: string; description: string }[])
@@ -237,8 +166,8 @@ async function enrichProjects() {
   );
   let done = 0,
     failed = 0;
-  await pool(todo, async (r) => {
-    const samples = (sampleStmt.all(r.id) as { title: string; gist: string }[])
+  await pool(todo, CONCURRENCY, async (r) => {
+    const samples =(sampleStmt.all(r.id) as { title: string; gist: string }[])
       .map((s) => `- ${s.title}: ${s.gist}`)
       .join("\n");
     const user = `Project folder: ${r.slug}\nName: ${r.name}\nREADME description: ${r.description ?? "(none)"}\nTech: ${r.tech}\nSessions logged: ${r.session_count}\n\nSample session summaries:\n${samples || "(no sessions — judge from name/description/tech)"}`;

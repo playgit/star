@@ -19,6 +19,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
+# Smoke-test sqlite-vec: the linux binary loads under this glibc, and the tracing include in
+# next.config.ts copied the platform package into the standalone bundle. Without it the
+# server starts fine and semantic search silently turns itself off.
+RUN node -e "const D=require('better-sqlite3'),v=require('sqlite-vec');const db=new D(':memory:');v.load(db);console.log('sqlite-vec',db.prepare('select vec_version() v').get().v)" \
+  && test -f .next/standalone/node_modules/sqlite-vec-linux-$(node -p process.arch)/vec0.so
 
 # ---- runner: minimal image, no build toolchain ----
 FROM node:22-slim AS runner

@@ -13,6 +13,9 @@ technology map, and per-session detail.
   (deliberate v1 deviation from PLUTO's PostgreSQL; the schema is plain SQL and ports directly
   to Postgres + Liquibase when the app is PLUTO-ized)
 - **LM Studio** (OpenAI-compatible API) for enrichment — see `config/portfolio.json`
+- **sqlite-vec** (`vec0` virtual tables inside `star.db`) + **Wanda's `qwen3-embedding-4b`** for
+  semantic search. It is being built out under `.planning/embeddings-graph-lora/`, and each
+  technique has a learning note in `docs/lab/`.
 
 ## Usage
 
@@ -31,6 +34,9 @@ npm run enrich -- --force            # redo everything (e.g. after a prompt chan
 
 # 3. Run the dashboard
 npm run dev                          # http://localhost:3000
+
+# Learning lab (docs/lab/): needs the VPN and COPILOT_API_KEY in .env.local
+npm run lab:cosine                   # embed 6 sentences; cosine by hand vs sqlite-vec; raw vs instruct query
 ```
 
 Re-run `ingest` any time — it upserts by file path, prunes sessions whose files vanished, and
@@ -58,6 +64,10 @@ If the numbers differ, run `ingest`.
 - `groups` — sibling/duplicate projects linked as "related" (e.g. summit ≈ pluto-summit-staging)
 - `lmstudio` — base URL (port 1234 is occupied by OrbStack on this machine, hence 1235),
   chat model, and embedding model. Override per-run with `LMSTUDIO_URL` / `LMSTUDIO_MODEL`.
+- `embeddings`: the endpoint, model (`qwen3-embedding-4b`), stored width (`dims`), batch size,
+  concurrency and timeout for the vector index. Override with `EMBED_URL` / `EMBED_MODEL` /
+  `EMBED_API_KEY` / `EMBED_DIMS`. The key defaults to `COPILOT_API_KEY`, and tsx scripts read it
+  from `.env.local` via `scripts/lib/env.ts`.
 
 ## How it works
 

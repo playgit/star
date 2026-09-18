@@ -4,11 +4,17 @@ const nextConfig: NextConfig = {
   // Self-contained server bundle for the Docker image (traces the native
   // better-sqlite3 .node into .next/standalone/node_modules).
   output: "standalone",
-  serverExternalPackages: ["better-sqlite3"],
-  // The copilot's help corpus is read from disk at runtime; standalone tracing
-  // won't discover the glob, so include it explicitly or it's missing in the image.
+  // Native/extension packages stay plain require()s at runtime instead of being bundled.
+  serverExternalPackages: ["better-sqlite3", "sqlite-vec"],
   outputFileTracingIncludes: {
+    // The copilot's help corpus is read from disk at runtime; standalone tracing
+    // won't discover the glob, so include it explicitly or it's missing in the image.
     "/api/copilot/chat": ["./help_content/**"],
+    // sqlite-vec finds its binary with require.resolve(`sqlite-vec-${os}-${arch}/vec0.…`), a
+    // computed string the tracer can't follow, so the platform package (linux-x64 in the
+    // image, darwin-* on the laptop) is copied in explicitly. Every route opens the DB, and
+    // Next matches these keys with picomatch `contains`, so "/**/*" covers them all.
+    "/**/*": ["./node_modules/sqlite-vec-*/**"],
   },
   experimental: {
     serverActions: {

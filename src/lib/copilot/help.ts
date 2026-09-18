@@ -9,6 +9,7 @@
 import fs from "fs";
 import path from "path";
 import matter from "gray-matter";
+import { splitSections } from "../md-sections";
 
 export interface HelpChunk {
   doc: string; // doc title
@@ -55,19 +56,14 @@ function corpusFreshnessKey(): string {
   }
 }
 
-function splitSections(slug: string, title: string, body: string): HelpChunk[] {
-  const chunks: HelpChunk[] = [];
-  // Split on `## ` headings, keeping any preamble before the first heading.
-  const parts = body.split(/^##\s+/m);
-  const preamble = parts.shift()?.trim();
-  if (preamble) chunks.push({ doc: title, slug, section: title, content: preamble });
-  for (const part of parts) {
-    const nl = part.indexOf("\n");
-    const heading = (nl === -1 ? part : part.slice(0, nl)).trim();
-    const content = (nl === -1 ? "" : part.slice(nl + 1)).trim();
-    if (heading) chunks.push({ doc: title, slug, section: heading, content: content || heading });
-  }
-  return chunks;
+/** One chunk per `## ` section; the preamble is titled after the doc, and a bare heading is its own content. */
+function helpChunks(slug: string, title: string, body: string): HelpChunk[] {
+  return splitSections(body).map((s) => ({
+    doc: title,
+    slug,
+    section: s.heading ?? title,
+    content: s.content || s.heading || "",
+  }));
 }
 
 function loadCorpus(): LoadedDoc[] {
@@ -95,7 +91,7 @@ function loadCorpus(): LoadedDoc[] {
         order: typeof data.order === "number" ? data.order : 999,
         inject: data.inject,
         body: content,
-        chunks: splitSections(slug, title, content),
+        chunks: helpChunks(slug, title, content),
       });
     } catch {
       /* skip a malformed doc rather than break the whole corpus */

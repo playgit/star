@@ -22,6 +22,8 @@ npm run knowledge:push   # knowledge:sync && push:db — the /build-knowledge fi
 npm run push:db    # ship freshly-enriched data/star.db to the devserver + reload
 
 npm run deploy     # push code → devserver internal remote → rebuild container
+
+npm run lab:cosine # learning lab (docs/lab/): cosine by hand vs sqlite-vec; the 10-second Wanda smoke test
 ```
 
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
@@ -46,6 +48,20 @@ fully regenerable) → `scripts/enrich.ts` (LM Studio, writes headline/bullets p
 tagline/overview/category per project) → server components query via `src/lib/queries.ts`.
 The session parser is `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`;
 scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio.json`.
+
+**Shared LLM plumbing** (`src/lib/llm/`, used by scripts and the Next server alike):
+- `client.ts` is the one OpenAI-compatible client: `postJson`, `withRetry`, `pool`, `chatOnce`,
+  `embedBatch`. These are enrich's retry semantics, factored out.
+- `config.ts` resolves embeddings via `getEmbedConfig`: `EMBED_URL` / `EMBED_MODEL` /
+  `EMBED_API_KEY` / `EMBED_DIMS` / `EMBED_BATCH` / `EMBED_CONCURRENCY` env, then the
+  `embeddings` block in `config/portfolio.json`, then the copilot's URL and key. It also
+  provides the batch-chat endpoint (`getChatEndpoint`).
+- `embed.ts` has `embedDocuments` (index time) and `embedQuery` (instruct-prefixed, LRU-cached,
+  8 s timeout, throws `EmbedUnavailableError`).
+
+Vectors go in sqlite-vec's `vec_chunks` (vec0) inside star.db, next to `chunks` and
+`chunks_fts`. The roadmap is `.planning/embeddings-graph-lora/`; the learning notes are in
+`docs/lab/`.
 
 **Copilot knowledge base**: `knowledge/**/*.md` (checked in, human-editable — project briefs,
 portfolio overview, theme docs, FAQ) is written by Claude via the `/build-knowledge` skill
@@ -90,6 +106,23 @@ the model resolves names without a tool round.
   kept as found, and the overview contribution graph caps at 53 weeks because of it.
 - `better-sqlite3` is a native module: it needs `serverExternalPackages` in
   `next.config.ts`, and it does not load under Bun (run DB one-liners with `node -e`).
+- **sqlite-vec loads per connection.** `getDb()` calls `loadVec()` on every open, read-only
+  included. Any other connection (a scratch DB, a lab script) must call `loadVec(conn)` itself,
+  or `vec0` and `vec_*` fail with "no such module". A failed load only warns
+  (`[db] sqlite-vec not loaded … — semantic search disabled`), and `vecAvailable()` /
+  `hasVecIndex()` then report false so pages degrade.
+- **vec0 wants BigInt integers.** better-sqlite3 binds every JS number as REAL, and vec0 rejects
+  REAL for `chunk_id` ("Only integers are allows for primary key values") and for INTEGER
+  metadata ("Expected integer … received FLOAT"). Bind those as `BigInt(x)`. Values in a KNN
+  `WHERE` and `k = ?` accept plain numbers.
+- **Never `VACUUM` or `.dump` star.db with the `sqlite3` CLI**: it has no vec0 module.
+  `.backup` and `PRAGMA journal_mode` are page-level and fine with vec0 tables present (verified
+  2026-09-18), and they are all `push-db.sh` does. Keep it that way.
+- vec0 preallocates storage in 1,024-vector chunks per partition (about 10 MB at 2,560 dims),
+  so a partition's first vector grows the file by 10 MB.
+- **`tsx` scripts don't load `.env.local`**; only `next dev` does. A script that needs a key
+  calls `loadLocalEnv()` from `scripts/lib/env.ts` first (real env wins). Never import it from
+  `src/`.
 
 ## Deployment (devserver)
 
@@ -113,12 +146,28 @@ Gotchas (hard-won — do not rediscover):
   auto-commit) when local Docker is running; keep that preflight. The Dockerfile also
   upgrades to npm 11 before `npm ci` (npm 10 in node:22-slim mishandles bundled optional
   deps) — keep that too, and keep `IMAGE` in deploy.sh in sync with the Dockerfile base.
+  Any `npm i` on the Mac can trigger it: on 2026-09-18 `npm i sqlite-vec` dropped the
+  `@emnapi/*` entries. After adding a dependency, regenerate the lockfile in `node:22-slim`
+  with the same two commands the preflight uses.
 - **Read-only serve**: the container sets `STAR_READONLY=1`, so `getDb()` opens
   `{ readonly: true, fileMustExist: true }` — no WAL/schema-init. `push-db.sh` MUST rewrite the
   snapshot to `journal_mode=DELETE`: a WAL-mode file on a `:ro` mount throws `SQLITE_CANTOPEN`
   (it can't create the `-shm` sidecar). Local dev only "works" as WAL because sidecars exist on disk.
 - **`output: "standalone"`** in `next.config.ts` is required for the image (traces the native
   `better-sqlite3` binary in). Build inside Docker on linux — never copy the mac `.node`.
+- **sqlite-vec in the image.** The tracer can't see sqlite-vec's binary: the loader builds the
+  path `sqlite-vec-<os>-<arch>/vec0.*` as a string at runtime. Three things in the repo cover it:
+  - `next.config.ts` lists `sqlite-vec` in `serverExternalPackages`;
+  - `outputFileTracingIncludes["/**/*"] = ["./node_modules/sqlite-vec-*/**"]` copies the platform
+    package into the bundle;
+  - the Dockerfile's build stage smoke-tests `vec_version()` and `test -f`s that package.
+
+  Without the include the server still starts, but semantic search silently switches off, and
+  the warning in `docker logs` is the only sign. At runtime Next loads the ESM entry
+  (`index.mjs`). The traced package has no `index.cjs`, so an ad-hoc `require('sqlite-vec')`
+  inside the runner image fails, and that is expected.
+- **Container embeddings**: compose sets only `EMBED_MODEL=qwen3-embedding-4b`, with URL and key
+  falling back to the copilot's `COPILOT_*`. It must be the same model that indexed star.db.
 - **Server Actions need `allowedOrigins`** (2026-09-10): the gateway forwards
   `x-forwarded-host: kampoc.gsq.internal` (no port) while the browser's `Origin` is
   `kampoc.gsq.internal:3050`. Next compares them as a CSRF guard and aborts with

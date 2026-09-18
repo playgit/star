@@ -1,7 +1,7 @@
 /**
  * Streaming OpenAI-compatible chat client for the copilot.
  *
- * Same request shape as scripts/enrich.ts (chatOnce) plus `stream: true`. The SSE parser
+ * Same request shape as `chatOnce` in src/lib/llm/client.ts plus `stream: true`. The SSE parser
  * details here are load-bearing (learned from real local-server failures):
  *  - only `data: ` lines; stop on `[DONE]`;
  *  - tool_calls arrive fragmented across chunks, accumulated by index;
@@ -10,6 +10,9 @@
  *    stripped streaming-safe even when a tag splits across two deltas.
  */
 import type { CopilotConfig } from "./config";
+import { anySignal, stripThink } from "../llm/client";
+
+export { stripThink };
 
 export interface ToolCallReq {
   id: string;
@@ -186,11 +189,6 @@ export async function* streamCompletion(
   };
 }
 
-/** Whole-string strip for the persisted/final answer (mirrors scripts/enrich.ts). */
-export function stripThink(text: string): string {
-  return text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-}
-
 function errText(err: unknown): string {
   if (typeof err === "string") return err;
   if (err && typeof err === "object") {
@@ -203,19 +201,4 @@ function errText(err: unknown): string {
     }
   }
   return String(err);
-}
-
-/** Combine abort signals (AbortSignal.any isn't available on every runtime we target). */
-function anySignal(signals: AbortSignal[]): AbortSignal {
-  const anyFn = (AbortSignal as unknown as { any?: (s: AbortSignal[]) => AbortSignal }).any;
-  if (typeof anyFn === "function") return anyFn(signals);
-  const controller = new AbortController();
-  for (const s of signals) {
-    if (s.aborted) {
-      controller.abort(s.reason);
-      break;
-    }
-    s.addEventListener("abort", () => controller.abort(s.reason), { once: true });
-  }
-  return controller.signal;
 }

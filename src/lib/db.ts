@@ -1,6 +1,8 @@
 import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
+import * as sqliteVec from "sqlite-vec";
+import { DEFAULT_EMBED_DIMS, getEmbedConfig } from "./llm/config";
 
 export const DB_PATH = process.env.STAR_DB_PATH ?? path.join(process.cwd(), "data", "star.db");
 
@@ -9,19 +11,98 @@ export const DB_PATH = process.env.STAR_DB_PATH ?? path.join(process.cwd(), "dat
 // bind mount can be :ro, making atomic file-swaps on enrichment pushes safe.
 const READONLY = process.env.STAR_READONLY === "1";
 
+export const VEC_DIMS_DEFAULT = DEFAULT_EMBED_DIMS;
+
 let db: Database.Database | null = null;
+let vecLoaded = false;
 
 export function getDb(): Database.Database {
   if (db) return db;
   if (READONLY) {
     db = new Database(DB_PATH, { readonly: true, fileMustExist: true });
+    vecLoaded = loadVec(db);
     return db;
   }
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   db = new Database(DB_PATH);
   db.pragma("journal_mode = WAL");
+  vecLoaded = loadVec(db);
   initSchema(db);
   return db;
+}
+
+/**
+ * Load sqlite-vec into a connection. SQLite extensions are per connection, so every open
+ * needs this, read-only ones included. A failure is not fatal: vec0 tables and vec_*
+ * functions are simply missing, and search degrades to keyword.
+ */
+export function loadVec(conn: Database.Database): boolean {
+  try {
+    sqliteVec.load(conn);
+    return true;
+  } catch (e) {
+    console.warn(`[db] sqlite-vec not loaded (${(e as Error).message}) — semantic search disabled`);
+    return false;
+  }
+}
+
+/** Whether the main connection has sqlite-vec loaded. */
+export function vecAvailable(): boolean {
+  getDb();
+  return vecLoaded;
+}
+
+let vecIndexMemo: { stamp: string; value: boolean } | null = null;
+
+/** Changes whenever the DB's contents might have, WAL included. It keys the vec-index memo. */
+function fileStamp(file: string): string {
+  const mtime = (f: string) => {
+    try {
+      return String(fs.statSync(f).mtimeMs);
+    } catch {
+      return "-";
+    }
+  };
+  return `${mtime(file)}|${mtime(`${file}-wal`)}`;
+}
+
+/**
+ * Whether there is anything for semantic search to search: `vec_chunks` exists and holds at
+ * least one vector. False when the table is missing (a DB from before embeddings), empty,
+ * or sqlite-vec didn't load. Memoised for the main connection until the file changes, so a
+ * dev server notices a fresh `npm run embed`.
+ */
+export function hasVecIndex(conn: Database.Database = getDb()): boolean {
+  const isMain = conn === db;
+  if (isMain && !vecLoaded) return false;
+  const stamp = isMain ? fileStamp(DB_PATH) : null;
+  if (stamp && vecIndexMemo?.stamp === stamp) return vecIndexMemo.value;
+  let value = false;
+  try {
+    value = conn.prepare(`SELECT 1 FROM vec_chunks LIMIT 1`).get() !== undefined;
+  } catch {
+    value = false; // no such table, or no vec0 module on this connection
+  }
+  if (stamp) vecIndexMemo = { stamp, value };
+  return value;
+}
+
+/**
+ * The vector index. `kind` is a partition key (one KNN index per kind), `project_id` /
+ * `is_card` / `ref_id` are metadata usable in a KNN's WHERE, and `+section` is auxiliary
+ * (stored, not filterable). Its width is fixed at creation, and changing it later is
+ * `npm run embed -- --rebuild`'s job. Bind chunk_id and the INTEGER metadata as BigInt:
+ * better-sqlite3 binds a JS number as REAL, which vec0 rejects for these columns.
+ */
+export function createVecTable(conn: Database.Database, dims: number): void {
+  if (!Number.isInteger(dims) || dims <= 0) throw new Error(`invalid vector width: ${dims}`);
+  conn.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
+    chunk_id INTEGER PRIMARY KEY,
+    embedding FLOAT[${dims}] distance_metric=cosine,
+    kind TEXT PARTITION KEY,
+    project_id INTEGER, is_card INTEGER, ref_id INTEGER,
+    +section TEXT
+  )`);
 }
 
 function initSchema(db: Database.Database) {
@@ -107,7 +188,34 @@ function initSchema(db: Database.Database) {
     key TEXT PRIMARY KEY,
     value TEXT
   );
+
+  -- Embedding chunks: what was (or will be) embedded, one row per piece of a session /
+  -- project / knowledge doc. text_hash drives the resumable reconcile in scripts/embed.ts.
+  CREATE TABLE IF NOT EXISTS chunks (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,              -- 'session' | 'project' | 'knowledge'
+    ref_id INTEGER NOT NULL,         -- the parent row's id
+    project_id INTEGER,              -- owning project, when there is one
+    section TEXT NOT NULL,           -- 'card' | 'summary' | 'decisions' | … | a ## heading
+    seq INTEGER NOT NULL DEFAULT 0,  -- part number when a long section is split
+    is_card INTEGER NOT NULL DEFAULT 0,
+    text TEXT NOT NULL,              -- exactly what was embedded
+    text_hash TEXT NOT NULL,
+    token_est INTEGER NOT NULL,
+    date TEXT,
+    embedded_at TEXT,
+    embed_model TEXT,
+    UNIQUE(kind, ref_id, section, seq)
+  );
+  CREATE INDEX IF NOT EXISTS idx_chunks_ref ON chunks(kind, ref_id);
+  CREATE INDEX IF NOT EXISTS idx_chunks_project ON chunks(project_id);
+  CREATE INDEX IF NOT EXISTS idx_chunks_pending ON chunks(embedded_at);
+
+  -- rowid = chunks.id, like the other contentless FTS tables
+  CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, section, content='');
   `);
+
+  if (vecLoaded) createVecTable(db, getEmbedConfig().dims);
 
   // migrate DBs created before the source column existed (preserves enrichments)
   const sessionCols = db.prepare(`PRAGMA table_info(sessions)`).all() as { name: string }[];
@@ -255,5 +363,18 @@ export function rebuildKnowledgeFts(db: Database.Database) {
   );
   db.transaction(() => {
     for (const r of rows) ins.run(r.rid, r.slug, r.kind, r.title, r.project_slug ?? "", r.content);
+  })();
+}
+
+export function rebuildChunksFts(db: Database.Database) {
+  const rows = db.prepare(`SELECT id, text, section FROM chunks`).all() as {
+    id: number;
+    text: string;
+    section: string;
+  }[];
+  const ins = db.prepare(`INSERT INTO chunks_fts(rowid, text, section) VALUES (?, ?, ?)`);
+  db.transaction(() => {
+    db.exec(`INSERT INTO chunks_fts(chunks_fts) VALUES('delete-all');`);
+    for (const r of rows) ins.run(r.id, r.text, r.section);
   })();
 }

@@ -1,0 +1,91 @@
+# Star learning lab
+
+Star is also a hands-on course. While it grows semantic search, an embedding atlas, a knowledge
+graph and a fine-tuned model, every technique arrives with three things: the feature itself, a
+runnable experiment under `scripts/lab/` (later also `lab/lora/`), and a note in this folder. The
+note explains how the technique is built *in this repo* and gives you a way to test yourself on it.
+Where a technique can be measured, it is: the eval set (Session 5) turns "feels better" into
+recall and MRR numbers.
+
+The build plan is `.planning/embeddings-graph-lora/PLAN.md`. Each note names the session that
+wrote it.
+
+## Notes
+
+| # | Note | Technique | Written in | Status |
+|---|---|---|---|---|
+| 01 | [Embeddings and chunking](01-embeddings-and-chunking.md) | vectors, cosine, instruct prefix, Matryoshka, sqlite-vec | Sessions 1–2 | embeddings half ✓ · chunking half in Session 2 |
+| 02 | Hybrid search and RRF | BM25 + KNN, reciprocal-rank fusion, provenance | Sessions 3–4 | planned |
+| 03 | The atlas | UMAP, k-means, cluster labelling | Session 6 | planned |
+| 05 | Eval and quantisation | hit@k, recall, MRR, int8/binary vectors, MRL truncation | Session 5 | planned |
+| 06 | Knowledge graphs | schema, deterministic edges, LLM extraction, reading the graph | Sessions 7, 8, 11 | planned |
+| 07 | Entity resolution | canonical keys, union-find, embedding merges, thresholds | Session 9 | planned |
+| 08 | GraphRAG | graph context for retrieval, graph tools for the copilot | Session 12 | planned |
+| 09 | LoRA | synthetic data, RAFT, MLX fine-tuning, four-arm eval | Sessions 13–14 | planned |
+
+There is no note 04: Session 4 extends note 02, and Sessions 10, 11 and 14 add to the notes they
+build on. Session 15 closes this index with a comparison across every technique: what each one
+cost and what it bought.
+
+## Lab commands
+
+```bash
+npm run lab:cosine   # embed 6 sentences; cosine matrix by hand vs sqlite-vec; raw vs instruct query
+```
+
+Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
+VPN and `COPILOT_API_KEY` in `.env.local`. `lab:cosine` doubles as the ten-second check that both
+are working.
+
+## How to study
+
+**The cadence** (recommended, not enforced). Run Sessions 1–6 one at a time and leave a
+30-minute lab hour after each, before the next session starts:
+
+1. Read the new note's **What & why** with the files it names open beside it.
+2. Answer **Predict** on paper, *before* running anything.
+3. Do **Try**: run the commands, turn the knobs, compare what you see with what you predicted.
+4. Take the **Quiz** without opening the answers, then check them.
+5. If anything is still fuzzy, paste the note's **Walk me through it** prompt into a fresh Claude
+   session. It is written to teach, not to change files.
+
+Autopilot is fine for Sessions 7–15; their notes follow the same template, so the lab hour works
+the same way whenever you get to it.
+
+**The template.** Every note has exactly these six sections:
+
+1. **What & why** (300–600 words): the technique, how it is built here (file paths, function
+   names), and the design choices and what they trade off.
+2. **Predict**: 2–3 questions to answer before running the lab or the feature.
+3. **Try**: 2–3 concrete experiments, each a command, a knob to change and the observation to
+   look for.
+4. **Quiz**: 5 short questions, answers folded in `<details>` blocks.
+5. **Read**: 1–3 primary sources, each with one line on what to take from it.
+6. **Walk me through it**: a paste-ready prompt for a fresh Claude session.
+
+## Glossary
+
+Grows with every note.
+
+- **Embedding**: a fixed-length list of numbers (here 2,560 float32s) that a model assigns to a
+  piece of text so that texts with similar meaning get nearby vectors. The model's output layer
+  *is* the meaning representation; nothing is looked up.
+- **Dot product**: `Σ aᵢ·bᵢ`. For unit vectors it equals cosine similarity, so it is the whole
+  similarity computation.
+- **Cosine similarity**: the cosine of the angle between two vectors, `a·b / (‖a‖‖b‖)`, from −1
+  to 1. It ignores length and compares direction only. sqlite-vec's `vec_distance_cosine` returns
+  `1 − cosine`, a distance (0 = same direction).
+- **L2-normalised / unit length**: scaled so that `‖v‖ = √(Σ vᵢ²) = 1`. qwen3-embedding-4b returns
+  unit vectors, which is why a dot product is enough.
+- **Asymmetric embedding / instruct prefix**: queries and documents are embedded differently.
+  Documents go in raw; a query is wrapped as `Instruct: <task>\nQuery: <q>` so the model encodes
+  what is being *searched for*. The task text is `DEFAULT_QUERY_INSTRUCT` in `src/lib/llm/config.ts`.
+- **Matryoshka (MRL)**: a training method under which the first *k* components of a vector are
+  themselves a usable, coarser embedding. Truncate to 1024/512/256, re-normalise, and trade a
+  little accuracy for a much smaller index (`truncateAndNormalise` in `src/lib/llm/embed.ts`).
+- **vec0**: sqlite-vec's virtual-table type. It stores vectors inside the SQLite file and answers
+  `WHERE embedding MATCH ? AND k = N` with the N nearest rows. It can also carry *partition keys*
+  (a separate index per value), *metadata columns* (filterable during the KNN) and *auxiliary
+  columns* (`+col`, stored but not filterable).
+- **KNN (k-nearest neighbours)**: "the k stored vectors closest to this one". vec0 does it by
+  brute force (exact, no approximation), which is fine at Star's scale of a few thousand chunks.
