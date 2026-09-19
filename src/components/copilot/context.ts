@@ -68,14 +68,14 @@ export function describePage(pathname: string, entity: PageEntity | null): PageD
     const name = entity?.kind === "node" ? entity.name : `node ${id}`;
     return {
       label: `Graph: ${name}`,
-      context: `the knowledge-graph node page for "${name}" (id=${id}): its type, aliases, edges and the sessions that mention it, each with a verbatim quote; there is no graph tool yet, so use search_sessions for related work.`,
+      context: `the knowledge-graph node page for "${name}" (id=${id}): its type, aliases, edges and the sessions that mention it, each with a verbatim quote; use graph_neighbours / graph_path / entity_timeline for connections, or search_sessions for related work.`,
     };
   }
   if (pathname === "/graph")
     return {
       label: "Graph",
       context:
-        "the knowledge graph explorer (/graph): projects, technologies, components, concepts, decisions, problems and external systems extracted from sessions, connected by evidenced edges; there is no graph tool yet, so use search_sessions for related work.",
+        "the knowledge graph explorer (/graph): projects, technologies, components, concepts, decisions, problems and external systems extracted from sessions, connected by evidenced edges; use graph_neighbours / graph_path / entity_timeline.",
     };
   if (pathname === "/")
     return { label: "Overview", context: "the portfolio overview page (stats + contribution graph); use get_stats." };

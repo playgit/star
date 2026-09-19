@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18, Sessions 6–9 ✅ 2026-09-19. Run the next with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18, Sessions 6–11 ✅ 2026-09-19, Session 12 ✅ 2026-09-20. Run the next with `/session`.
 
 ## 1. Context
 
@@ -563,6 +563,28 @@ As built in Session 11 (GraphView island):
 - **`/graph`'s `types` accepts a comma-joined value** as well as the form's repeated params, so
   hand-written URLs (the lab note's exercises) resolve.
 
+As built in Session 12 (graph copilot + GraphRAG-lite + pipeline):
+
+- **`src/lib/kg/graphrag.ts`**: `buildGraphContext(sessionIds, {maxEntities, maxChars})` — pure
+  reads over `queries.ts`'s cache, no LLM/network call. Used two ways: `search_sessions` always
+  attaches it as `graph_context`; `COPILOT_GRAPHRAG=1` (off by default) additionally prefetches it
+  from a round-0 hybrid search and folds it into the system prompt.
+- **Three copilot tools** (`graph_neighbours`, `graph_path`, `entity_timeline`) read the same
+  `queries.ts` functions the pages do (`getNeighbours`, `findPath`, `getEntityTimeline`,
+  `resolveNode`); an unresolved name returns `candidates`, matching `resolveNode`'s own contract.
+- **`hybrid+graph` (the eval) makes retrieval measurably worse, not better**: recall@10 0.88 → 0.75,
+  MRR 0.83 → 0.59 on the 45-question set (both paired bootstrap intervals clear of 0), because the
+  graph-expanded candidate list (6–30 items, unranked by relevance to the question) is fused with
+  hybrid's own ranked list at equal RRF weight. This is the answer PLAN §3's fusion-parameters row
+  said Session 12 would test, and it's also why `COPILOT_GRAPHRAG` stays off by default — see
+  `docs/lab/08-graphrag.md`.
+- **`sync-data.sh`'s graph step needed a real bug fixed to gate correctly**: `build-graph.ts` writes
+  `kg_built_at` as `new Date().toISOString()` (`T`/`Z` separators); `ingest.ts`/`knowledge-sync.ts`
+  (the latter newly instrumented this session) write their meta timestamps as SQLite's
+  `datetime('now')` (space-separated). Plain bash string comparison would have always read a
+  same-day space-separated stamp as "earlier" than a `T`-separated one, so the staleness check is
+  computed over `datetime(value)` (SQLite-normalized), not the raw column.
+
 ## 3. Cross-cutting decisions & reconciliations
 
 | Decision | Choice | Why |
@@ -570,7 +592,7 @@ As built in Session 11 (GraphView island):
 | Embedding model | **Wanda `qwen3-embedding-4b`** for both index and query | Docs and queries must share a model; only Wanda is reachable from laptop *and* container. Nomic in LM Studio is a lab A/B model only. |
 | Vector store | **`sqlite-vec` `vec0` inside `star.db`** | Real vector-DB concepts without breaking the one-file read-only deploy. |
 | Vector storage precision | **float32, 2560-dim: kept after Session 5** (`EMBED_DIMS` unchanged) | 1024 ties on the eval, but at the chunk level 12% of the top 10 and 14% of Similar neighbours change, and cosines shift (+0.013), which breaks the tooltips' calibration. The container would need `EMBED_DIMS` in step. The 48 MB saved buys nothing at 105 MB. If size ever matters, int8 at full width is the better lever (0.998 of the top 10 at 20 MB), and so is vec0 `chunk_size=256` (−20 MB, lossless). See `docs/lab/05`. |
-| Fusion parameters | **RRF k = 60, weights 1:1, depth 60: kept after Session 5**; `EMBED_SECTIONS` unset (all sections) | Vector-leaning settings (rrf-k 10, weights 1,3) lift recall@5 by ≈ 0.07, but the interval touches 0 on 45 questions, and the set is 25/45 paraphrases. Session 12's eval (hybrid+graph) re-tests fusion. Dropping `changes` bought nothing. |
+| Fusion parameters | **RRF k = 60, weights 1:1, depth 60: kept after Sessions 5 and 12**; `EMBED_SECTIONS` unset (all sections) | Vector-leaning settings (rrf-k 10, weights 1,3) lift recall@5 by ≈ 0.07, but the interval touches 0 on 45 questions, and the set is 25/45 paraphrases. Session 12's `hybrid+graph` (item-level RRF at equal weight) went the other way — recall@10 −0.13, MRR −0.24 — confirming equal-weight fusion isn't free to add a third, noisier list either; a weighted graph list is future work (`docs/lab/08`). Dropping `changes` bought nothing. |
 | Pipeline order | ingest → enrich → knowledge:sync → **embed** → **atlas** → **graph** → push:db | Embed after knowledge:sync so one reconcile covers everything; `knowledge:push` = `knowledge:sync && embed && push:db`. |
 | Query-time embedding in the container | Defaults to the copilot's URL + key (`EMBED_MODEL` is the only new env) | Zero compose surgery; container already trusts the CA. |
 | Copilot tool schemas | **Unchanged** for existing tools; new tools added (`find_similar`, `graph_*`, `entity_timeline`) | The copilot's contract is frozen; implementations swap underneath. |

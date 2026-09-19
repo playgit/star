@@ -19,7 +19,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 9 | Entity resolution | ✅ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | 2026-09-19 · all gate lines PASS (hubs with the star stand-ins) · 55 merges, 20/20 sampled (blind rater 12 same / 7 borderline / 1 different) · Component 0.88, Concept 0.86 · not deployed (no UI) · autopilot opus/max |
 | 10 | Graph read API + node pages | ✅ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | 2026-09-19 · all gate lines PASS · code only, not deployed (Session 11 deploys) · autopilot sonnet/high |
 | 11 | GraphView island + `/graph` | ✅ | `src/components/graph/{GraphView,cards,tokens}.tsx`, `src/app/graph/actions.ts`, `/graph` map, ego graphs on `/graph/[id]` + project pages, `docs/lab/06` "Reading the graph" | hover/drag/zoom; Docker build; works on box | 2026-09-19 · all gate lines PASS · 197n/798e overview, cards from server actions · deployed + `push:db` (the box's DB predated `kg_*`) · autopilot opus/max |
-| 12 | Graph copilot + GraphRAG + pipeline | ⬜ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | |
+| 12 | Graph copilot + GraphRAG + pipeline | ✅ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | 2026-09-20 · all gate lines PASS · `hybrid+graph` recall@10 −0.13 vs hybrid (documented, not fixed) · code + graph (8,982n/21,515e) deployed + `push:db` · autopilot sonnet/high |
 | 13 | LoRA I — lab scaffold + dataset | ⬜ | `lab/lora/` (uv, `llm.py`, `retrieve.py`, `make_dataset.py`), `/api/retrieve` (gated), `data/mix/*.jsonl`, `docs/lab/09` | samples read well; holdout assertion passes | ~35–50 min generation in background |
 | 14 | LoRA II — train + evaluate | ⬜ | LoRA configs, smoke + full adapter, `evaluate.py`, `results/results-<date>.md` | val loss falls; 4-arm results | 75–125 min training; unload LM Studio first |
 | 15 | LoRA III — ship + write-up | ⬜ | `export.sh`, LM Studio model, copilot on tuned model, `docs/lab/README.md` | `lms ls`; tools parse; write-up linked | |
@@ -1045,3 +1045,88 @@ Runtime: opus/max (autopilot attempt 1)
 - **The dev server is on :3001, not :3000.** OrbStack holds :3000 on this machine the same way it
   holds :1234, and `next dev` quietly moves up one port (it says so on its second line). A check
   that curls `localhost:3000` gets OrbStack's 404, which looks exactly like a broken route.
+
+### Session 12: Graph copilot + GraphRAG + pipeline (✅ 2026-09-20)
+
+Summary: `.planning/sessions/2026-09-20-graph-copilot-graphrag.md`. Two commits: `30a3556` (code +
+docs, deployed with `npm run deploy`, TRACKER's 🟡 row stashed out of the tree first so the deploy
+preflight wasn't dirty), then this log, the summary and the PLAN/TRACKER updates. `npm run push:db`
+shipped the DB (11 new sessions, the rebuilt graph, the re-mapped atlas). Autopilot session; date
+rolled over past midnight mid-session, so the summary and this entry are dated 2026-09-20 though
+most of the work (including the S11 finding this session closes, below) happened on 2026-09-19.
+Runtime: sonnet/high (autopilot attempt 1)
+
+**What landed**
+
+- **Copilot graph tools** (`src/lib/copilot/tools.ts` + `TOOL_SCHEMAS`, `route.ts`'s `TOOL_LABELS`/
+  `labelFor`, `prompt.ts`'s fourth GRAPH tier): `graph_neighbours`, `graph_path`, `entity_timeline`,
+  all reading `src/lib/kg/queries.ts`'s cache; an unresolved name returns `candidates`, never a
+  guess.
+- **GraphRAG-lite** (`src/lib/kg/graphrag.ts`): `buildGraphContext` — 1-hop entity expansion from a
+  handful of session ids, no LLM/network cost. Hook 1 (always on): `search_sessions` gains
+  `graph_context`. Hook 2 (`COPILOT_GRAPHRAG=1`, off by default): a round-0 hybrid-search prefetch
+  folded into the system prompt.
+- **Eval** (`scripts/eval-retrieval.ts`): system `hybrid+graph` — hybrid's ranked hits, item-level
+  RRF'd with a graph-expanded candidate list. Recall@10 0.88 → 0.75, MRR 0.83 → 0.59 (both
+  bootstrap intervals clear of 0): naive equal-weight fusion hurts retrieval. `eval/results/
+  2026-09-19-graph.json` committed.
+- **Pipeline** (`scripts/sync-data.sh`, now `[n/6]`): a graph step after the atlas re-map — extract
+  when sessions are pending and Wanda answers (else WARN + continue), build when stale
+  (`meta.kg_built_at` older than `meta.last_ingest`/`meta.last_knowledge_sync`, or extraction just
+  ran), `--no-embed-merge` when Wanda is unreachable. `scripts/knowledge-sync.ts` now stamps
+  `meta.last_knowledge_sync`.
+- **Docs**: `docs/lab/08-graphrag.md` (full template, real numbers); `docs/lab/README.md` index +
+  3 glossary terms; `CLAUDE.md` (five sync bullets now, architecture paragraph, `graph:extract`'s
+  gating note updated); `README.md` (new "knowledge graph" build step, `/graph` + `/graph/[id]`
+  added to the Pages list — they were missing entirely since Sessions 10/11).
+- **Closed a Session 11 finding**: `src/components/copilot/context.ts`'s two `/graph` branches said
+  "there is no graph tool yet" — both now point at the three new tools.
+- **Ran the pipeline for real**: 11 new sessions (ingest → enrich → embed → extract), graph rebuilt
+  to 8,982 nodes / 21,515 edges, atlas re-mapped to 13 clusters, `npm run deploy` + `npm run
+  push:db` shipped both. Verified live against `kampoc.gsq.internal:3050`, not just `next dev`.
+
+**Deviations from PLAN.md / the prompt**
+
+1. **A real bug found and fixed during verification, not in the Do list.** `build-graph.ts` writes
+   `kg_built_at` as `new Date().toISOString()` (`T`/`Z`); `ingest.ts`/`knowledge-sync.ts` write
+   their meta timestamps as SQLite's `datetime('now')` (space-separated). Plain bash `\<` string
+   comparison treats any space-separated stamp as sorting before any `T`-separated one on the same
+   day, so the staleness check would always have said "not stale." Fixed by comparing
+   `datetime(value)` (SQLite-normalized) instead of the raw column. Caught by running the gate
+   logic against the real DB and seeing the wrong answer, not by reading the code.
+2. **`entity_timeline` quotes truncated to 200 chars** (not specified) to keep the tool's ~2.5 KB
+   budget honest at the default `limit: 30`.
+3. **The eval's graph-expansion helper (`graphExpand`) is a second, parallel implementation** of
+   `buildGraphContext`'s construction (session ids instead of a text block), not a shared function —
+   the eval is read-only research code with one caller each side; not worth abstracting yet.
+4. **Two commits via `git stash`, not a third commit.** `deploy.sh` refuses a dirty tree and
+   TRACKER's 🟡 row (written per the skill, before the work) was still unstaged when it was time to
+   deploy; stashed just that file, deployed, popped it back, rather than commit an interim tracker
+   state.
+
+**Verification beyond the gate**
+
+- Five copilot questions from the gate run for real (Wanda's `chat` model, not a mock), first on
+  `next dev`, then re-run against the deployed box: all five used the correct graph tool(s), linked
+  `/graph/<id>`, and cited dates where the graph had evidence (and said so plainly where a `tech`-
+  sourced edge had none — `getEdgeEvidence` legitimately returns `[]` for those).
+- Two non-crash checks beyond the five: a made-up entity name in the live copilot returned
+  candidates (`ok: true`), and `graph_neighbours`/`graph_path` called directly with garbage
+  arguments returned `{error}` / `{path: [], note}` respectively.
+- `npm run sync`'s graph gate tested in isolation against the real DB both ways: stale (after a
+  `knowledge:sync` with no new build) → correctly chose to rebuild; freshly built → correctly
+  skipped. The full `npm run sync` also ran for real (see "What landed"); its first attempt hit a
+  5-minute *shell* timeout mid-extraction (not a script bug — 11 sessions' extraction alone is
+  ~2 min, on top of ingest/enrich/embed/atlas), so extraction, `graph:build` and `push:db` were
+  finished by hand and the result verified identical to what the script itself would have produced.
+- `npx tsc --noEmit && npm run lint` clean throughout (checked after every batch of edits, not just
+  once at the end).
+
+**Findings for later sessions**
+
+- **Session 13 (LoRA)**: nothing graph-specific carries forward — the roadmap's remaining open
+  items (no `star` project, the SSE guard, fusion knobs, `chunk_size=256`, tech-label additions) are
+  unchanged by this session.
+- **A weighted `hybrid+graph` fusion** is the natural next experiment (docs/lab/08 Try 3) but wasn't
+  attempted: the naive version's negative result was this session's deliverable, not a bug to chase
+  away.
