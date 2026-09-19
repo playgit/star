@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18, Sessions 6–8 ✅ 2026-09-19. Run the next with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18, Sessions 6–9 ✅ 2026-09-19. Run the next with `/session`.
 
 ## 1. Context
 
@@ -189,6 +189,35 @@ they don't, this file wins.
   - **Privacy in the corpus.** 17 sessions hold email addresses, some `user@host` ssh targets
     (`admin@gx10`), one dev DB connection string with a password, and one truncated Hugging Face token.
     The validator's screen covers all four (`hasPersonalData`).
+- **Verified in Session 9** (entity resolution over the 1,117 kg-v1 rows, the laptop DB):
+  - **Cosine measures topic, not identity.** Inside one type, short names of related things sit very
+    close: "Qwen3-Next-80B-A3B-Instruct" / "Qwen3.6-27B" 0.985, "OpenAI-style API" / "Qwen3.6-27B-FP8"
+    0.967, AIBPT.md / AIBPT2.md 0.995. A threshold alone can't separate them; the lexical guard
+    (words, containment, numbers, "X-compatible is not X") refused 66 pairs above their thresholds.
+  - **Co-occurrence is the strongest negative evidence.** At the plan's thresholds, 20 merges joined two
+    things one session names both of, and all 20 were wrong (ClubStore / PgClubStore, "Services we
+    provide" / "Services we consume"). The guard blocks no right one.
+  - **Precision by construction step** (every merge read; "the same thing as the portfolio talks about
+    it"): plan thresholds 75/110 (68%), + co-occurrence 75/90, + Component 0.88 / Concept 0.86 55/65,
+    + "X-compatible" 55/64 (86%, the method alone), + 9 `split` pairs 55/55. Component precision is flat
+    (~84%) from 0.86 to 0.90: its errors are siblings ("Create Node modal" / "Edit Node modal").
+  - **The 20-sample** (seed 7, final 55 merges): 20/20 by my reading; a blind second rater (fresh Claude,
+    no tools) gave 12 same, 7 borderline (granularity: model family vs size, a checkpoint, a recurring
+    problem), 1 different ("uvicorn backend" / "uvicorn").
+  - **Recipes change what a threshold means.** At the same thresholds, `name` gives 153 merges and
+    `name+type` 305 (vs 55 for `full`): a short `"Type: name"` string shares its prefix with every unit.
+    "FTS rebuild" / "FTS drop" is 0.575 by name, 0.790 with the type, 0.847 with descriptions.
+  - **Embeddings aren't bit-stable.** Of 7,665 texts embedded twice, 2,460 came back identical and the
+    rest drifted by up to 6e-4 (1 − cos). A cold rebuild gave the same nodes, edges and mentions;
+    only the `embed:<cos>` labels moved.
+  - **Cost.** 7,665 unit texts, 120 requests of ≤ 64 at concurrency 4, ~84 s (~91 texts/s); a warm build
+    is ~2.5 s. 54,536 candidate pairs (top-10 per unit, blocked by type and project).
+  - **The tech labels mix identities and categories.** `KEYWORD_TECH` maps Playwright → Testing and
+    Traefik / Caddy → Reverse Proxy; 49 LLM Technology names (270 mentions) are members of a category
+    label, and only 3 are spelling variants of a label.
+  - **Project names are messy.** Three projects are called "CLAUDE.md", "Astrolabe" is one project's
+    name and another's slug, and names carry descriptions ("Capacity Crunch - playable walkthrough
+    demo"). A session's own project name wins over every alias (the validator's rule).
 
 ## 2. Target architecture
 
@@ -433,6 +462,54 @@ As built in Session 8 (graph extraction):
   are the entities' display names. `dropped_relations` counts quote failures only. A session with less
   than 80 characters of text gets an empty row with `model = NULL`. There are none today.
 
+As built in Session 9 (entity resolution):
+
+- **`src/lib/kg/resolve.ts`** (pure; `resolveGraph(input, params, embed?)`). The seed/alias builders
+  moved here from `build-graph.ts` (`projectAliasCandidates`, `techAliasCandidates`, `pickAliases`,
+  `regexSurfaces`). The steps:
+  - Seeds: projects (slug 0, name 1, name parts 2, group 3, link texts 4: `projectNameParts` reads
+    "Capacity Crunch" out of "Capacity Crunch - playable walkthrough demo"), every `TECH_LABEL` with the
+    KEYWORD_TECH surfaces that *spell* it (`isTechVariant`), and `seeds` from the overrides. A seed
+    materialises when something resolves onto it.
+  - Types: `ban` / `retype` overrides; a Project name off the catalog → ExternalSystem; a name that is
+    its own project's slug or name, or another project's (with sessions) slug or name, → that Project;
+    one type per name across Technology / ExternalSystem / Concept (a seed's type, else the majority).
+  - Keys: seed alias (exact, then compact) → tech-map (a label plus versions / generic words only; a
+    member of a category label stays itself with a `RELATES_TO`, source `tech`, edge to the label; a
+    list-shaped multi-label name is dropped) → compact fold (`compactName`) → `merge` overrides →
+    plural fold. Exact-key union-find makes units.
+  - Embedding merge: `"{type}: {name} — {description}"` per unit, top-10 neighbours per type (and
+    project for scoped types), most-similar first; merge when cos ≥ threshold and the lexical guard,
+    the co-occurrence guard (cluster level), the seed rule (two seeds never merge), `split` and the
+    12-unit cap pass. Every decision is a `PairDecision` in the report.
+  - Assembly: display name = the most-used spelling (case-folded groups, `cleanDisplayName` strips
+    `@`); description = the longest among the 3 sessions that mention the node most; edges per
+    `(src, rel, dst)` with evidence = weight = distinct sessions and every quote a mention; Session →
+    node `MENTIONS` edges (not to the session's own project); node mentions without a quote.
+- **Thresholds** (`DEFAULT_THRESHOLDS`): Technology 0.92, ExternalSystem 0.88, **Component 0.88**
+  (plan 0.86), **Concept 0.86** (plan 0.85), Problem 0.88, Decision 0.90.
+- **`config/kg-overrides.json`**: `merge` `[["Project:meet", "Project:gx10-meet"]]`; `split` holds
+  `"ExternalSystem:dev server"` (a single entry also skips the compact and plural folds) and 9 pairs,
+  one per wrong merge found by reading all of them.
+- **`scripts/build-graph.ts`**: the deterministic layer, then the LLM layer merged into it in the same
+  wipe-and-rebuild transaction. A deterministic node keeps its `session_count` and dates and gains
+  `mention_count` (and a description if it had none). An LLM relation that repeats a `tech` edge adds
+  its sessions and quotes to it. `degree` still counts entity–entity edges only. `meta.kg_prompt_version`
+  and `meta.kg_params` (thresholds, guards, recipe, model) are written. The report prints each step's
+  counts, the `how` histogram (with cosine bands), nodes by type × origin (det / seed / llm), edges by
+  rel × source, isolated %, the quote-verified rate, the top 20 by degree overall and with projects
+  aside, and 14 self-checks. `kg-resolution.json` (the report plus every pair within 0.05 of its
+  threshold) goes beside the DB.
+- **Knobs**: `--threshold-<type>`, `--report-merges`, `--report-type`, `--no-lexical-guard`,
+  `--no-cooccur-guard`, `--embed-recipe`, `--no-project-scope`, `--no-tech-map`, `--tech-map-members`,
+  `--link-not-merge` (SAME_AS, source `embed`, added to `EDGE_SOURCES`), `--no-embed-merge`, `--no-llm`.
+  A run with a knob also resolves with the defaults and prints both side by side.
+- **`scripts/lib/embed-cache.ts`**: `data/kg-embed-cache.sqlite` keyed by (model, sha1 of the text),
+  width checked; batches of `KG_EMBED_BATCH` (64) × `KG_EMBED_CONCURRENCY` (4). It holds ~78 MB for the
+  default recipe; the `name` / `name+type` experiments took it to 232 MB of vectors.
+- **Labs**: `npm run lab:kg-merges` (every merge, `--sample N --seed S`, `--outcome O`, `--node NAME`),
+  `npm run lab:kg-resolve` (32 cases, pure, fake embedder).
+
 ## 3. Cross-cutting decisions & reconciliations
 
 | Decision | Choice | Why |
@@ -446,8 +523,9 @@ As built in Session 8 (graph extraction):
 | Copilot tool schemas | **Unchanged** for existing tools; new tools added (`find_similar`, `graph_*`, `entity_timeline`) | The copilot's contract is frozen; implementations swap underneath. |
 | Eval before atlas/graph | Session 5 precedes 6–12 | Its numbers decide storage size and fusion parameters that later sessions build on. |
 | Graph nodes | Sessions and Knowledge docs are nodes too (`Session`, `Knowledge` types); doc types hidden by default in UI/path search | Uniform `/graph/[id]` and path search; no second entity model. |
-| Node embeddings | **Not shipped** — laptop-only cache `data/kg-embed-cache.sqlite` (gitignored) | 30–40 MB the runtime never reads. |
+| Node embeddings | **Not shipped** — laptop-only cache `data/kg-embed-cache.sqlite` (gitignored) | ~78 MB for the default recipe (the plan guessed 30–40) that the runtime never reads; the cache also makes builds reproducible (Session 9). |
 | Entity merges | Physical by default, recorded in `kg_aliases.how`; `SAME_AS` only under `--link-not-merge` | A clean graph for users; the knob keeps the resolution visible for learning. |
+| Entity-resolution settings (Session 9) | **Component 0.88, Concept 0.86**, the rest as planned; a lexical guard (words, numbers, "X-compatible is not X") and a co-occurrence guard; the tech-map aliases only spellings of a label (members get a `RELATES_TO` edge); wrong merges found by reading become `split` pairs | Every merge was read: the co-occurrence guard took precision from 68% to 83%, the thresholds and the hedge rule to 86%, and the splits pin the rest. Component precision is flat across thresholds (siblings), so 0.88 trades 18 right merges for 3 wrong ones on a precision-first view. Folding category members (Playwright → Testing) would be categorisation, not resolution (`--tech-map-members` keeps the literal rule). |
 | `FORK_OF` | Only where an upstream is a catalog project (`config/kg-overrides.json` → `forkOf`) | `config.forks` has no upstreams; don't fabricate nodes. |
 | Graph rendering | **`d3-force` + hand-rolled canvas** island (only new runtime dep) | ~25 KB, every colour a token; `react-force-graph-2d` stays the fallback with identical props. |
 | Atlas rendering | Hand-rolled canvas island, `umap-js` at index time | Apple Embedding Atlas drags in Mosaic/DuckDB-WASM/Svelte for 1–6k points. |
@@ -689,6 +767,8 @@ Sessions without a note of their own (4, 10, 11, 14) extend the relevant note's 
 - Sample 20 `embed:*` merges from `kg_aliases` → ≥ 90 % are genuinely the same thing (record the sample in the note).
 - Isolated LLM nodes < 15 %; top-20 by degree contains the expected hubs (TypeScript, Next.js, SQLite, LM Studio, star…).
 - `SELECT COUNT(*) FROM kg_nodes WHERE name LIKE '%@%'` = 0.
+
+*(As run: the tech-map aliases only spellings of a label, and a category label's members (Playwright → Testing) stay their own nodes. A co-occurrence guard and a hedge rule joined the lexical guard. Component moved to 0.88 and Concept to 0.86. Nine `split` pairs came from reading every merge. The 20-sample scored 20/20 by my reading and 12 same / 7 borderline / 1 different from a blind second rater. The stand-in hubs: NexusOS for star, NexusOS's "AI Copilot" for the copilot. The cold build took 87 s.)*
 
 **Runtime:** opus / max (Kam changed it from fable on 2026-09-19) — over-merging silently corrupts the graph, the gate is a 20-sample manual check, and the thresholds are set here for good.
 

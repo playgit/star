@@ -27,7 +27,12 @@ npm run atlas      # the /atlas map: card vectors → exact kNN → UMAP → k-m
 npm run graph:extract  # each session → entities + quoted relations → kg_raw via Wanda's qwen3.8-27b (resumable;
                    #   ~2¼ h cold; --limit N / --project slug / --since D / --session ID / --force / --dry-run /
                    #   --stats / --no-schema). Not in `npm run sync` yet (Session 12 gates it)
-npm run graph:build    # rebuild the kg_* tables (not kg_raw) from the DB + config (deterministic, offline, ~40 ms)
+npm run graph:build    # rebuild the kg_* tables (not kg_raw): the deterministic layer + kg_raw resolved into nodes,
+                   #   aliases and evidenced edges (src/lib/kg/resolve.ts). ~85 s the first time (it embeds ~7.7k
+                   #   node strings via Wanda into data/kg-embed-cache.sqlite), then ~2.5 s offline. Knobs:
+                   #   --report-merges / --threshold-<type> X / --no-lexical-guard / --no-cooccur-guard /
+                   #   --link-not-merge / --no-project-scope / --no-tech-map / --tech-map-members /
+                   #   --embed-recipe R / --no-embed-merge / --no-llm. Rewrites kg_*: experiment on a scratch STAR_DB_PATH
 npm run push:db    # ship freshly-enriched data/star.db to the devserver + reload
 
 npm run deploy     # push code → devserver internal remote → rebuild container
@@ -44,6 +49,8 @@ npm run lab:chunks # learning lab: chunk counts, splits, storage maths (offline,
 npm run lab:quant  # learning lab: float32 vs int8 vs binary (+ rescoring) on scratch vec0 copies (read-only)
 npm run lab:mrl    # learning lab: Matryoshka truncation 1024/512/256/128 — recall, score drift, size
 npm run lab:kg-norm # graph name keys, verifyQuote, the privacy screen, validateExtraction (pure, no DB)
+npm run lab:kg-resolve # the resolver on made-up sessions with a fake embedder (pure, no DB)
+npm run lab:kg-merges  # read the last graph:build back: every merge, --sample 20, --outcome lexical, --node NAME
 ```
 
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
@@ -90,7 +97,9 @@ The atlas is `scripts/atlas.ts` (exact kNN over the card vectors → `umap-js` �
 The knowledge graph lives in `kg_*` tables (`src/lib/kg/`, note `docs/lab/06`). `scripts/build-graph.ts`
 builds the nodes and edges the DB and config already know. `scripts/extract-graph.ts` asks Wanda's
 `qwen3.8-27b` for each session's entities and quoted relations, checks them with `validateExtraction`
-(`src/lib/kg/norm.ts`) and stores the result in `kg_raw`, which Session 9's resolution turns into nodes.
+(`src/lib/kg/norm.ts`) and stores the result in `kg_raw`. `resolveGraph` (`src/lib/kg/resolve.ts`, pure, note
+`docs/lab/07`) turns those rows into nodes, aliases (each with the `how` it joined), edges and `kg_mentions`
+inside the same `graph:build` transaction.
 The copilot's `search_sessions` / `search_knowledge` call `search()` in hybrid mode
 (`src/lib/copilot/tools.ts`, where `runTool` is async). `similarItems` (the detail pages'
 `SimilarBlock`, the copilot's `find_similar`) is a card-to-card KNN read from the DB, with no
@@ -250,7 +259,25 @@ the model resolves names without a tool round.
     local-part, `ban`) are counted, never stored. So `kg_raw` has no email. The `@`s it does hold (45
     rows) are npm scopes, decorators, CSS at-rules, versions, a bot handle and a sample `@bob` from a
     bug report. Most sit in quotes, but a few are in entity names (`@dnd-kit`, "Use @tailwindcss/vite
-    plugin"), so display names need cleaning before a `name LIKE '%@%'` check can pass.
+    plugin"), so `cleanDisplayName` (`resolve.ts`) strips them from every node name, a session title included.
+- **Entity resolution (`graph:build`) merges carefully, and its settings are tied together.**
+  - An embedding merge needs the type's cosine (`DEFAULT_THRESHOLDS`, env `KG_THRESHOLD_<TYPE>`), the
+    lexical guard and the co-occurrence guard (no session may name two members of a cluster). The
+    thresholds were tuned for the `full` recipe (`"{type}: {name} — {description}"`); `name+type` at the
+    same values makes 305 merges instead of 55.
+  - Judged precision is ~86% for the method alone. The rest was read by hand: every wrong merge found
+    in Session 9 is a `split` pair in `config/kg-overrides.json`. After a big sync, re-read
+    `npm run graph:build -- --report-merges` and add `split` pairs (or `merge` / `retype` / `ban`,
+    which resolution also applies to stored `kg_raw` rows). A single-string `split` entry also skips the
+    compact and plural folds (`ExternalSystem:dev server` stays apart from the `devserver` seed).
+  - The tech-map only aliases a name that *spells* a label ("PostgreSQL 16" → PostgreSQL). A category's
+    members stay their own nodes (Playwright is not Testing), linked by `RELATES_TO` edges with source
+    `tech`. So the `tech USES` self-check counts `source='tech' AND rel='USES'`.
+  - `data/kg-embed-cache.sqlite` is laptop-only (gitignored under `data/`). It is what makes the build
+    reproducible: re-embedding moves vectors by up to 6e-4 (1 − cos), enough to flip a pair within a
+    thousandth of a threshold. Deleting it costs one ~85 s rebuild, and the result may differ slightly.
+  - The build also writes `kg-resolution.json` beside the DB (the report and every near-threshold pair).
+    `npm run lab:kg-merges` reads it.
 
 ## Deployment (devserver)
 

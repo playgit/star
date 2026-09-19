@@ -28,7 +28,9 @@
     "lab:chunks": "tsx scripts/lab/chunk-stats.ts",
     "lab:quant": "tsx scripts/lab/quantization.ts",
     "lab:mrl": "tsx scripts/lab/mrl-truncation.ts",
-    "lab:kg-norm": "tsx scripts/lab/kg-norm-check.ts"
+    "lab:kg-norm": "tsx scripts/lab/kg-norm-check.ts",
+    "lab:kg-merges": "tsx scripts/lab/kg-merges.ts",
+    "lab:kg-resolve": "tsx scripts/lab/kg-resolve-check.ts"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",

@@ -16,7 +16,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 6 | Atlas | ✅ | `scripts/atlas.ts`, `src/lib/atlas/{kmeans,queries,palette}.ts`, `atlas_*` tables, `/atlas` + `AtlasMap`, `--series-1..8`, sync hook, `docs/lab/03` | deterministic re-run; highlight; works on box | 2026-09-19 · all gate lines PASS · code `0d23fd3` deployed + `push:db` · autopilot opus/max |
 | 7 | Graph schema + deterministic build | ✅ | `src/lib/kg/{schema,types,norm}.ts`, tech/shared exports, `build-graph.ts` (deterministic), `kg-overrides.json`, `docs/lab/06` | node/edge counts exact | 2026-09-19 · all gate lines PASS · 1,332 nodes / 2,015 edges · not deployed (no UI) · autopilot opus/high |
 | 8 | Graph extraction | ✅ | `scripts/extract-graph.ts` (prompt kg-v1 + json_schema), `validateExtraction` + `hasPersonalData` in `norm.ts`, `StoredExtraction`, `chatComplete`, `kg_raw` full run (1,117 rows), note 06 Extraction | quote-drop 1.4 %; 0 pending; `--force --limit 3` = exactly 3; 0 emails | 2026-09-19 · all gate lines PASS · batch 1,067 sessions in 131 min on Wanda, 0 failed · not deployed · autopilot opus/max |
-| 9 | Entity resolution | ⬜ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | |
+| 9 | Entity resolution | ✅ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | 2026-09-19 · all gate lines PASS (hubs with the star stand-ins) · 55 merges, 20/20 sampled (blind rater 12 same / 7 borderline / 1 different) · Component 0.88, Concept 0.86 · not deployed (no UI) · autopilot opus/max |
 | 10 | Graph read API + node pages | ⬜ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | |
 | 11 | GraphView island + `/graph` | ⬜ | `GraphView.tsx`, `graph/actions.ts`, full `/graph`, ego graphs | hover/drag/zoom; Docker build; works on box | |
 | 12 | Graph copilot + GraphRAG + pipeline | ⬜ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | |
@@ -43,7 +43,9 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   12 ("How is Star connected to LM Studio?") name it.
   - **Default:** each of those sessions substitutes a comparable, well-documented project
     (`nexusos`, `marvin-base`, `transmeet`) and records which one in its log. *(S8 used marvin-base
-    and nexusos; `--project star` now says why there is no such project.)*
+    and nexusos; `--project star` now says why there is no such project. S9: NexusOS tops the degree
+    list in star's place and its "AI Copilot" stands in for the copilot. LM Studio ranks only 48th
+    with projects aside (11 edges), because Star's own sessions, where it is central, aren't indexed.)*
   - **Kam's call:** index Star instead, by removing `star` from `skipEntries` and running
     `npm run sync`. That changes the dashboard's own data, which is a product decision rather than
     a session's.
@@ -78,9 +80,19 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
     entities. They are public service aliases, not people. The privacy screen drops names containing
     a `gitAuthors` local-part (`kam`, `kstar`, `kamst`, `kamstar1`), and `kamstar` isn't one.
   - Nothing is needed to keep them. To drop them, add the names (or `ExternalSystem:<name>`) to `ban`
-    in `config/kg-overrides.json`. `validateExtraction` applies `ban` to new extractions only. For the
-    kg-v1 rows already stored, resolution would have to filter by `ban` too; Session 9's prompt lists
-    only `merge`, `split` and `retype`.
+    in `config/kg-overrides.json`. Since Session 9, resolution applies `ban` to the stored kg-v1 rows
+    too, so the next `npm run graph:build` drops them without re-extracting.
+- [ ] **Merge review after big syncs** (found in S9). The resolver alone is ~86% precise on this
+  corpus: the co-occurrence guard, the lexical guard and the thresholds leave sibling errors ("Create
+  Node modal" / "Edit Node modal"), which only reading catches. Nine such pairs are `split` overrides
+  today. After a sync that adds many sessions, run `npm run graph:build -- --report-merges` (or
+  `npm run lab:kg-merges`) and add `split` pairs. Session 12's sync gate could print a line when the
+  number of embedding merges changes.
+- [ ] **Technology names off the labels** (found in S9, Kam's call). The resolver adds 328 Technology
+  nodes that aren't `TECH_LABELS` (Playwright 97 sessions, vLLM 47, LiteLLM 31, Traefik 23, Prisma 22,
+  Caddy 18, k3s 16). `build-graph`'s report lists them as KEYWORD_TECH candidates. Adding labels changes
+  ingest's tech chips (`tech.ts` is frozen except for new exports), so that's a product decision, not
+  a session's.
 - [ ] Study cadence (Kam, not a session task): after each of Sessions 1–6, do the new note's Predict → Try → Quiz before starting the next session; use its "Walk me through it" prompt in a fresh Claude session when something is fuzzy. See `PLAN.md` §4 "The learning layer".
 
 ## Session log
@@ -741,3 +753,93 @@ holds 1,884,865 + 1,209,544 tokens.
     first (`--dry-run`'s last line).
   - A re-ask isn't deterministic: session 73 gave 10 relations, then 12, at temperature 0.1.
 - **Untested:** `--no-schema` against LM Studio itself; it was run on Wanda only.
+
+### Session 9: Entity resolution (✅ 2026-09-19)
+
+Summary: `.planning/sessions/2026-09-19-entity-resolution.md`. One commit (code, config, docs, this
+log). No deploy and no `push:db`: there is no graph UI yet, and the local star.db holds the resolved
+graph (8,884 nodes, 21,284 edges, 22,022 mentions).
+Runtime: opus/max (autopilot attempt 1)
+
+**What landed**
+
+- **`src/lib/kg/resolve.ts`** (pure, `resolveGraph(input, params, embed?)`). It covers seeds (with
+  project name parts), types, keys, units, the embedding merge and assembly. Its guards are the
+  lexical guard (words, containment, numbers, "X-compatible is not X"), the co-occurrence guard,
+  seeds, `split` and the 12-unit cap. Every pair decision goes in the report. The seed and alias
+  builders moved in from `build-graph.ts`.
+- **`scripts/build-graph.ts`**: the deterministic layer plus the LLM layer in one transaction; the
+  knobs; a knob run prints a side-by-side with the defaults; the full report; 14 self-checks;
+  `kg-resolution.json` beside the DB; `meta.kg_prompt_version` / `kg_params`.
+- **`scripts/lib/embed-cache.ts`** (`data/kg-embed-cache.sqlite`, laptop-only).
+- **Labs**: `scripts/lab/kg-merges.ts` (`lab:kg-merges`) and `scripts/lab/kg-resolve-check.ts`
+  (`lab:kg-resolve`, 32 cases).
+- `types.ts`: `EDGE_SOURCES` gains `embed` (SAME_AS under `--link-not-merge`).
+- `config/kg-overrides.json`: 1 `merge` (meet → gx10-meet), 1 single `split` (`dev server`) and
+  9 `split` pairs.
+- Docs: `docs/lab/07-entity-resolution.md` (six sections, the 20-sample table, the ladder, the knob
+  deltas); the lab README gets its index, commands and 7 glossary terms; the note 06 header;
+  CLAUDE.md, README.md and PLAN (§1, §2 "As built in Session 9", §3 rows).
+
+**Gate**
+
+| Check | Result |
+|---|---|
+| `docs/lab/07` six sections; glossary | ✓ (entity resolution, alias, union-find, blocking, lexical guard, co-occurrence guard, over-merge) |
+| `graph:build` < 2 min cold, seconds warm; `how` histogram, type/rel tables, top-20 printed | **86.8 s cold** (84.2 s embedding 7,665 texts, 120 requests), **2.4 s warm** ✓ |
+| 20 `embed:*` merges sampled (seed 7), ≥ 90 % the same entity | **20/20** by my reading (source text checked for #2, #6, #17, #19, #20). Blind second rater (fresh Claude, no tools, 3-way): 12 SAME, 7 BORDERLINE (granularity), 1 DIFFERENT (#3 "uvicorn backend" / "uvicorn"), so 19/20 counting borderlines as same ✓ |
+| Isolated LLM nodes < 15 % | **159 of 7,546 (2.1%)** ✓ |
+| Top-20 contains the expected hubs | Overall: 19 projects + Docker (each project owns its components, decisions and problems; NexusOS 876 stands in for star). Projects aside: Docker, TypeScript (#2), React, Node.js, Python … SQLite #13, Next.js #14. LM Studio #48 (11 edges): Star's sessions aren't indexed. The copilot → NexusOS's "AI Copilot" (the open item's default) ✓ |
+| `name LIKE '%@%'` = 0 | **0** ✓ (1 session title cleaned: "`@`-prefixed username") |
+| `--link-not-merge`, `--no-lexical-guard` recorded with deltas | 0 merges + 57 SAME_AS; +25 merges. All 12 knobs are in the note's table ✓ |
+| `npx tsc --noEmit && npm run lint` | clean ✓ (also `lab:kg-resolve` 32/32, `lab:kg-norm` 37/37) |
+
+**Deviations from PLAN.md / the prompt** (PLAN §1, §2 and §3 carry the facts)
+
+1. **The tech-map aliases only spellings of a label.** `extractTech` maps category members
+   (Playwright → Testing, Traefik and Caddy → Reverse Proxy), so the literal rule would have been an
+   over-merge. 49 members (270 mentions) stay their own nodes with a `RELATES_TO` (source `tech`) edge
+   to the label, and `--tech-map-members` is the literal rule. Seed keyword aliases are filtered the
+   same way (`isTechVariant`). "≥ 2 labels → drop" applies only to list-shaped names: the corpus had
+   3 multi-label names and none was a list ("React Query", "Playwright MCP").
+2. **Two guards beyond the spec's lexical one:** the co-occurrence guard (20 of 20 blocked merges
+   wrong) and "X-compatible is not X" in the lexical guard. The lexical guard also checks that numbers
+   agree.
+3. **Thresholds:** Component 0.86 → 0.88 and Concept 0.85 → 0.86. The rest are as planned. The
+   ladder is in note 07: Component precision is flat, so 0.88 is a precision-first trade (18 right
+   merges for 3 wrong).
+4. **Additions to the type step:** unknown Projects → ExternalSystem (spec), plus a name that is a
+   catalog project's slug or name → that Project (18 names), and one type per name across Technology,
+   ExternalSystem and Concept (32 names). Project seeds gained name parts, and the session's own
+   project name wins over aliases. That fixed "Astrolabe" and the three "CLAUDE.md" projects: a guard
+   now throws if two seeds meet in a unit.
+5. **Compact fold** (`compactName`) in the exact step: "NodeIntakePage" = "Node Intake page".
+6. **Overrides:** `split` covers the compact and plural folds too (single entries); `ban` and
+   `retype` apply to stored rows; `merge` is `[from, to]` pairs.
+7. **The cluster cap counts units**, not raw keys, so a seed with many exact aliases still accepts
+   embedding merges.
+8. **Node and edge semantics:** a deterministic node keeps `session_count` and dates and gains
+   `mention_count`. Node mentions carry no quote (edge mentions do). Session → node `MENTIONS` edges
+   (10,266) skip the session's own project. An LLM relation repeating a `tech` edge joins it (233).
+   The `tech USES` self-check now filters `rel = 'USES'`.
+9. **The cache is bigger than planned:** ~78 MB for the default recipe (the plan guessed 30–40 MB),
+   and 232 MB of vectors with the recipe experiments.
+10. `.gitignore` needed no new line (`data/` covers the cache); only its comment changed.
+
+**Findings for later sessions**
+
+- **Session 10:**
+  - Project nodes carry the catalog's names ("Capacity Crunch - playable walkthrough demo", three
+    "CLAUDE.md"s). Node pages may want the name part (`projectNameParts`) or the slug.
+  - `kg_mentions` has 10,649 edge rows with quotes and 11,373 node rows without.
+  - Every entity node also has Session → node `MENTIONS` edges; hide doc edges by default.
+  - `kg_aliases.how` explains each alias ("also seen as").
+  - Read-only opens still don't create kg tables until a `push:db` ships them.
+- **Session 11:** 21,284 edges, 10,266 of them Session MENTIONS. The overall top 20 is all projects,
+  so the island should size by degree with projects aside, or cap project radius.
+- **Session 12:**
+  - `graph:build` needs Wanda only for unit texts it hasn't cached: new sessions cost a few seconds.
+  - `--no-embed-merge` is the offline fallback, but it changes the graph (55 fewer merges). The sync
+    gate should prefer "skip the build" over a degraded build when Wanda is down.
+  - `kg_params` records the knobs, so a push can be checked.
+- **Everyone:** after a big sync, re-read the merges (open item). The method alone is ~86% precise.

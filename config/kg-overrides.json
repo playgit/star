@@ -1,6 +1,17 @@
 {
-  "merge": [],
-  "split": [],
+  "merge": [["Project:meet", "Project:gx10-meet"]],
+  "split": [
+    "ExternalSystem:dev server",
+    ["ExternalSystem:Claude API", "ExternalSystem:claude CLI"],
+    ["ExternalSystem:rise.pluto.internal", "ExternalSystem:RISE API"],
+    ["Technology:chrome.storage", "Technology:chrome.storage.session"],
+    ["Concept:AI_DISABLE_THINKING flag", "Concept:enable_thinking:false"],
+    ["Decision:nexusos/AI-generated primary_task", "Decision:nexusos/Use Fallback for primary_task"],
+    ["Component:pptx-harness/POST /jobs/{id}/slides/{sid}/ask", "Component:pptx-harness/POST /jobs/{id}/slides/{sid}/replan"],
+    ["Component:pptx-harness/get_slide_image", "Component:pptx-harness/slide detail endpoint"],
+    ["Component:gx10-platform/gx10-llm", "Component:gx10-platform/llm-flashnext"],
+    ["Component:it-assets/dedup groups", "Component:it-assets/duplicate-groups endpoint"]
+  ],
   "retype": {},
   "ban": [],
   "forkOf": { "POCMatomo": "matomo", "matomo-tags": "matomo" },

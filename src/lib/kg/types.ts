@@ -48,8 +48,11 @@ export const RELS = [...LLM_RELS, ...STRUCTURAL_RELS] as const;
 export type LlmRel = (typeof LLM_RELS)[number];
 export type Rel = (typeof RELS)[number];
 
-/** Where an edge came from: a DB foreign key, tech labels, config groups/forks, a knowledge link, or an LLM. */
-export const EDGE_SOURCES = ["fk", "tech", "group", "fork", "link", "llm"] as const;
+/**
+ * Where an edge came from: a DB foreign key, tech labels, config groups/forks, a knowledge link, an
+ * LLM relation, or entity resolution's embeddings (SAME_AS under `--link-not-merge`).
+ */
+export const EDGE_SOURCES = ["fk", "tech", "group", "fork", "link", "llm", "embed"] as const;
 export type EdgeSource = (typeof EDGE_SOURCES)[number];
 
 type Pairs = { src: readonly EntityType[]; dst: readonly EntityType[] } | "same" | "any";

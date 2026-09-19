@@ -2,7 +2,8 @@
 
 > Written in Sessions 7 (schema and the deterministic build) and 8 ("Extraction") of
 > `.planning/embeddings-graph-lora`; Sessions 10–11 add "Reading the graph". Lab: `npm run graph:build`
-> (`scripts/build-graph.ts`, offline, about 40 ms), `npm run graph:extract` (`scripts/extract-graph.ts`,
+> (`scripts/build-graph.ts`; its deterministic layer alone is offline and takes about 40 ms, and since
+> Session 9 it also resolves `kg_raw`, see note 07), `npm run graph:extract` (`scripts/extract-graph.ts`,
 > Wanda; `--dry-run` and `--stats` are offline) and `npm run lab:kg-norm`
 > (`scripts/lab/kg-norm-check.ts`, pure, no DB). `graph:build` rewrites the `kg_*` tables except
 > `kg_raw`, so run experiments on a scratch copy (`STAR_DB_PATH`, as in note 05). `graph:extract

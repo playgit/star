@@ -40,7 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# derived database
+# derived database, and the graph build's laptop-only embedding cache (data/kg-embed-cache.sqlite)
 data/
 
 # Playwright MCP scratch output (snapshots/screenshots from browser verification)

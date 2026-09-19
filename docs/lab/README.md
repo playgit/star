@@ -19,7 +19,7 @@ wrote it.
 | 03 | [The atlas](03-atlas.md) | dimensionality reduction, UMAP and what it keeps, seeding, k-means++, clustering in 2D vs 2,560-d, LLM cluster labels, map colouring | Session 6 | ✓ |
 | 05 | [Eval and quantisation](05-eval-and-quantization.md) | the eval set; hit@k, recall@k, MRR; paired bootstrap intervals; int8 and binary vectors, rescoring, Matryoshka truncation; the `EMBED_DIMS` decision | Session 5 | ✓ |
 | 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction with structured output, quote verification and drop rates; reading the graph to come | Sessions 7, 8, 11 | Sessions 7–8 parts ✓ |
-| 07 | Entity resolution | canonical keys, union-find, embedding merges, thresholds | Session 9 | planned |
+| 07 | [Entity resolution](07-entity-resolution.md) | seeds and canonical keys, union-find, the tech-map's variants vs members, blocking, embedding merges with a lexical and a co-occurrence guard, thresholds and what they trade, judging precision | Session 9 | ✓ |
 | 08 | GraphRAG | graph context for retrieval, graph tools for the copilot | Session 12 | planned |
 | 09 | LoRA | synthetic data, RAFT, MLX fine-tuning, four-arm eval | Sessions 13–14 | planned |
 
@@ -42,8 +42,16 @@ npm run lab:mrl      # Matryoshka truncation to 1024/512/256/128: recall, score 
 npm run atlas [-- --cluster-space hd --clusters N --seed N --labels none --level chunks]
                      # the /atlas map: exact kNN → UMAP → k-means++ → LLM labels; prints how much of
                      #   each neighbourhood the map kept (writes the atlas tables: use a scratch copy)
-npm run graph:build  # the knowledge graph's deterministic layer: project/tech/knowledge/session nodes and
-                     #   the edges the DB already knows; prints counts and self-checks (offline, ~40 ms)
+npm run graph:build  # the knowledge graph: the deterministic layer + kg_raw resolved into nodes, aliases and
+                     #   evidenced edges (~85 s the first time while it embeds node strings via Wanda, then
+                     #   ~2.5 s offline from data/kg-embed-cache.sqlite); prints the resolution report and self-checks
+npm run graph:build -- --report-merges [--report-type concept] [--threshold-concept 0.85]
+                     # the merges and refusals nearest each threshold; knobs: --no-lexical-guard,
+                     #   --no-cooccur-guard, --link-not-merge, --no-project-scope, --no-tech-map, --tech-map-members,
+                     #   --embed-recipe name|name+type|full, --no-embed-merge (each prints a side-by-side with the defaults)
+npm run lab:kg-merges [-- --sample 20 --seed 7 | --outcome lexical | --node "LM Studio" | --type T]
+                     # read the last build back: every embedding merge, a seeded sample to judge, the refusals
+npm run lab:kg-resolve   # the resolver's unit test on made-up sessions with a fake embedder (pure)
 npm run lab:kg-norm [-- "Name" Type]   # normName / canonicalKey / verifyQuote / privacy / validator cases (pure)
 npm run graph:extract -- --dry-run --session ID   # the extraction prompt for one session (no network)
 npm run graph:extract -- --stats     # over every kg_raw row: quote-drop rate, downgrades, types, tokens (offline)
@@ -60,8 +68,10 @@ questions once and caches them in `eval/.cache/`. After that, `eval`, `lab:quant
 offline and only read the DB. Build a what-if index (fewer sections, fewer dimensions) on a
 scratch copy through `STAR_DB_PATH`, never on `data/star.db` (note 05, Try 3). The same goes for
 `atlas` experiments: the map itself is offline, but a run rewrites the atlas tables, and naming the
-clusters calls Wanda (`--labels none` doesn't). `graph:extract` asks Wanda's chat model, not the
-embedder. Its `--dry-run` and `--stats` are offline, but `--force` overwrites `kg_raw` rows, and each
+clusters calls Wanda (`--labels none` doesn't). `graph:build` embeds node strings through Wanda the first
+time only: they are cached in `data/kg-embed-cache.sqlite` (laptop-only, never shipped), and every knob run
+rewrites the `kg_*` tables, so experiment on a scratch copy (note 07). `graph:extract` asks Wanda's chat
+model, not the embedder. Its `--dry-run` and `--stats` are offline, but `--force` overwrites `kg_raw` rows, and each
 one costs about a minute of GPU time to ask again.
 
 ## How to study
@@ -241,3 +251,22 @@ Grows with every note.
 - **Prompt version**: a label stored with every LLM output (`kg_raw.prompt_version`, `kg-v1`) that
   says which prompt made it. Outputs from different prompts aren't comparable, so changing the prompt
   means bumping the version, and the resumable worklist then re-asks everything.
+- **Entity resolution** (record linkage, deduplication): deciding which mentions name the same
+  real-world thing. Here it turns 11,374 extracted mentions into 7,546 new nodes plus the seeds they
+  reach (`resolveGraph` in `src/lib/kg/resolve.ts`, note 07).
+- **Alias**: one surface form that resolves to a node, stored as a key in `kg_aliases` with `how` it
+  joined: `seed`, `exact`, `compact`, `tech-map`, `retype`, `plural`, `override` or `embed:<cosine>`.
+- **Union-find (disjoint sets)**: a structure that keeps each key's parent and answers "which group
+  is this in?" by following parents to a root. `union` points one root at another, so merges are
+  transitive. With path compression, each operation is near-constant time.
+- **Blocking**: comparing each record only with plausible candidates instead of all pairs. Here that
+  means a unit's 10 nearest units of the same type and project: 54,536 pairs, not millions.
+- **Lexical guard**: a surface check a merge must pass besides the cosine: shared words,
+  containment or a long common word; agreeing numbers; and "X-compatible" never joining X. It stops
+  topic-alike names ("OpenAI-style API" / "Qwen3.6-27B-FP8", cosine 0.967) from merging.
+- **Co-occurrence guard** (cannot-link): two things one session names both of never merge. The model
+  listed them apart in one reply, so it already decided they differ. At the plan's thresholds, all 20
+  merges it blocks were wrong.
+- **Over-merge**: two different things resolved to one node, so both sets of edges and mentions get
+  mixed. It is silent, unlike a missed merge, which leaves a visible duplicate. Sibling names
+  ("Create Node modal" / "Edit Node modal") are the usual cause, at any threshold.
