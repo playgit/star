@@ -1,11 +1,12 @@
 /**
  * The unit test for src/lib/kg/norm.ts (`npm run lab:kg-norm`): names that must share a key,
- * names that must not, and quotes that must or must not verify. Pure, offline, no DB. Add a
- * case when a name surprises you (docs/lab/06-knowledge-graphs.md, Try 3).
+ * names that must not, quotes that must or must not verify, what counts as personal data, and
+ * one worked reply through the extraction validator. Pure, offline, no DB. Add a case when a
+ * name surprises you (docs/lab/06-knowledge-graphs.md, Try 3).
  *
  * Usage: npm run lab:kg-norm [-- "Some Name" [Type]]   (the extra args print one name's key)
  */
-import { canonicalKey, normName, verifyQuote } from "../../src/lib/kg/norm";
+import { canonicalKey, hasPersonalData, normName, validateExtraction, verifyQuote } from "../../src/lib/kg/norm";
 import type { NodeType } from "../../src/lib/kg/types";
 
 type Case = { label: string; ok: boolean; detail: string };
@@ -86,6 +87,90 @@ quote("Moved the vectors into sqlite-vec inside the star.db file", summary, true
 quote("Switched the vector store to Postgres with pgvector for scale", summary, false); // fabricated
 quote("Kept float32 because int8 broke search entirely", { summary, decisions }, false); // same words, new claim
 quote("", summary, false);
+
+// --- privacy ----------------------------------------------------------------------------------
+function personal(s: string, want: boolean) {
+  const got = hasPersonalData(s);
+  cases.push({ label: `personal data ${want ? "found" : "not found"}: ${JSON.stringify(s)}`, ok: got === want, detail: String(got) });
+}
+personal("mail kam@kamstar.net", true);
+personal("ssh admin@gx10 and reboot", true); // a user@host is a username
+personal("postgres://nexusos:secret@localhost:5432/nexus", true);
+personal("rotate the HF token hf_MefHNpw…", true);
+personal("the `@crunch/content` package", false); // npm scope
+personal("pinned short-deck@1.0.0 and chrome@stable", false); // versions
+personal("set HF_HUB_ENABLE_HF_TRANSFER for hf_transfer", false);
+
+// --- the extraction validator -----------------------------------------------------------------
+const vsource = {
+  summary:
+    "Moved the vectors into **sqlite-vec** (`vec0`) inside `star.db`, so the deploy stays one\nread-only file. " +
+    "The list uses `@tanstack/react-virtual`. Then admin@gx10 rebuilt it.",
+  decisions: "- Kept float32 at 2,560 dims — int8 would save 60 MB.",
+};
+const v = validateExtraction(
+  {
+    entities: [
+      { name: "sqlite-vec", type: "Technology", description: "Vector search inside SQLite." },
+      { name: "Postgres", type: "Technology", description: "Never mentioned." }, // its only relation fails → unanchored
+      { name: "kam@example.com", type: "ExternalSystem", description: "" }, // privacy: email
+      { name: "Kam's laptop", type: "ExternalSystem", description: "" }, // privacy: a person's word
+      { name: "Secret Sauce", type: "Technology", description: "" }, // privacy: the typed ban entry
+      { name: "`@tanstack/react-virtual`", type: "Technology", description: "Virtual lists." }, // kept as tanstack/react-virtual
+      { name: "Keep float32 vectors", type: "Decision", description: "Sent to kam@example.com." }, // kept, description blanked
+    ],
+    relations: [
+      { src: "Star", rel: "USES", dst: "sqlite-vec", quote: "Moved the vectors into **sqlite-vec** (`vec0`)" }, // Star made from the project
+      { src: "Star", rel: "USES", dst: "Postgres", quote: "Switched the vector store to Postgres with pgvector" }, // quote
+      { src: "star", rel: "DECIDED", dst: "Keep float32 vectors", quote: "Kept float32 at 2,560 dims" }, // the slug is the project
+      { src: "Star", rel: "DECIDED", dst: "One read-only file", quote: "the deploy stays one\nread-only file" }, // dst made a Decision
+      { src: "sqlite-vec", rel: "USES", dst: "BM25", quote: "Moved the vectors into sqlite-vec" }, // BM25 could be 2 types → endpoint
+      { src: "Kam's laptop", rel: "USES", dst: "sqlite-vec", quote: "Moved the vectors into sqlite-vec" }, // privacy
+      { src: "sqlite-vec", rel: "DEPENDS_ON", dst: "Star", quote: "inside `star.db`, so the deploy" }, // Technology → Project: RELATES_TO
+      { src: "Star", rel: "USES", dst: "sqlite-vec", quote: "Moved the vectors into **sqlite-vec** (`vec0`)" }, // duplicate
+      { src: "Star", rel: "USES", dst: "star", quote: "Moved the vectors into sqlite-vec" }, // self
+      { src: "Star", rel: "USES", dst: "sqlite-vec", quote: "Then admin@gx10 rebuilt it." }, // privacy: user@host in the quote
+    ],
+  },
+  { source: vsource, project: { name: "Star", slug: "star" }, people: ["kam", "kstar"], ban: ["Technology:Secret Sauce"] }
+);
+const kept = v.relations.map((r) => `${r.src} ${r.rel}${r.was ? `(${r.was})` : ""} ${r.dst} [${r.field}]`);
+const wantKept = [
+  "Star USES sqlite-vec [summary]",
+  "Star DECIDED Keep float32 vectors [decisions]",
+  "Star DECIDED One read-only file [summary]",
+  "sqlite-vec RELATES_TO(DEPENDS_ON) Star [summary]",
+];
+cases.push({ label: "validator: the relations kept, with rel, field and downgrade", ok: kept.join(" | ") === wantKept.join(" | "), detail: kept.join(" | ") });
+const drops = JSON.stringify(v.stats.droppedRelations);
+cases.push({
+  label: "validator: relation drops by reason",
+  ok: drops === JSON.stringify({ quote: 1, endpoint: 1, privacy: 2, duplicate: 1, self: 1 }),
+  detail: drops,
+});
+const names = v.entities.map((e) => `${e.name}:${e.type}`).sort().join(", ");
+cases.push({
+  label: "validator: entities kept (made, anchored, Decision)",
+  ok: names === "Keep float32 vectors:Decision, One read-only file:Decision, Star:Project, sqlite-vec:Technology, tanstack/react-virtual:Technology",
+  detail: names,
+});
+cases.push({
+  label: "validator: entity drops by reason",
+  ok: JSON.stringify(v.stats.droppedEntities) === JSON.stringify({ privacy: 3, unanchored: 1 }),
+  detail: JSON.stringify(v.stats.droppedEntities),
+});
+cases.push({
+  label: "validator: nothing personal is stored (no @, no Kam)",
+  ok: !/@|kam/i.test(JSON.stringify(v)),
+  detail: `${JSON.stringify(v).length} chars, dropped list: ${v.dropped.map((d) => d.why).join(",")}`,
+});
+let threwOnArray = false;
+try {
+  validateExtraction([], { source: vsource, project: { name: "Star", slug: "star" } });
+} catch {
+  threwOnArray = true;
+}
+cases.push({ label: "validator: a reply that isn't an object throws", ok: threwOnArray, detail: String(threwOnArray) });
 
 // --- report -----------------------------------------------------------------------------------
 const extra = process.argv.slice(2);

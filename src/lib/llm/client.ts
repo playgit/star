@@ -1,6 +1,6 @@
 /**
  * Shared OpenAI-compatible HTTP client for scripts and the Next server: LM Studio (enrich),
- * Wanda (embeddings now; graph extraction and atlas labels later).
+ * Wanda (embeddings, atlas labels, graph extraction).
  *
  * Factored out of scripts/enrich.ts, whose retry semantics it keeps: a 4xx is our fault and
  * is never retried (408/429 excepted: those are the server asking us to back off), anything
@@ -166,18 +166,39 @@ export async function pool<T>(
   );
 }
 
-interface ChatCompletion {
-  choices: { message: { content: string | null } }[];
+export interface ChatUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
 }
 
-/** One system+user completion, retried per `withRetry`, with <think> blocks stripped. */
-export async function chatOnce(
+interface ChatCompletion {
+  choices: { message: { content: string | null }; finish_reason?: string | null }[];
+  usage?: Partial<ChatUsage>;
+}
+
+export interface ChatCompleteOptions extends ChatOptions {
+  /** Merged into the request body as-is, e.g. `{ response_format: {...} }`. */
+  extra?: Record<string, unknown>;
+}
+
+export interface ChatResult {
+  content: string;
+  /** "stop", or "length" when max_tokens ran out mid-reply. */
+  finishReason: string | null;
+  usage: ChatUsage | null;
+}
+
+/**
+ * One system+user completion with the reply's metadata: token counts from `usage` and the
+ * `finish_reason`. Retried per `withRetry`, with <think> blocks stripped.
+ */
+export async function chatComplete(
   ep: Endpoint,
   system: string,
   user: string,
   maxTokens: number,
-  opts: ChatOptions = {}
-): Promise<string> {
+  opts: ChatCompleteOptions = {}
+): Promise<ChatResult> {
   const body: Record<string, unknown> = {
     model: ep.model,
     messages: [
@@ -188,13 +209,31 @@ export async function chatOnce(
     max_tokens: maxTokens,
   };
   if (opts.disableThinking) body.chat_template_kwargs = { enable_thinking: false };
+  if (opts.extra) Object.assign(body, opts.extra);
   return withRetry(
     async () => {
       const j = await postJson<ChatCompletion>(ep, "/chat/completions", body, opts);
-      return stripThink(j.choices[0]?.message?.content ?? "");
+      const choice = j.choices[0];
+      const u = j.usage;
+      return {
+        content: stripThink(choice?.message?.content ?? ""),
+        finishReason: choice?.finish_reason ?? null,
+        usage: u ? { prompt_tokens: u.prompt_tokens ?? 0, completion_tokens: u.completion_tokens ?? 0 } : null,
+      };
     },
     { attempts: opts.attempts }
   );
+}
+
+/** One system+user completion, retried per `withRetry`, with <think> blocks stripped. */
+export async function chatOnce(
+  ep: Endpoint,
+  system: string,
+  user: string,
+  maxTokens: number,
+  opts: ChatOptions = {}
+): Promise<string> {
+  return (await chatComplete(ep, system, user, maxTokens, opts)).content;
 }
 
 /** Extract the first JSON object/array from a model reply (handles code fences and prose). */

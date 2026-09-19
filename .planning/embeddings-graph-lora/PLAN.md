@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18, Session 6 ✅ 2026-09-19. Run the next with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18, Sessions 6–8 ✅ 2026-09-19. Run the next with `/session`.
 
 ## 1. Context
 
@@ -174,6 +174,21 @@ they don't, this file wins.
     sit in the CVD floor band (`CLASH` / `FLOOR` in `src/lib/atlas/palette.ts`).
   - **Page weight:** `/atlas` is ~350 KB of HTML (75 KB gzipped) for 1,275 points; 1.4 MB at chunk
     level.
+- **Verified in Session 8** (graph extraction on Wanda, the laptop DB):
+  - **`qwen3.8-27b` decodes at 15–18 tokens/s per request**, much slower than the plan's "~70–100 min"
+    assumed. A session's reply is ~1,000–1,500 completion tokens, so one request takes 30–80 s, and 8
+    in flight give ~147 completion tokens/s in all, one session every 7.4 s. The batch of 1,067 sessions took
+    131 min with 0 failures (1.80 M prompt + 1.16 M completion tokens); the whole corpus takes about 2¼ h.
+  - **`response_format: json_schema` with `strict: true` works through the LiteLLM gateway**, including
+    `enum`, `minLength`/`maxLength` and `maxItems`, with no 400s. Under the grammar the model still
+    pretty-prints its JSON (~20% of the characters are indentation). "Write compact JSON" in the system
+    prompt changed nothing.
+  - **Quotes are nearly always verbatim under the schema.** The quote-drop rate is 1.4% over the
+    batch (150 of 10,842). 122 of the failures are elisions ("…"), which aren't verbatim. Most of the
+    rest quote the prompt's header. A re-ask at temperature 0.1 gives a slightly different reply.
+  - **Privacy in the corpus.** 17 sessions hold email addresses, some `user@host` ssh targets
+    (`admin@gx10`), one dev DB connection string with a password, and one truncated Hugging Face token.
+    The validator's screen covers all four (`hasPersonalData`).
 
 ## 2. Target architecture
 
@@ -378,6 +393,45 @@ As built in Session 7 (graph schema + deterministic build):
   whose both ends are entity nodes (documents get 0). `evidence_count` = supporting sessions (tech),
   links (link), 1 (fk), 0 (group/fork). It self-checks every count and exits 1 on a mismatch.
 - `package.json`: `graph:build`, `graph:extract` (a stub echo until Session 8), `graph`, `lab:kg-norm`.
+
+As built in Session 8 (graph extraction):
+
+- **`scripts/extract-graph.ts`** (`npm run graph:extract`).
+  - The worklist is the sessions without a `kg_raw` row for `PROMPT_VERSION` (`kg-v1`), by date.
+    `--force` takes every session in scope, and a success upserts the row.
+  - Each request is `chatComplete` with `response_format: json_schema` (strict), thinking off,
+    temperature 0.1, `max_tokens` 2000, a 180 s timeout and 3 attempts. A reply that doesn't parse
+    is asked once more at 4000 tokens.
+  - Flags beyond the spec: `--session ID` (for `--dry-run` on a chosen session) and `--stats` (an
+    offline report over all rows: drop rates, downgrades by original rel and type pair, entity types,
+    the Technology-label share, tokens).
+  - Guards: a `GET /models` preflight fails fast off the VPN, more than 25 sessions against a local URL
+    are refused, and `--project star` says why there is no such project.
+- **Input.** Title, headline, then summary ≤ 3,000, decisions ≤ 2,000 and remaining work ≤ 1,000
+  characters. Unused budget rolls forward, and what is left at the end goes back to any section that
+  was cut. A cut ends on a line or sentence break when one falls in the last 20% of the budget.
+- **The prompt.** The system prompt is in the script. Its relation lines are rendered from
+  `REL_PAIRS`, so the prompt and the validator share one table. There is no "projects named in this
+  log" hint: project names match generic words ("network", "remote", "management", "CLAUDE.md") in
+  other projects' sessions far more often than they name a project.
+- **`validateExtraction`** (`src/lib/kg/norm.ts`, pure, with `hasPersonalData` and
+  `EXTRACTION_LIMITS`; 13 new cases in `lab:kg-norm`, 37 in all). It runs in this order:
+  1. It cuts the arrays to the limits.
+  2. It coerces names and types: markdown and wrapping quotes are removed, and an npm scope's `@` is
+     dropped (`@scope/pkg` → `scope/pkg`).
+  3. The privacy screen: emails, `user@host`, credential-shaped tokens (incl. `hf_…`), names with a
+     `gitAuthors` local-part as a word, and `ban` (plain or `Type:name`). These are counted, never stored.
+  4. `verifyQuote` against the fields sent.
+  5. Endpoints by `normName`. The project's name or slug is the Project. Otherwise an endpoint is
+     created when `REL_PAIRS` allows one type there.
+  6. Self-loops and exact repeats are dropped. A pair the relation doesn't allow is kept as RELATES_TO
+     with `was`.
+  7. Entities are kept when a relation uses them, the text names them, or they are a Decision or a
+     Problem.
+- **`kg_raw.json` is a `StoredExtraction`** (`types.ts`): `{entities, relations: [{src, rel, dst,
+  quote, field, was?}], dropped: [{src, rel, dst, quote, why, score?}], stats}`. Relation endpoints
+  are the entities' display names. `dropped_relations` counts quote failures only. A session with less
+  than 80 characters of text gets an empty row with `model = NULL`. There are none today.
 
 ## 3. Cross-cutting decisions & reconciliations
 
@@ -608,7 +662,7 @@ Sessions without a note of their own (4, 10, 11, 14) extend the relevant note's 
 2. Input ≤ 6,000 chars (headline; summary ≤ 3,000; decisions ≤ 2,000; remaining ≤ 1,000; budget rolls forward; < 80 chars → empty raw row).
 3. System prompt: the seven entity types with one-line definitions + examples; **never people/emails/credentials**; relation vocabulary with allowed (src → dst) pairs; 1–5-word names keeping the text's casing; use the current project's name exactly; **every relation carries `quote`, a verbatim 10–200-char substring — no quote, no edge**; ≤ 12 entities / 15 relations; `description` ≤ 160 chars. User turn: project name/slug, `TECH_LABELS`, date/title/headline, the three sections. `response_format: json_schema` strict; `--no-schema` fenced-JSON fallback.
 4. Post-validation in `norm.ts`: `verifyQuote` (normalise both sides; `includes` or ordered-token LCS ≥ 0.8; else drop + count); endpoints must name an entity in the reply (infer type from the allowed table or drop); type-pair mismatch → `RELATES_TO`; keep entities only if referenced, present in text, or Decision/Problem; privacy screen (emails, `config.gitAuthors` local-parts, `ban`).
-5. Iterate the prompt on `--limit 25 --project star` until the drop rate is < 25 % and names look consistent; then launch the **full run in the background** (~70–100 min) and finish the docs while it runs. Write `docs/lab/06` section "Extraction" (or a new `06b`).
+5. Iterate the prompt on `--limit 25 --project star` until the drop rate is < 25 % and names look consistent; then launch the **full run in the background** (~70–100 min) and finish the docs while it runs. Write `docs/lab/06` section "Extraction" (or a new `06b`). *(As run: Star isn't indexed, so marvin-base and nexusos stood in. The first prompt already gave 0.8% and 0.4% quote drops, and the full run took 131 min for 1,067 sessions.)*
 
 **Boundaries:** No resolution/merging (Session 9). No UI. Don't run the batch against LM Studio.
 

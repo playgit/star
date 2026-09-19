@@ -15,7 +15,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 5 | Eval harness + quantisation labs | ✅ | `eval/questions.jsonl` (45, validated), `scripts/eval-retrieval.ts`, `scripts/lib/{eval-set,vec-lab}.ts`, `lab:quant`, `lab:mrl`, `docs/lab/05`, `eval/results/` | 4-system table + `--compare`; labs ~4 s each; hybrid recall@10 0.88 vs keyword-doc 0.44 | 2026-09-18 · all gate lines PASS · set validated by Kam · `EMBED_DIMS` kept at 2560 · no deploy (DB unchanged) |
 | 6 | Atlas | ✅ | `scripts/atlas.ts`, `src/lib/atlas/{kmeans,queries,palette}.ts`, `atlas_*` tables, `/atlas` + `AtlasMap`, `--series-1..8`, sync hook, `docs/lab/03` | deterministic re-run; highlight; works on box | 2026-09-19 · all gate lines PASS · code `0d23fd3` deployed + `push:db` · autopilot opus/max |
 | 7 | Graph schema + deterministic build | ✅ | `src/lib/kg/{schema,types,norm}.ts`, tech/shared exports, `build-graph.ts` (deterministic), `kg-overrides.json`, `docs/lab/06` | node/edge counts exact | 2026-09-19 · all gate lines PASS · 1,332 nodes / 2,015 edges · not deployed (no UI) · autopilot opus/high |
-| 8 | Graph extraction | ⬜ | `scripts/extract-graph.ts`, prompt v1 + schema + validators, `kg_raw` full run | drop rate < 25 %; 0 pending; no emails | ~70–100 min Wanda batch in background |
+| 8 | Graph extraction | ✅ | `scripts/extract-graph.ts` (prompt kg-v1 + json_schema), `validateExtraction` + `hasPersonalData` in `norm.ts`, `StoredExtraction`, `chatComplete`, `kg_raw` full run (1,117 rows), note 06 Extraction | quote-drop 1.4 %; 0 pending; `--force --limit 3` = exactly 3; 0 emails | 2026-09-19 · all gate lines PASS · batch 1,067 sessions in 131 min on Wanda, 0 failed · not deployed · autopilot opus/max |
 | 9 | Entity resolution | ⬜ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | |
 | 10 | Graph read API + node pages | ⬜ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | |
 | 11 | GraphView island + `/graph` | ⬜ | `GraphView.tsx`, `graph/actions.ts`, full `/graph`, ego graphs | hover/drag/zoom; Docker build; works on box | |
@@ -28,7 +28,7 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 ## Open items / blockers
 
-- [ ] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
+- [ ] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18, S8 ✓ 2026-09-19. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
 - [ ] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`, and so did S6's `npm i -D umap-js` (regenerated in `node:22-slim` before committing). **Session 11 (`d3-force`)**: regenerate the lockfile in `node:22-slim` right after installing (see the Session 1 log).
 - [ ] **Session 10/11: `--kg-*` hues on a force graph** (found in S6). A force layout interleaves node
   types like a scatter, and the dataviz gates hold for three hues all-pairs. Plan a secondary
@@ -42,7 +42,8 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   9 (the expected hubs), 10 (`findPath('star','wanda-gpu-2')`, `/graph?project=star&depth=2`) and
   12 ("How is Star connected to LM Studio?") name it.
   - **Default:** each of those sessions substitutes a comparable, well-documented project
-    (`nexusos`, `marvin-base`, `transmeet`) and records which one in its log.
+    (`nexusos`, `marvin-base`, `transmeet`) and records which one in its log. *(S8 used marvin-base
+    and nexusos; `--project star` now says why there is no such project.)*
   - **Kam's call:** index Star instead, by removing `star` from `skipEntries` and running
     `npm run sync`. That changes the dashboard's own data, which is a product decision rather than
     a session's.
@@ -72,6 +73,14 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - The copilot is unaffected: it has the catalog and `get_project_brief`.
   - Fixes to consider later: a kind quota for project/knowledge cards, or a boost when a query names a
     project.
+- [ ] **Hostnames on Kam's domain become graph entities** (found in S8, Kam's call, low priority).
+  - `transmeet.kamstar.net` and similar hostnames are extracted as Component or ExternalSystem
+    entities. They are public service aliases, not people. The privacy screen drops names containing
+    a `gitAuthors` local-part (`kam`, `kstar`, `kamst`, `kamstar1`), and `kamstar` isn't one.
+  - Nothing is needed to keep them. To drop them, add the names (or `ExternalSystem:<name>`) to `ban`
+    in `config/kg-overrides.json`. `validateExtraction` applies `ban` to new extractions only. For the
+    kg-v1 rows already stored, resolution would have to filter by `ban` too; Session 9's prompt lists
+    only `merge`, `split` and `retype`.
 - [ ] Study cadence (Kam, not a session task): after each of Sessions 1–6, do the new note's Predict → Try → Quiz before starting the next session; use its "Walk me through it" prompt in a fresh Claude session when something is fuzzy. See `PLAN.md` §4 "The learning layer".
 
 ## Session log
@@ -644,3 +653,91 @@ Runtime: opus/high (autopilot attempt 1)
 - **Session 10**: read-only opens never run `initKgSchema`. Queries must tolerate missing kg tables
   until a `push:db` ships them, as the atlas queries do.
 
+### Session 8: Graph extraction (✅ 2026-09-19)
+
+Summary: `.planning/sessions/2026-09-19-graph-extraction-wanda.md`. One commit (code, docs, this log).
+No deploy and no `push:db`: there is no graph UI yet, and the local star.db holds the 1,117 `kg_raw` rows.
+Runtime: opus/max (autopilot attempt 1)
+
+**What landed**
+
+- **`scripts/extract-graph.ts`** (`npm run graph:extract`), prompt `kg-v1`.
+  - The system prompt's relation lines are rendered from `REL_PAIRS`. The request is a strict
+    `response_format: json_schema` with `max_tokens` 2000, and a reply that doesn't parse is asked
+    once more at 4000.
+  - It has a resumable worklist, progress with an ETA, and a drop report.
+  - Flags: `--session`, `--stats` (offline), `--dry-run`, `--force`, `--no-schema` (which adds a
+    `SHAPE` line).
+  - Guards: a VPN preflight, and a refusal of more than 25 sessions against a local URL.
+- **`validateExtraction` + `hasPersonalData`** (`src/lib/kg/norm.ts`, pure). It stores a
+  `StoredExtraction` (`types.ts`): kept entities and relations (with `field`, and `was` on
+  downgrades), the dropped relations and why, and stats.
+- **`chatComplete`** in the shared client. `chatOnce` delegates to it, and its request bodies were
+  verified byte-identical.
+- `lab:kg-norm`: 37 cases.
+- Docs: note 06 has its Extraction parts in all six sections, with 3 new glossary terms. CLAUDE.md
+  and the README carry the commands and the gotcha.
+
+**Gate**
+
+| Check | Result |
+|---|---|
+| `--dry-run --limit 1 --project star` | explains "Star doesn't index itself". The stand-in `--project marvin-base` prints a sane prompt ✓ |
+| `--limit 25` on Wanda | marvin-base 25 in 4.0 min, nexusos 25 in 3.2 min, 0 failed ✓ |
+| 5 rows inspected (212, 224, 226, 259, 265) | real entities and verbatim quotes; no people, even in "People Page CRUD" (265) ✓ |
+| Quote-drop rate | **1.4%**: `SUM(dropped_relations)` 150 of 10,842 proposed, over 1,117 rows ✓ |
+| `json LIKE '%@%'` | 45 rows, **0 emails**. All explained: npm scopes, decorators, CSS at-rules, versions, a Mattermost bot handle, a sample `@bob` in a bug report ✓ |
+| Author names | 0 author words in any entity name or description; 1 entity and 8 relations dropped for privacy ✓ |
+| Re-run | "Nothing to extract: 1,117 sessions have a kg-v1 row. pending=0" ✓ |
+| `--force --limit 3` | re-asked exactly 73, 74 and 372; the other 1,114 rows are byte-identical to the snapshot ✓ |
+| `npx tsc --noEmit && npm run lint` | clean ✓ |
+
+**Batch:** 1,067 sessions in 130.8 min at concurrency 8, 0 failures. 1,804,001 prompt + 1,155,144
+completion tokens, about 147 completion tokens/s. The full table (with iteration rows and re-asks)
+holds 1,884,865 + 1,209,544 tokens.
+
+**Deviations from PLAN.md / the prompt** (PLAN §1, §2 and §5 now carry the facts)
+
+1. **Stand-ins for `star`**: marvin-base and nexusos (the open item's default).
+2. **131 min, not 70–100.** The model decodes at 15–18 tok/s per request, and concurrency stayed at
+   8 because Wanda is shared.
+3. **No prompt iteration was needed**: 0.8% and 0.4% quote drops on the first pass. Two ideas were
+   measured and rejected: a compact-JSON instruction (ignored under the grammar) and a "projects named
+   in this log" hint (project names match generic words: "management", "claude.md", "network").
+4. **`kg_raw.json` is the validated reply**, with `dropped`, `stats` and `was`, rather than the raw
+   text. The schema comment is updated. `dropped_relations` counts quote failures only.
+5. **Additions beyond the prompt:**
+   - the flags `--session` and `--stats`;
+   - the preflight and the local-URL guard;
+   - the privacy screen also covers `user@host`, credential-shaped tokens (incl. `hf_…`) and quotes;
+   - an npm-scope `@` is stripped from names;
+   - the current project's name or slug resolves to the Project;
+   - leftover input budget goes back to cut sections;
+   - the title is sent as a quote field.
+6. **`--no-schema` `SHAPE` fix.** Try 5 found that without the schema the model names the relation
+   `type`, so every relation fell to RELATES_TO. The kg-v1 (schema) prompt was verified unchanged,
+   so there was no version bump.
+
+**Findings for later sessions**
+
+- **Session 9:**
+  - **Downgrades.** 944 (8.9%) were kept as RELATES_TO with `was`. The main ones are USES
+    Component→Concept (183), DEPENDS_ON Component→Concept (93), USES Project→Concept (93), PART_OF
+    Project→Component (81, the direction reversed) and DECIDED Project→Concept (80, a decision typed
+    as a Concept). Widening `REL_PAIRS` or retyping needs no re-extraction.
+  - **Surface variants.** Some names get different keys, e.g. "Node Intake page" (32 sessions) and
+    "NodeIntakePage" (28). Some projects are typed as something else ("sovereign-translate" as a
+    Technology).
+  - **Technology names.** 45% of them are off the labels: Playwright 96, vLLM 33, Prisma 22,
+    LiteLLM 19, Traefik 18, Caddy 14, k3s 12. A model is typed as a Technology ("qwen3.8-27b").
+  - **Names with `@`** (`@dnd-kit`, "Use @tailwindcss/vite plugin") must be cleaned before the gate's
+    `name LIKE '%@%'` check.
+  - The input is 11,374 entities and 10,649 relations, about 10 of each per session.
+- **Session 10:** 61 kept quotes mention "Kam" in verbatim session text; they are not entities. The
+  `kamstar.net` hostnames are an open item.
+- **Session 12:**
+  - With nothing pending, `graph:extract` makes no network call and ends `pending=0`. Each new session
+    costs about 7 s at concurrency 8, and a cold full run about 2¼ h. The sync gate should count
+    first (`--dry-run`'s last line).
+  - A re-ask isn't deterministic: session 73 gave 10 relations, then 12, at temperature 0.1.
+- **Untested:** `--no-schema` against LM Studio itself; it was run on Wanda only.

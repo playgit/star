@@ -18,7 +18,7 @@ wrote it.
 | 02 | [Hybrid search and RRF](02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, chunk → parent grouping, provenance, degradation; similar items (card vs centroid), the copilot's retrieval | Sessions 3–4 | ✓ |
 | 03 | [The atlas](03-atlas.md) | dimensionality reduction, UMAP and what it keeps, seeding, k-means++, clustering in 2D vs 2,560-d, LLM cluster labels, map colouring | Session 6 | ✓ |
 | 05 | [Eval and quantisation](05-eval-and-quantization.md) | the eval set; hit@k, recall@k, MRR; paired bootstrap intervals; int8 and binary vectors, rescoring, Matryoshka truncation; the `EMBED_DIMS` decision | Session 5 | ✓ |
-| 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction and reading the graph to come | Sessions 7, 8, 11 | Session 7 part ✓ |
+| 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction with structured output, quote verification and drop rates; reading the graph to come | Sessions 7, 8, 11 | Sessions 7–8 parts ✓ |
 | 07 | Entity resolution | canonical keys, union-find, embedding merges, thresholds | Session 9 | planned |
 | 08 | GraphRAG | graph context for retrieval, graph tools for the copilot | Session 12 | planned |
 | 09 | LoRA | synthetic data, RAFT, MLX fine-tuning, four-arm eval | Sessions 13–14 | planned |
@@ -44,7 +44,11 @@ npm run atlas [-- --cluster-space hd --clusters N --seed N --labels none --level
                      #   each neighbourhood the map kept (writes the atlas tables: use a scratch copy)
 npm run graph:build  # the knowledge graph's deterministic layer: project/tech/knowledge/session nodes and
                      #   the edges the DB already knows; prints counts and self-checks (offline, ~40 ms)
-npm run lab:kg-norm [-- "Name" Type]   # normName / canonicalKey / verifyQuote cases (pure, no DB)
+npm run lab:kg-norm [-- "Name" Type]   # normName / canonicalKey / verifyQuote / privacy / validator cases (pure)
+npm run graph:extract -- --dry-run --session ID   # the extraction prompt for one session (no network)
+npm run graph:extract -- --stats     # over every kg_raw row: quote-drop rate, downgrades, types, tokens (offline)
+npm run graph:extract [-- --limit N --project slug --force --no-schema]
+                     # ask Wanda's qwen3.8-27b for entities + quoted relations → kg_raw (resumable)
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
@@ -56,7 +60,9 @@ questions once and caches them in `eval/.cache/`. After that, `eval`, `lab:quant
 offline and only read the DB. Build a what-if index (fewer sections, fewer dimensions) on a
 scratch copy through `STAR_DB_PATH`, never on `data/star.db` (note 05, Try 3). The same goes for
 `atlas` experiments: the map itself is offline, but a run rewrites the atlas tables, and naming the
-clusters calls Wanda (`--labels none` doesn't).
+clusters calls Wanda (`--labels none` doesn't). `graph:extract` asks Wanda's chat model, not the
+embedder. Its `--dry-run` and `--stats` are offline, but `--force` overwrites `kg_raw` rows, and each
+one costs about a minute of GPU time to ask again.
 
 ## How to study
 
@@ -223,3 +229,15 @@ Grows with every note.
   node without any judgement call (`canonicalKey` in `src/lib/kg/norm.ts`).
 - **Degree**: a node's number of distinct neighbours. Here only edges between entity nodes count, so
   a project's sessions don't inflate it.
+- **Structured output (constrained decoding)**: making a model's reply fit a format by construction.
+  The server turns a JSON schema into a grammar and, at each step, masks the tokens that would break
+  it, so the reply always parses and enum fields hold only allowed words. It fixes the shape, not
+  the truth (`response_format: json_schema` in `scripts/extract-graph.ts`, note 06).
+- **Quote verification**: checking that the evidence a model cites is really in the source. Here
+  every extracted relation carries a verbatim quote, and `verifyQuote` (`src/lib/kg/norm.ts`) looks
+  for it after normalising both sides: a substring, or ≥ 80% of the quote's words in order inside one
+  window. A relation whose quote isn't found is dropped, and the drop rate is extraction's quality
+  number.
+- **Prompt version**: a label stored with every LLM output (`kg_raw.prompt_version`, `kg-v1`) that
+  says which prompt made it. Outputs from different prompts aren't comparable, so changing the prompt
+  means bumping the version, and the resumable worklist then re-asks everything.

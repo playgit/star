@@ -83,7 +83,7 @@ export function relAllows(rel: LlmRel, src: EntityType, dst: EntityType): boolea
 /** Types whose canonical key is scoped to a project (`Component:<slug>/<name>`). */
 export const PROJECT_SCOPED: readonly NodeType[] = ["Component", "Decision", "Problem"];
 
-// --- extraction (Session 8 writes these into kg_raw.json) ------------------------------------
+// --- extraction (scripts/extract-graph.ts writes StoredExtraction into kg_raw.json) -----------
 
 export interface RawEntity {
   name: string;
@@ -102,6 +102,55 @@ export interface RawRelation {
 export interface RawExtraction {
   entities: RawEntity[];
   relations: RawRelation[];
+}
+
+/** A relation that survived `validateExtraction` (src/lib/kg/norm.ts). */
+export interface VerifiedRelation extends RawRelation {
+  /** The input section the quote was found in: title, headline, summary, decisions or remaining_work. */
+  field: string;
+  /** The relation the model gave when its (src, dst) types didn't fit it, so it was kept as RELATES_TO. */
+  was?: LlmRel;
+}
+
+/** Why the validator dropped a relation the model proposed. */
+export type RelationDropReason = "quote" | "endpoint" | "self" | "duplicate" | "privacy" | "limit" | "invalid";
+/** Why it dropped an entity. */
+export type EntityDropReason = "privacy" | "invalid" | "duplicate" | "unanchored" | "limit";
+
+/**
+ * A dropped relation, kept for inspection (a relation that failed the quote check shows the
+ * quote and its best score). Privacy drops are counted but never stored.
+ */
+export interface DroppedRelation {
+  src: string;
+  rel: string;
+  dst: string;
+  quote: string;
+  why: Exclude<RelationDropReason, "privacy">;
+  /** verifyQuote's score, for quote drops. */
+  score?: number;
+}
+
+export interface ExtractionStats {
+  /** What the model returned, before any check. */
+  entitiesIn: number;
+  relationsIn: number;
+  entitiesKept: number;
+  relationsKept: number;
+  droppedRelations: Partial<Record<RelationDropReason, number>>;
+  droppedEntities: Partial<Record<EntityDropReason, number>>;
+  /** Relations whose (src, dst) types didn't fit their rel, kept as RELATES_TO. */
+  downgraded: number;
+  /** Entities made from a relation endpoint the reply didn't list, typed from REL_PAIRS. */
+  created: number;
+}
+
+/** One `kg_raw.json`: the validated reply Session 9 builds from, plus what was dropped and why. */
+export interface StoredExtraction {
+  entities: RawEntity[];
+  relations: VerifiedRelation[];
+  dropped: DroppedRelation[];
+  stats: ExtractionStats;
 }
 
 // --- reading the graph (Sessions 10–12) -------------------------------------------------------

@@ -24,6 +24,10 @@ npm run embed      # chunk + embed pending chunks via Wanda (resumable; --plan /
 npm run atlas      # the /atlas map: card vectors → exact kNN → UMAP → k-means++ → LLM cluster names
                    #   (seeded; ~4 s + labels; --cluster-space hd / --clusters N / --seed N / --labels none /
                    #   --level chunks / --relabel). Rewrites atlas_* tables: experiment on a scratch STAR_DB_PATH
+npm run graph:extract  # each session → entities + quoted relations → kg_raw via Wanda's qwen3.8-27b (resumable;
+                   #   ~2¼ h cold; --limit N / --project slug / --since D / --session ID / --force / --dry-run /
+                   #   --stats / --no-schema). Not in `npm run sync` yet (Session 12 gates it)
+npm run graph:build    # rebuild the kg_* tables (not kg_raw) from the DB + config (deterministic, offline, ~40 ms)
 npm run push:db    # ship freshly-enriched data/star.db to the devserver + reload
 
 npm run deploy     # push code → devserver internal remote → rebuild container
@@ -39,6 +43,7 @@ npm run lab:cosine # learning lab (docs/lab/): cosine by hand vs sqlite-vec; the
 npm run lab:chunks # learning lab: chunk counts, splits, storage maths (offline, read-only)
 npm run lab:quant  # learning lab: float32 vs int8 vs binary (+ rescoring) on scratch vec0 copies (read-only)
 npm run lab:mrl    # learning lab: Matryoshka truncation 1024/512/256/128 — recall, score drift, size
+npm run lab:kg-norm # graph name keys, verifyQuote, the privacy screen, validateExtraction (pure, no DB)
 ```
 
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
@@ -82,6 +87,10 @@ The atlas is `scripts/atlas.ts` (exact kNN over the card vectors → `umap-js` �
 `src/lib/atlas/kmeans.ts` → LLM names) writing `atlas_points` / `atlas_clusters`; `/atlas` reads them via
 `src/lib/atlas/queries.ts` and draws a canvas island (`src/components/atlas/AtlasMap.tsx`) whose colours
 `src/lib/atlas/palette.ts` decides server-side (note `docs/lab/03`).
+The knowledge graph lives in `kg_*` tables (`src/lib/kg/`, note `docs/lab/06`). `scripts/build-graph.ts`
+builds the nodes and edges the DB and config already know. `scripts/extract-graph.ts` asks Wanda's
+`qwen3.8-27b` for each session's entities and quoted relations, checks them with `validateExtraction`
+(`src/lib/kg/norm.ts`) and stores the result in `kg_raw`, which Session 9's resolution turns into nodes.
 The copilot's `search_sessions` / `search_knowledge` call `search()` in hybrid mode
 (`src/lib/copilot/tools.ts`, where `runTool` is async). `similarItems` (the detail pages'
 `SimilarBlock`, the copilot's `find_similar`) is a card-to-card KNN read from the DB, with no
@@ -90,7 +99,8 @@ scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio
 
 **Shared LLM plumbing** (`src/lib/llm/`, used by scripts and the Next server alike):
 - `client.ts` is the one OpenAI-compatible client: `postJson`, `withRetry`, `pool`, `chatOnce`,
-  `embedBatch`. These are enrich's retry semantics, factored out.
+  `chatComplete` (the same call, returning `usage` and `finish_reason` and taking extra body fields such
+  as `response_format`), `embedBatch`. These are enrich's retry semantics, factored out.
 - `config.ts` resolves embeddings via `getEmbedConfig`: `EMBED_URL` / `EMBED_MODEL` /
   `EMBED_API_KEY` / `EMBED_DIMS` / `EMBED_BATCH` / `EMBED_CONCURRENCY` env, then the
   `embeddings` block in `config/portfolio.json`, then the copilot's URL and key. It also
@@ -220,6 +230,27 @@ the model resolves names without a tool round.
   (`CLASH` / `FLOOR` in `src/lib/atlas/palette.ts`, computed from the hexes — recompute them if a
   `--series-N` changes). Focus modes use one colour against `--cell-0`; search hits are ringed in
   `--ink`, because `--accent` is also `--series-1`'s blue.
+- **Graph extraction runs on Wanda, never on LM Studio, and `PROMPT_VERSION` is its key.**
+  - The worklist is the sessions without a `kg_raw` row for the current `PROMPT_VERSION` (`"kg-v1"`
+    in `scripts/extract-graph.ts`). So bumping it re-extracts *every* session, which takes about
+    2¼ hours at concurrency 8. Bump it whenever the prompt or schema changes, and never edit either
+    without a bump, or the rows stop being comparable.
+  - The request is `qwen3.8-27b` with `response_format: json_schema` (strict), thinking off,
+    `max_tokens` 2000 (re-asked once at 4000 when a reply doesn't parse), and a 180 s timeout under
+    the gateway's 200 s.
+  - The script refuses more than 25 sessions against a local URL: LM Studio is for prompt iteration
+    only. Use `--no-schema` there, since the QAT Gemma degenerates under `json_schema`. That mode spells
+    the JSON shape out in the prompt (`SHAPE`): without it the model names the relation `type`, not
+    `rel`.
+  - `kg_raw.json` holds the *validated* reply: kept entities and relations (each with its quote's
+    `field`, and `was` when a type-pair mismatch downgraded it to RELATES_TO), the dropped relations
+    with the reason, and stats. `dropped_relations` counts quote failures only.
+    `npm run graph:extract -- --stats` gives the batch's drop rates offline.
+  - Privacy drops (emails, `user@host`, credential-shaped tokens, names containing a `gitAuthors`
+    local-part, `ban`) are counted, never stored. So `kg_raw` has no email. The `@`s it does hold (45
+    rows) are npm scopes, decorators, CSS at-rules, versions, a bot handle and a sample `@bob` from a
+    bug report. Most sit in quotes, but a few are in entity names (`@dnd-kit`, "Use @tailwindcss/vite
+    plugin"), so display names need cleaning before a `name LIKE '%@%'` check can pass.
 
 ## Deployment (devserver)
 

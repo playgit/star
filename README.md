@@ -44,7 +44,14 @@ npm run embed -- --rebuild           # after changing EMBED_MODEL / EMBED_DIMS
 npm run atlas                        # rewrites atlas_points + atlas_clusters; names changed clusters via Wanda
 npm run atlas -- --cluster-space hd --clusters 16 --labels none   # experiments: use a scratch STAR_DB_PATH
 
-# 5. Run the dashboard
+# 5. The knowledge graph: LLM extraction into kg_raw (Wanda qwen3.8-27b, resumable; the first full run
+#    takes hours), then the build (deterministic layer today; entity resolution lands in Session 9)
+npm run graph:extract                # every session without a kg_raw row for the current PROMPT_VERSION
+npm run graph:extract -- --dry-run --session 212   # print the prompt for one session (no network)
+npm run graph:extract -- --stats     # quote-drop rate, types, Technology labels, tokens (no network)
+npm run graph:build                  # rebuild the kg_* tables from the DB + config (offline, ~40 ms)
+
+# 6. Run the dashboard
 npm run dev                          # http://localhost:3000
 
 # Search from the terminal: the /search engine with each hit's BM25 rank, vector rank and RRF score
@@ -61,6 +68,7 @@ npm run lab:cosine                   # embed 6 sentences; cosine by hand vs sqli
 npm run lab:chunks                   # chunk distribution, splits, storage maths (offline, read-only)
 npm run lab:quant                    # float32 vs int8 vs binary (+ rescoring) on scratch copies of the index
 npm run lab:mrl                      # Matryoshka truncation: recall, score drift and size at 1024/512/256/128
+npm run lab:kg-norm                  # graph name keys, quote checks, the privacy screen, the extraction validator
 ```
 
 Re-run `ingest` any time — it upserts by file path, prunes sessions whose files vanished, and

@@ -68,17 +68,17 @@ export const KG_DDL = `
   CREATE INDEX IF NOT EXISTS idx_kg_mentions_node ON kg_mentions(node_id);
   CREATE INDEX IF NOT EXISTS idx_kg_mentions_session ON kg_mentions(session_id);
 
-  -- The LLM's reply per session, kept verbatim so the graph can be rebuilt without re-asking.
-  -- graph:build never deletes these.
+  -- The LLM's reply per session (scripts/extract-graph.ts), checked against the session's text,
+  -- so the graph can be rebuilt without re-asking. graph:build never deletes these.
   CREATE TABLE IF NOT EXISTS kg_raw (
     session_id INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     prompt_version TEXT NOT NULL,
-    model TEXT,
-    json TEXT,
+    model TEXT,                      -- NULL: too little text to ask, stored empty
+    json TEXT,                       -- StoredExtraction: kept entities + relations, dropped relations, stats
     input_chars INTEGER,
     prompt_tokens INTEGER,
     completion_tokens INTEGER,
-    dropped_relations INTEGER NOT NULL DEFAULT 0,
+    dropped_relations INTEGER NOT NULL DEFAULT 0, -- relations whose quote failed verifyQuote
     extracted_at TEXT
   );
 
