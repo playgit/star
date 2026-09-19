@@ -1,7 +1,7 @@
 ---
 slug: the-copilot
 title: The copilot
-order: 5
+order: 6
 ---
 
 ## What the copilot can do

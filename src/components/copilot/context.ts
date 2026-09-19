@@ -54,6 +54,12 @@ export function describePage(pathname: string, entity: PageEntity | null): PageD
       context:
         "the search page (hybrid keyword + semantic search over sessions, projects and knowledge docs); use search_sessions / search_knowledge.",
     };
+  if (pathname === "/atlas")
+    return {
+      label: "Atlas",
+      context:
+        "the atlas page: a 2D map of every session, project and knowledge doc placed by meaning (UMAP over the embeddings), grouped into labelled k-means clusters; use search_sessions / find_similar / search_help.",
+    };
   if (pathname === "/")
     return { label: "Overview", context: "the portfolio overview page (stats + contribution graph); use get_stats." };
 

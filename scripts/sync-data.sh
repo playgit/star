@@ -5,6 +5,7 @@
 #   2 enrich          LLM pass via LM Studio      — SKIPPED when nothing is pending
 #   3 knowledge:sync  load knowledge/**/*.md into the DB
 #   4 embed           chunk + embed via Wanda     — SKIPPED when nothing is pending
+#     atlas           re-map the portfolio (UMAP + k-means + labels) — only after embed ran
 #   5 push:db         rsync the enriched star.db to the devserver + reload
 #
 # Two entry points, one implementation: `npm run sync` from a terminal, or
@@ -181,7 +182,6 @@ if PLAN_OUT="$(npm run --silent embed -- --plan 2>&1)"; then
     if [ "${HTTP_CODE}" = "200" ]; then
       echo "  OK - Wanda answering at ${EMBED_BASE}"
       if npm run --silent embed; then
-        # shellcheck disable=SC2034  # for later steps that build on fresh vectors
         EMBED_RAN=1
       else
         echo "  WARN embed failed (above) - pushing what is indexed so far." >&2
@@ -204,6 +204,20 @@ else
   echo "> [4/5] WARN embed --plan failed - skipping embeddings; pushing anyway:" >&2
   printf '%s\n' "${PLAN_OUT}" | sed 's/^/        /' >&2
   EMBED_BEHIND="embed --plan failed (see the warning above)"
+fi
+
+# --- 4b. Atlas (only when fresh vectors landed, or there is no map yet) ----------
+# The map is rebuilt from the card vectors (a few seconds, seeded). Unchanged
+# vectors would give the same map, so it waits for step 4 to embed something. It
+# asks the copilot's chat endpoint (Wanda, which embed just reached) to name the
+# clusters that changed; unchanged ones keep their names. A failure only warns:
+# the previous map ships.
+ATLAS_POINTS="$(sqlite3 "${LOCAL_DB}" "SELECT COUNT(*) FROM atlas_points;" 2>/dev/null || echo 0)"
+if [ "${EMBED_RAN}" -eq 1 ] || [ "${ATLAS_POINTS:-0}" -eq 0 ]; then
+  echo "> [4/5] Re-mapping the atlas ..."
+  if ! npm run --silent atlas; then
+    echo "  WARN atlas failed (above) - pushing the previous map." >&2
+  fi
 fi
 echo
 

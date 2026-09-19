@@ -215,6 +215,30 @@ function initSchema(db: Database.Database) {
 
   -- rowid = chunks.id, like the other contentless FTS tables
   CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(text, section, content='');
+
+  -- The atlas (scripts/atlas.ts): every card chunk (or every chunk, with --level chunks) placed on
+  -- a 2D map by UMAP and grouped by k-means. Rewritten wholesale on each run; the runtime only reads.
+  CREATE TABLE IF NOT EXISTS atlas_points (
+    chunk_id INTEGER PRIMARY KEY,    -- chunks.id when the map was built
+    kind TEXT NOT NULL,              -- 'session' | 'project' | 'knowledge'
+    ref_id INTEGER NOT NULL,         -- the parent row's id
+    project_id INTEGER,              -- owning project; NULL for portfolio-wide knowledge docs
+    x REAL NOT NULL,                 -- map position, both axes in [0, 1]
+    y REAL NOT NULL,
+    cluster_id INTEGER NOT NULL      -- atlas_clusters.id
+  );
+  CREATE INDEX IF NOT EXISTS idx_atlas_points_ref ON atlas_points(kind, ref_id);
+
+  CREATE TABLE IF NOT EXISTS atlas_clusters (
+    id INTEGER PRIMARY KEY,          -- 0 = the largest cluster
+    label TEXT NOT NULL,             -- ≤ 4 words, written by an LLM from the points nearest the centre
+    description TEXT,                -- ≤ 20 words
+    cx REAL NOT NULL,                -- the centroid on the map, where the label is drawn
+    cy REAL NOT NULL,
+    size INTEGER NOT NULL,
+    model TEXT,                      -- what wrote the label ('fallback' when no LLM answered)
+    generated_at TEXT NOT NULL
+  );
   `);
 
   if (vecLoaded) createVecTable(db, getEmbedConfig().dims);

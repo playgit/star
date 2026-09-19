@@ -16,7 +16,7 @@ wrote it.
 |---|---|---|---|---|
 | 01 | [Embeddings and chunking](01-embeddings-and-chunking.md) | vectors, cosine, instruct prefix, Matryoshka, sqlite-vec; context headers, card chunks, hash reconcile | Sessions 1–2 | ✓ |
 | 02 | [Hybrid search and RRF](02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, chunk → parent grouping, provenance, degradation; similar items (card vs centroid), the copilot's retrieval | Sessions 3–4 | ✓ |
-| 03 | The atlas | UMAP, k-means, cluster labelling | Session 6 | planned |
+| 03 | [The atlas](03-atlas.md) | dimensionality reduction, UMAP and what it keeps, seeding, k-means++, clustering in 2D vs 2,560-d, LLM cluster labels, map colouring | Session 6 | ✓ |
 | 05 | [Eval and quantisation](05-eval-and-quantization.md) | the eval set; hit@k, recall@k, MRR; paired bootstrap intervals; int8 and binary vectors, rescoring, Matryoshka truncation; the `EMBED_DIMS` decision | Session 5 | ✓ |
 | 06 | Knowledge graphs | schema, deterministic edges, LLM extraction, reading the graph | Sessions 7, 8, 11 | planned |
 | 07 | Entity resolution | canonical keys, union-find, embedding merges, thresholds | Session 9 | planned |
@@ -39,6 +39,9 @@ npm run eval [-- --rrf-k K --weights 1,1 --depth N --compare eval/results/<file>
                      # the 45-question eval: four systems, hit@k / recall@k / MRR, paired intervals, deltas
 npm run lab:quant    # float32 vs int8 vs binary (+ rescoring) on scratch copies of the index
 npm run lab:mrl      # Matryoshka truncation to 1024/512/256/128: recall, score drift, Similar block, size
+npm run atlas [-- --cluster-space hd --clusters N --seed N --labels none --level chunks]
+                     # the /atlas map: exact kNN → UMAP → k-means++ → LLM labels; prints how much of
+                     #   each neighbourhood the map kept (writes the atlas tables: use a scratch copy)
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
@@ -48,7 +51,9 @@ touches the index. `search` needs Wanda for its semantic and hybrid modes only. 
 back to keyword search and says so. Keyword mode and `--similar` work offline. `eval` embeds its
 questions once and caches them in `eval/.cache/`. After that, `eval`, `lab:quant` and `lab:mrl` run
 offline and only read the DB. Build a what-if index (fewer sections, fewer dimensions) on a
-scratch copy through `STAR_DB_PATH`, never on `data/star.db` (note 05, Try 3).
+scratch copy through `STAR_DB_PATH`, never on `data/star.db` (note 05, Try 3). The same goes for
+`atlas` experiments: the map itself is offline, but a run rewrites the atlas tables, and naming the
+clusters calls Wanda (`--labels none` doesn't).
 
 ## How to study
 
@@ -145,9 +150,10 @@ Grows with every note.
 - **Item-to-item similarity (similar items)**: a KNN whose query is a stored vector instead of an
   embedded question: "what is nearest to *this* session?". It needs no embedding call. On every
   session and project page, and behind the copilot's `find_similar` (`similarItems`).
-- **Centroid**: the mean of a set of vectors, rescaled to unit length. As a query it stands for
-  everything an item says (all its chunks) rather than its card alone, and it can prefer a
-  different neighbour (note 02, Try 5).
+- **Centroid**: the mean of a set of vectors. For similar items it is rescaled to unit length and
+  stands, as a query, for everything an item says (all its chunks) rather than its card alone, and it
+  can prefer a different neighbour (note 02, Try 5). In k-means it is a cluster's centre, the mean of
+  its members, and the atlas draws each cluster's name at its centroid on the map.
 - **Eval set (relevance judgements)**: questions paired with the items that answer them
   (`eval/questions.jsonl`). The expected sets were found by reading the data, not by running the
   systems under test. An item nobody judged counts as a miss even when it would help, so every eval
@@ -174,3 +180,28 @@ Grows with every note.
 - **vec0 `chunk_size`**: how many vector slots vec0 allocates at a time per partition (1,024 by
   default). It costs no accuracy. With 256-slot blocks the index shrinks from 80 MB to 60 MB,
   because fewer slots sit empty.
+- **Dimensionality reduction**: placing high-dimensional points (here 2,560-d vectors) in few
+  dimensions (here 2) while keeping some of their structure. Something is always lost, so every method
+  chooses what to keep. PCA keeps the directions of greatest variance; UMAP and t-SNE keep
+  neighbourhoods.
+- **UMAP (Uniform Manifold Approximation and Projection)**: builds a weighted graph of each point's
+  nearest neighbours, then lays it out in 2D by pulling neighbours together and pushing random pairs
+  apart. It keeps local structure (here 47% of each point's 15 nearest survive, against 1% at random)
+  and makes no promise about far distances (rank correlation 0.34). Seeded here, so a re-run gives the
+  same map (`scripts/atlas.ts`, note 03).
+- **k-means**: splits points into k clusters by alternating two steps until nothing moves (Lloyd's
+  algorithm): assign each point to its nearest centre, then move each centre to the mean of its points.
+  It reaches a local optimum that depends on the starting centres.
+- **k-means++**: a way to choose k-means' starting centres. The first is picked at random; each later
+  one with probability proportional to its squared distance from the nearest centre so far, which
+  spreads them out. The atlas also keeps the best of 10 runs (`src/lib/atlas/kmeans.ts`).
+- **Inertia**: k-means' objective, the sum of each point's squared distance to its cluster's centre.
+  Lower is tighter. It only compares runs in the same space with the same k, and it always falls as k
+  grows, so it can't choose k by itself.
+- **Neighbourhood preservation**: the share of each point's k nearest neighbours in the original space
+  that are also among its k nearest after a reduction, averaged over the points. `npm run atlas` prints
+  it for k = 15.
+- **Map colouring**: colouring regions so that no two regions that touch share a colour, as on a
+  political map. The atlas uses it to show 13 clusters with 8 hues: only touching clusters need hues a
+  reader can tell apart, and the drawn labels carry each cluster's name (`assignClusterSlots` in
+  `src/lib/atlas/palette.ts`).

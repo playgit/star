@@ -31,5 +31,5 @@ view of delivered work — there is nothing to edit inside Star itself.
 The **Overview** (`/`) shows headline stats and a contribution graph. **Projects**
 (`/projects`) lists and filters projects. **Technologies** (`/tech`) ranks tools by usage.
 **Search** (`/search`) finds sessions, projects and knowledge docs by keyword and by meaning.
-Every project, session, and date has its own detail page; session and project pages also list
+The **Atlas** (`/atlas`) maps all of them by meaning, in named regions. Every project, session, and date has its own detail page; session and project pages also list
 the most similar work.

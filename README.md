@@ -40,7 +40,11 @@ npm run embed -- --dry-run           # change nothing; list what would be embedd
 npm run embed -- --kind session --ref 635 --dry-run   # one parent's chunks
 npm run embed -- --rebuild           # after changing EMBED_MODEL / EMBED_DIMS
 
-# 4. Run the dashboard
+# 4. The atlas: card vectors → exact kNN → UMAP (seeded) → k-means++ → LLM cluster labels (a few seconds)
+npm run atlas                        # rewrites atlas_points + atlas_clusters; names changed clusters via Wanda
+npm run atlas -- --cluster-space hd --clusters 16 --labels none   # experiments: use a scratch STAR_DB_PATH
+
+# 5. Run the dashboard
 npm run dev                          # http://localhost:3000
 
 # Search from the terminal: the /search engine with each hit's BM25 rank, vector rank and RRF score
@@ -106,7 +110,10 @@ If the numbers differ, run `ingest`.
    (card) and knowledge doc (one chunk per `##` section) with `src/lib/chunking.ts`, reconciles the
    `chunks` table by key and text hash, and embeds only what is new or changed into sqlite-vec's
    `vec_chunks` (Wanda's `qwen3-embedding-4b`, 2,560 dims).
-4. **The app** reads the DB directly via server components (`src/lib/queries.ts`). Search goes
+4. **`scripts/atlas.ts`** maps the card vectors (one per session, project and knowledge doc) onto a
+   plane: exact nearest neighbours, UMAP (`umap-js`, seeded), k-means++ on the map, and a name per
+   cluster from the copilot's chat model. It writes `atlas_points` and `atlas_clusters`.
+5. **The app** reads the DB directly via server components (`src/lib/queries.ts`). Search goes
    through `src/lib/search.ts`, which runs BM25 over `chunks_fts` and a KNN over `vec_chunks`, fuses
    them with reciprocal-rank fusion and groups the chunks back to their sessions, projects and
    knowledge docs. When semantic search is unavailable it falls back to keyword search with a notice.
@@ -124,6 +131,9 @@ If the numbers differ, run `ingest`.
 - `/search` — hybrid (keyword + semantic, RRF), semantic or keyword search over sessions, projects
   and knowledge docs; kind and project filters; provenance badges on each hit (`BM25 #3`,
   `VEC #1 (0.81)`, `RRF 0.0325`, `§ decisions`) — see `docs/lab/02-hybrid-search-and-rrf.md`
+- `/atlas` — every session, project and knowledge doc on one 2D map by meaning, in named clusters;
+  colour by cluster, category, month or project, and ring the hits of a search (a canvas island,
+  `src/components/atlas/AtlasMap.tsx`) — see `docs/lab/03-atlas.md`
 - `/tech` — technology usage ranked by session mentions
 
 ## Deployment
@@ -139,7 +149,8 @@ npm run push:db    # DATA: ship a fresh data/star.db + reload  (run after ingest
 ```
 
 Everyday flow to publish new work: `npm run sync`, which runs ingest → enrich → knowledge:sync →
-embed → push:db and skips enrich/embed when nothing is pending. With embeddings the shipped file is
+embed → atlas → push:db and skips enrich/embed when nothing is pending (and the atlas when nothing
+was embedded). With embeddings the shipped file is
 ~110 MB (it was ~12 MB), about 80 MB of which is vectors.
 
 The container (`docker-compose.yml`, a `next build --output standalone` image) opens the DB

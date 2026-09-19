@@ -8,7 +8,7 @@ Next.js UI. Read `README.md` for the full architecture and page map.
 ## Commands
 
 ```bash
-npm run sync       # ★ THE BUTTON: ingest → enrich → knowledge:sync → embed → push:db (see below)
+npm run sync       # ★ THE BUTTON: ingest → enrich → knowledge:sync → embed → atlas → push:db (see below)
 npm run dev        # dashboard on http://localhost:3000
 npm run lint       # eslint
 npx tsc --noEmit   # typecheck
@@ -21,6 +21,9 @@ npm run knowledge:stale  # which project briefs have fallen behind the sessions 
 npm run knowledge:push   # knowledge:sync && embed && push:db — the /build-knowledge finisher
 npm run embed      # chunk + embed pending chunks via Wanda (resumable; --plan / --dry-run / --limit N /
                    #   --kind K [--ref ID] / --force / --rebuild)
+npm run atlas      # the /atlas map: card vectors → exact kNN → UMAP → k-means++ → LLM cluster names
+                   #   (seeded; ~4 s + labels; --cluster-space hd / --clusters N / --seed N / --labels none /
+                   #   --level chunks / --relabel). Rewrites atlas_* tables: experiment on a scratch STAR_DB_PATH
 npm run push:db    # ship freshly-enriched data/star.db to the devserver + reload
 
 npm run deploy     # push code → devserver internal remote → rebuild container
@@ -59,6 +62,9 @@ than the raw chain in three ways worth knowing:
   "Wanda not reachable (VPN?)", the chunks stay pending, the push happens anyway, and a
   closing nudge says embeddings are behind. A failed `--plan` also warns and pushes. Only a
   missing key stops the sync.
+- **It re-maps the atlas only when embed ran** (or when `atlas_points` is empty). Unchanged vectors
+  would give the same map; changed clusters are renamed through the copilot's chat endpoint and
+  unchanged ones keep their names. A failed atlas warns and the previous map ships.
 
 ## Architecture in one breath
 
@@ -72,6 +78,10 @@ server components query via `src/lib/queries.ts`. Search is `src/lib/search.ts`:
 RRF score, section). It falls back to keyword search with a `notice` instead of ever throwing.
 `npm run eval` (`scripts/eval-retrieval.ts`, note `docs/lab/05`) is what tunes it: Session 5 kept
 k = 60, 1:1 weights, depth 60 and 2,560-d float32 vectors on the numbers (PLAN §3).
+The atlas is `scripts/atlas.ts` (exact kNN over the card vectors → `umap-js` → k-means++ in
+`src/lib/atlas/kmeans.ts` → LLM names) writing `atlas_points` / `atlas_clusters`; `/atlas` reads them via
+`src/lib/atlas/queries.ts` and draws a canvas island (`src/components/atlas/AtlasMap.tsx`) whose colours
+`src/lib/atlas/palette.ts` decides server-side (note `docs/lab/03`).
 The copilot's `search_sessions` / `search_knowledge` call `search()` in hybrid mode
 (`src/lib/copilot/tools.ts`, where `runTool` is async). `similarItems` (the detail pages'
 `SimilarBlock`, the copilot's `find_similar`) is a card-to-card KNN read from the DB, with no
@@ -198,7 +208,18 @@ the model resolves names without a tool round.
   so `push:db` now ships ~110 MB.
 - **`tsx` scripts don't load `.env.local`**; only `next dev` does. A script that needs a key
   calls `loadLocalEnv()` from `scripts/lib/env.ts` first (real env wins). Never import it from
-  `src/`.
+  `src/`. They also run as CommonJS (no `"type": "module"`), so there is no top-level `await`: wrap
+  the flow in `main().catch(…)` like `scripts/embed.ts`.
+- **The atlas is rebuilt from scratch, never updated.** UMAP isn't incremental, so a sync that adds
+  sessions can move, rotate or regroup every region; the seed only makes the *same* DB give the same
+  map. Cluster ids are by size (0 = largest). A cluster whose members are ≥ 90% unchanged (Jaccard on
+  chunk ids) keeps its LLM name, which is what makes a no-change re-run free.
+- **Categorical colour is `--series-1..8`, eight on purpose.** The dataviz skill caps categorical hues
+  at 8 and, on a scatter, only 3 stay apart in every pairing. The atlas shows 8–16 clusters with 8 hues
+  by map colouring: only clusters that touch need a pair that passes the validator's gates
+  (`CLASH` / `FLOOR` in `src/lib/atlas/palette.ts`, computed from the hexes — recompute them if a
+  `--series-N` changes). Focus modes use one colour against `--cell-0`; search hits are ringed in
+  `--ink`, because `--accent` is also `--series-1`'s blue.
 
 ## Deployment (devserver)
 
@@ -260,11 +281,13 @@ Gotchas (hard-won — do not rediscover):
 ## Conventions
 
 - Dark-only design; tokens in `src/app/globals.css` (dataviz reference palette — sequential
-  blue ramp `--cell-0..4` for graph cells). Text wears ink tokens, never series colors.
+  blue ramp `--cell-0..4` for graph cells, categorical `--series-1..8` for marks). Text wears ink
+  tokens, never series colors.
 - All pages are server components with `export const dynamic = "force-dynamic"`; hover
   tooltips are CSS-only (`.tip` + `data-tip`) and forms are plain GET forms. Client JS is
   confined to islands dropped into those server pages — the copilot (`src/components/copilot/`)
-  and `InfiniteSessions`. When an island needs more server-rendered rows, have it call a
+  `InfiniteSessions` and the atlas map (`src/components/atlas/AtlasMap.tsx`, which reads its colour
+  tokens once at mount and applies its view with `ctx.setTransform`, never a CSS transform). When an island needs more server-rendered rows, have it call a
   server action that returns **rendered JSX** (see `src/app/latest-actions.ts`) rather than
   JSON: the row component stays a server component and its markdown never crosses to the client.
 - **`.tip` must never carry a `transform`.** A transform makes the element a stacking context,

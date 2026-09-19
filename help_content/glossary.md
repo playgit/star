@@ -1,7 +1,7 @@
 ---
 slug: glossary
 title: Glossary
-order: 6
+order: 7
 ---
 
 ## Project
