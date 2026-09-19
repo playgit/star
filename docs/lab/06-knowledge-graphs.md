@@ -1,7 +1,9 @@
 # 06: Knowledge graphs
 
 > Written in Sessions 7 (schema and the deterministic build) and 8 ("Extraction") of
-> `.planning/embeddings-graph-lora`; Sessions 10–11 add "Reading the graph". Lab: `npm run graph:build`
+> `.planning/embeddings-graph-lora`; Session 10 adds Try/Quiz on reading the graph back
+> (`src/lib/kg/queries.ts`, `/graph/<id>`); Session 11 adds a "Reading the graph" section for the
+> interactive view. Lab: `npm run graph:build`
 > (`scripts/build-graph.ts`; its deterministic layer alone is offline and takes about 40 ms, and since
 > Session 9 it also resolves `kg_raw`, see note 07), `npm run graph:extract` (`scripts/extract-graph.ts`,
 > Wanda; `--dry-run` and `--stats` are offline) and `npm run lab:kg-norm`
@@ -203,6 +205,14 @@ are indentation, and an instruction to write it compactly changed nothing.
    Sort them into three groups: real technologies the labels lack (Traefik, k3s), spellings
    Session 9 must fold together (shadcn/ui and shadcn/Radix), and names that aren't technologies.
 
+### Reading the graph
+
+7. **SQLite's neighbourhood.** Find its node id —
+   `sqlite3 data/star.db "SELECT id FROM kg_nodes WHERE canonical_key = 'Technology:sqlite'"` — and open
+   `/graph/<id>` for SQLite. Which project has the most evidenced edges to it? Follow one edge's
+   evidence back to its session and read the quote in context: does the sentence really say what the
+   edge claims, or does it just happen to contain the words?
+
 ## Quiz
 
 1. Why does `graph:build` delete and re-insert everything instead of upserting changes?
@@ -243,6 +253,24 @@ are indentation, and an instruction to write it compactly changed nothing.
    graph never mixes two prompts' habits (how Decisions are named, say). The same rule makes the run
    resumable: stop it halfway and the next run does the rest.</details>
 
+### Reading the graph
+
+9. `getGraphSlice` caps a view at 400 nodes / 1,200 edges by dropping the lowest-weight edges
+   first, and only then the (now-orphaned) lowest-degree nodes. Why edges first?
+   <details><summary>Answer</summary>Every node in a BFS view arrived over some edge, so trimming
+   the weakest edges directly removes the thinnest, least-confident connections — the ones the cap
+   exists to hide — and only incidentally strands a few nodes with nothing left pointing to them.
+   Cutting nodes first would have to pick arbitrarily among well-connected ones (which to keep?),
+   could disconnect a neighbourhood the edges would otherwise have kept together, and would still
+   need an edge pass afterwards to drop the edges those nodes took with them.</details>
+10. Why are Session and Knowledge nodes hidden from a slice by default (`docs=false`)?
+    <details><summary>Answer</summary>Every entity node in the graph exists because some session
+    mentioned it, so including document nodes in the default view would bury each entity's real
+    neighbours under dozens of the sessions that evidence it — the same reason `degree` excludes
+    IN_PROJECT/MENTIONS edges (Quiz 4, above). A node's page already lists those sessions, dated
+    and quoted, in its own "Evidence" section; the graph view is for the extracted entities and how
+    *they* connect.</details>
+
 ## Read
 
 - Hogan et al., *Knowledge Graphs* (ACM Computing Surveys, 2021; arXiv 2003.02320), §2–3: the data
@@ -274,8 +302,10 @@ are indentation, and an instruction to write it compactly changed nothing.
 
 > "I'm learning knowledge graphs. Read `docs/lab/06-knowledge-graphs.md` and the files it points to
 > (`src/lib/kg/schema.ts`, `src/lib/kg/types.ts`, `src/lib/kg/norm.ts`, `scripts/build-graph.ts`,
-> `scripts/extract-graph.ts`, `config/kg-overrides.json`, `scripts/lab/kg-norm-check.ts`). Walk me
-> through how it works in this repo one concept at a time: the deterministic build first, then
-> extraction (the prompt, structured output, `verifyQuote`, `validateExtraction` and the drop
-> counts). Ask me to predict before you reveal, show the exact code, and quiz me at the end. Don't
-> change any files."
+> `scripts/extract-graph.ts`, `config/kg-overrides.json`, `scripts/lab/kg-norm-check.ts`,
+> `src/lib/kg/queries.ts`, `src/app/graph/[id]/page.tsx`). Walk me through how it works in this repo
+> one concept at a time: the deterministic build first, then extraction (the prompt, structured
+> output, `verifyQuote`, `validateExtraction` and the drop counts), then reading the graph back
+> (resolving a name to a node, a BFS slice with its caps, a shortest path between two nodes). Ask me
+> to predict before you reveal, show the exact code, and quiz me at the end. Don't change any
+> files."

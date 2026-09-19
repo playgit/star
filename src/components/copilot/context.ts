@@ -60,6 +60,23 @@ export function describePage(pathname: string, entity: PageEntity | null): PageD
       context:
         "the atlas page: a 2D map of every session, project and knowledge doc placed by meaning (UMAP over the embeddings), grouped into labelled k-means clusters; use search_sessions / find_similar / search_help.",
     };
+
+  // Graph node: /graph/<id>
+  const node = pathname.match(/^\/graph\/(\d+)$/);
+  if (node) {
+    const id = node[1];
+    const name = entity?.kind === "node" ? entity.name : `node ${id}`;
+    return {
+      label: `Graph: ${name}`,
+      context: `the knowledge-graph node page for "${name}" (id=${id}): its type, aliases, edges and the sessions that mention it, each with a verbatim quote; there is no graph tool yet, so use search_sessions for related work.`,
+    };
+  }
+  if (pathname === "/graph")
+    return {
+      label: "Graph",
+      context:
+        "the knowledge graph explorer (/graph): projects, technologies, components, concepts, decisions, problems and external systems extracted from sessions, connected by evidenced edges; there is no graph tool yet, so use search_sessions for related work.",
+    };
   if (pathname === "/")
     return { label: "Overview", context: "the portfolio overview page (stats + contribution graph); use get_stats." };
 

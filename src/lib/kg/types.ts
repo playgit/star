@@ -167,6 +167,9 @@ export interface GraphNode {
   refId: number | null;
   degree: number;
   sessionCount: number;
+  mentionCount: number;
+  firstSeen: string | null;
+  lastSeen: string | null;
 }
 
 export interface GraphEdge {

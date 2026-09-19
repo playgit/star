@@ -1,5 +1,5 @@
 export interface PageEntity {
-  kind: "project" | "session" | "day";
+  kind: "project" | "session" | "day" | "node";
   id: number | string;
   name: string;
 }

@@ -510,6 +510,28 @@ As built in Session 9 (entity resolution):
 - **Labs**: `npm run lab:kg-merges` (every merge, `--sample N --seed S`, `--outcome O`, `--node NAME`),
   `npm run lab:kg-resolve` (32 cases, pure, fake embedder).
 
+As built in Session 10 (graph read API + node pages):
+
+- **`src/lib/kg/queries.ts`**: an in-process cache of the whole graph (nodes + edges, keyed by DB
+  mtime like `copilot/catalog.ts`). `resolveNode` tries `kg_nodes.canonical_key` before
+  `kg_aliases.alias_key` (a node's own key isn't guaranteed to also be a stored alias), then falls
+  back to `kg_nodes_fts`. `getGraphSlice({types, project, focus, depth, min, docs})` does an ego BFS
+  when `focus` is given, or when `project` resolves to a node and no explicit `focus` is given;
+  otherwise it's the induced subgraph of every node the filters keep. Capped at 400 nodes / 1,200
+  edges: weakest edges drop first, then (if nodes are still over) the lowest-degree ones, with
+  `truncated` reported either way. `project` needed two ids kept apart: `kg_nodes.project_id` is
+  `projects.id` (used for the unrooted filter), while the ego-BFS fallback needs the project's own
+  `kg_nodes.id` (via its canonical key) — the same value is not both.
+- **`GraphNode`** (`kg/types.ts`) gained `mentionCount`/`firstSeen`/`lastSeen` (the schema always had
+  the columns; Session 7's type just hadn't exposed them, and nothing else in the repo builds a
+  `GraphNode` literal, so this was additive).
+- **`/graph/[id]` and `/graph`** are plain server components with GET forms — no client JS on
+  either, verified with `curl` (no JS engine at all). Both leave a slot comment for Session 11.
+- **`--kg-*` tokens** (`globals.css`): fails the dataviz validator's all-pairs CVD gate at 8 hues,
+  same as `--series` and the project category colours. Kept, because `NodeBadge` always pairs the
+  colour with an icon and the type name — the same secondary-encoding argument `CategoryBadge`
+  already ships under. The all-pairs gate is Session 11's problem (a force graph), not this one's.
+
 ## 3. Cross-cutting decisions & reconciliations
 
 | Decision | Choice | Why |

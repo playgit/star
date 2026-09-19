@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import Link from "next/link";
-import { CpuChipIcon, HomeIcon, MagnifyingGlassIcon, MapIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
+import { CpuChipIcon, HomeIcon, MagnifyingGlassIcon, MapIcon, RectangleStackIcon, ShareIcon } from "@heroicons/react/24/outline";
 import { StarIcon } from "@heroicons/react/16/solid";
 import { CopilotProvider } from "@/components/copilot/CopilotProvider";
 import { CopilotDrawer } from "@/components/copilot/CopilotDrawer";
@@ -29,6 +29,7 @@ const NAV = [
   { href: "/tech", label: "Technologies", Icon: CpuChipIcon },
   { href: "/search", label: "Search", Icon: MagnifyingGlassIcon },
   { href: "/atlas", label: "Atlas", Icon: MapIcon },
+  { href: "/graph", label: "Graph", Icon: ShareIcon },
 ];
 
 export default function RootLayout({

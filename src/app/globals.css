@@ -32,6 +32,19 @@
   --series-6: #008300; /* green */
   --series-7: #9085e9; /* violet */
   --series-8: #e66767; /* red */
+  /* the knowledge graph's node types (src/components/graph/NodeBadge.tsx). Eight hues for nine
+     types: Session and Knowledge share --kg-doc, both read as "a document" rather than an
+     extracted entity. Checked with the dataviz skill's validator: like --series (and the project
+     category colours), it fails the all-pairs CVD gate at 8, so every badge pairs the colour with
+     an icon and the type name rather than relying on it alone. */
+  --kg-project: #3987e5;
+  --kg-technology: #199e70;
+  --kg-component: #9085e9;
+  --kg-concept: #21a1c4;
+  --kg-decision: #c98500;
+  --kg-problem: #e66767;
+  --kg-external: #db6390;
+  --kg-doc: #898781;
 }
 
 @theme inline {
@@ -54,6 +67,14 @@
   --color-series-6: var(--series-6);
   --color-series-7: var(--series-7);
   --color-series-8: var(--series-8);
+  --color-kg-project: var(--kg-project);
+  --color-kg-technology: var(--kg-technology);
+  --color-kg-component: var(--kg-component);
+  --color-kg-concept: var(--kg-concept);
+  --color-kg-decision: var(--kg-decision);
+  --color-kg-problem: var(--kg-problem);
+  --color-kg-external: var(--kg-external);
+  --color-kg-doc: var(--kg-doc);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }

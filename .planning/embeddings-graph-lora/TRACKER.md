@@ -17,7 +17,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 7 | Graph schema + deterministic build | ✅ | `src/lib/kg/{schema,types,norm}.ts`, tech/shared exports, `build-graph.ts` (deterministic), `kg-overrides.json`, `docs/lab/06` | node/edge counts exact | 2026-09-19 · all gate lines PASS · 1,332 nodes / 2,015 edges · not deployed (no UI) · autopilot opus/high |
 | 8 | Graph extraction | ✅ | `scripts/extract-graph.ts` (prompt kg-v1 + json_schema), `validateExtraction` + `hasPersonalData` in `norm.ts`, `StoredExtraction`, `chatComplete`, `kg_raw` full run (1,117 rows), note 06 Extraction | quote-drop 1.4 %; 0 pending; `--force --limit 3` = exactly 3; 0 emails | 2026-09-19 · all gate lines PASS · batch 1,067 sessions in 131 min on Wanda, 0 failed · not deployed · autopilot opus/max |
 | 9 | Entity resolution | ✅ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | 2026-09-19 · all gate lines PASS (hubs with the star stand-ins) · 55 merges, 20/20 sampled (blind rater 12 same / 7 borderline / 1 different) · Component 0.88, Concept 0.86 · not deployed (no UI) · autopilot opus/max |
-| 10 | Graph read API + node pages | ⬜ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | |
+| 10 | Graph read API + node pages | ✅ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | 2026-09-19 · all gate lines PASS · code only, not deployed (Session 11 deploys) · autopilot sonnet/high |
 | 11 | GraphView island + `/graph` | ⬜ | `GraphView.tsx`, `graph/actions.ts`, full `/graph`, ego graphs | hover/drag/zoom; Docker build; works on box | |
 | 12 | Graph copilot + GraphRAG + pipeline | ⬜ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | |
 | 13 | LoRA I — lab scaffold + dataset | ⬜ | `lab/lora/` (uv, `llm.py`, `retrieve.py`, `make_dataset.py`), `/api/retrieve` (gated), `data/mix/*.jsonl`, `docs/lab/09` | samples read well; holdout assertion passes | ~35–50 min generation in background |
@@ -45,7 +45,11 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
     (`nexusos`, `marvin-base`, `transmeet`) and records which one in its log. *(S8 used marvin-base
     and nexusos; `--project star` now says why there is no such project. S9: NexusOS tops the degree
     list in star's place and its "AI Copilot" stands in for the copilot. LM Studio ranks only 48th
-    with projects aside (11 edges), because Star's own sessions, where it is central, aren't indexed.)*
+    with projects aside (11 edges), because Star's own sessions, where it is central, aren't indexed.
+    S10: `findPath('nexusos', 'typescript')` stands in for the pair named above, and
+    `/graph?project=star&depth=2` was also checked directly — it degrades to "0 nodes · 0 edges"
+    and the "no nodes match" message rather than erroring, so the literal gate example is harmless
+    too.)*
   - **Kam's call:** index Star instead, by removing `star` from `skipEntries` and running
     `npm run sync`. That changes the dashboard's own data, which is a product decision rather than
     a session's.
@@ -843,3 +847,83 @@ Runtime: opus/max (autopilot attempt 1)
     gate should prefer "skip the build" over a degraded build when Wanda is down.
   - `kg_params` records the knobs, so a push can be checked.
 - **Everyone:** after a big sync, re-read the merges (open item). The method alone is ~86% precise.
+
+### Session 10: Graph read API + node pages (✅ 2026-09-19)
+
+Summary: `.planning/sessions/2026-09-19-graph-read-api-node-pages.md`. One commit (code, docs, this
+log). No deploy and no `push:db`: nothing in the DB changed, only new code that reads the existing
+`kg_*` tables.
+Runtime: sonnet/high (autopilot attempt 1)
+
+**What landed**
+
+- **`src/lib/kg/queries.ts`**: an in-process cache of `kg_nodes`/`kg_edges`/`kg_aliases` keyed by DB
+  mtime (like `copilot/catalog.ts`); `resolveNode` (id → `canonical_key` → `alias_key` →
+  `kg_nodes_fts` top 5); `getNode`/`getNodeEdges` (aliases with `how`, home project, in/out edges
+  sorted by weight); `getNeighbours` (BFS to a depth, sorted, capped); `getGraphSlice` (ego BFS from
+  a `focus` or a resolvable `project`, else the filtered induced subgraph; capped at 400 nodes /
+  1,200 edges, weakest edges dropped first then lowest-degree nodes, `truncated` reported);
+  `findPath` (unweighted BFS, per-hop `evidenceCount` + one sample session); `getEntityTimeline` /
+  `getEdgeEvidence` (dated, quoted sessions); `getEntitiesForSessions` (batch, for Session 12).
+  Degrades to empty on a DB without the `kg_*` tables, same contract as `atlas/queries.ts`.
+- **`/graph/[id]`**: badge, name, description, home project, first/last seen, session/mention/degree
+  counts, "also seen as" aliases (tooltipped with `how`), `<AskButton>`, `<RegisterEntity kind="node">`,
+  edges grouped by relation (outgoing/incoming), an Evidence list of dated sessions with quotes. A
+  slot comment marks Session 11's ego mini-graph.
+- **`/graph`**: a plain GET filter form (type checkboxes, project select, depth 1–3, min edge
+  weight, "include sessions & knowledge docs", a "find a node" field via `resolveNode`), a stats
+  line, a "Top nodes in view" table, the legend. A slot comment marks Session 11's `GraphView`.
+- **Project page**: a "Graph neighbourhood" chip row (≥ 3 neighbours to render) linking to
+  `/graph?project=<slug>` and to each neighbour's node page.
+- **Chrome**: NAV `/graph` (`ShareIcon`); `--kg-project/-technology/-component/-concept/-decision/
+  -problem/-external/-doc` in `globals.css` (+ `--color-kg-*`); `src/components/graph/{NodeBadge,
+  GraphLegend}.tsx` (server); `PageEntity.kind` gains `"node"`; `describePage` branches for
+  `/graph` and `/graph/<id>`; `help_content/the-graph.md` (order 5; technologies/the-copilot/glossary
+  renumbered 6/7/8).
+- **Docs**: `docs/lab/06` gains a "Reading the graph" Try item and 2 Quiz questions, and the
+  walkthrough prompt's file/topic lists are extended.
+
+**Gate**
+
+| Check | Result |
+|---|---|
+| JS disabled: `/graph`, `/graph?project=…&depth=2`, `/graph?q=…`, `/graph/<id>` | curl (no JS engine at all) shows the form, table, legend, node details, edges and evidence with working links ✓ |
+| `getGraphSlice` caps + `truncated` | default overview 400/1087 truncated; `?project=nexusos&depth=2` 400/849 truncated; `?q=sqlite` 400/747 truncated ✓ |
+| `findPath` with per-hop evidence | `findPath('nexusos', 'typescript')` → NexusOS -USES(107, sample session)→ TypeScript ✓ |
+| `resolveNode("nextjs")` | resolves via alias to `Technology:Next.js` (id 142) ✓ |
+| `npx tsc --noEmit && npm run lint` | clean ✓ |
+| `npm run build` | clean; `/graph` and `/graph/[id]` both listed as dynamic routes ✓ |
+
+**Deviations from PLAN.md / the prompt** (PLAN "As built in Session 10" not yet added — see below)
+
+1. **No `star` project**, per the standing open item: `findPath` and the project-scoped gate checks
+   ran against `nexusos` instead (see the open-items update above). `/graph?project=star&depth=2`
+   was also checked directly and degrades cleanly (0 nodes, "no nodes match" message, no error).
+2. **`GraphNode` gained `mentionCount`/`firstSeen`/`lastSeen`** (Session 7 defined it without them,
+   even though the schema always had the columns). Checked first that nothing else in the repo
+   constructs a `GraphNode` literal, so this was additive, not breaking.
+3. **`resolveNode`'s exact step checks `kg_nodes.canonical_key` directly, not only `kg_aliases`** —
+   a node's own canonical form isn't guaranteed to also be a stored alias row.
+4. **`GraphSliceOpts.project` needed two different ids**: `kg_nodes.project_id` is `projects.id`
+   (used to filter the unrooted/induced-subgraph mode), while the ego-BFS `focus` fallback needs the
+   project's own `kg_nodes.id` (via its canonical key). The prompt's wording didn't distinguish
+   these; getting it wrong would have silently filtered nothing.
+5. **`--kg-*` fails the dataviz validator's all-pairs CVD gate** (checked with
+   `scripts/validate_palette.js`, dark mode, `--cell-0` surface) — same as `--series` and the project
+   `CATEGORY_COLORS` before it. Kept, because `NodeBadge` always pairs the colour with an icon and
+   the type name (never colour alone), the same precedent `CategoryBadge` already ships under.
+6. **A small helper beyond the Do list**: `getNodeEdges` (all edges touching one node, split by
+   direction) — the node page needs direction to group into "outgoing"/"incoming", which
+   `getNeighbours` alone (undirected, deduplicated) can't give it.
+
+**Findings for later sessions**
+
+- **Session 11**: the slot comments in `/graph/page.tsx` and `/graph/[id]/page.tsx` mark exactly
+  where `<GraphView>` goes. `getGraphSlice`/`getNeighbours`/`getNode` are ready to feed it as-is.
+- **Session 11 (form UX)**: unchecked HTML checkboxes aren't sent at all, so `/graph`'s type filter
+  can't distinguish "every box unchecked" from "the form was never submitted" — both look like a
+  bare visit and fall back to the default trio. Not worked around here; worth a client toggle if
+  Session 11 touches the form anyway.
+- **Session 12**: `getEntitiesForSessions` exists for GraphRAG. `describePage`'s `/graph` and
+  `/graph/<id>` context strings say "there is no graph tool yet" — update them once one exists, or
+  the copilot's page context will keep steering the model to `search_sessions`.

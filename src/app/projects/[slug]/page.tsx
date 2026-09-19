@@ -8,6 +8,8 @@ import { SessionItem, parseJsonArray } from "@/components/cards";
 import { SimilarBlock } from "@/components/Similar";
 import { RegisterEntity } from "@/components/copilot/RegisterEntity";
 import { AskButton } from "@/components/copilot/AskButton";
+import { getNeighbours, resolveNode } from "@/lib/kg/queries";
+import { NodeBadge } from "@/components/graph/NodeBadge";
 import { CalendarDaysIcon, CheckCircleIcon, FolderIcon, MinusCircleIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +24,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
   const siblings = project.group_slug
     ? getProjects({ includeForks: true }).filter((p) => p.group_slug === project.group_slug && p.slug !== project.slug)
     : [];
+  const projectNode = resolveNode(project.slug, "Project").node;
+  const neighbours = projectNode ? getNeighbours(projectNode.id, 1, { minWeight: 2, limit: 12 }) : [];
 
   return (
     <div className="flex flex-col gap-8">
@@ -97,6 +101,32 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
         <section className="rounded-xl border border-hairline bg-surface-1 p-5">
           <SectionHeading title="Activity" />
           <ContributionGraph counts={getDailyCounts(project.id)} from={project.first_session} to={project.last_session} />
+        </section>
+      ) : null}
+
+      {neighbours.length >= 3 ? (
+        <section>
+          <SectionHeading
+            title="Graph neighbourhood"
+            action={
+              <Link href={`/graph?project=${project.slug}`} className="text-xs text-accent hover:underline">
+                Explore in graph →
+              </Link>
+            }
+          />
+          <div className="flex flex-wrap gap-2">
+            {neighbours.map(({ node, edge }) => (
+              <Link
+                key={node.id}
+                href={`/graph/${node.id}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-hairline bg-surface-1 px-2.5 py-1 text-xs text-ink-2 transition-colors hover:border-accent/40 hover:text-ink"
+              >
+                <NodeBadge type={node.type} label={false} />
+                {node.name}
+                <span className="text-ink-3">· {edge.evidenceCount || edge.weight}</span>
+              </Link>
+            ))}
+          </div>
         </section>
       ) : null}
 
