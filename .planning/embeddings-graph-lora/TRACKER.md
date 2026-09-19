@@ -18,7 +18,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 8 | Graph extraction | ✅ | `scripts/extract-graph.ts` (prompt kg-v1 + json_schema), `validateExtraction` + `hasPersonalData` in `norm.ts`, `StoredExtraction`, `chatComplete`, `kg_raw` full run (1,117 rows), note 06 Extraction | quote-drop 1.4 %; 0 pending; `--force --limit 3` = exactly 3; 0 emails | 2026-09-19 · all gate lines PASS · batch 1,067 sessions in 131 min on Wanda, 0 failed · not deployed · autopilot opus/max |
 | 9 | Entity resolution | ✅ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | 2026-09-19 · all gate lines PASS (hubs with the star stand-ins) · 55 merges, 20/20 sampled (blind rater 12 same / 7 borderline / 1 different) · Component 0.88, Concept 0.86 · not deployed (no UI) · autopilot opus/max |
 | 10 | Graph read API + node pages | ✅ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | 2026-09-19 · all gate lines PASS · code only, not deployed (Session 11 deploys) · autopilot sonnet/high |
-| 11 | GraphView island + `/graph` | ✅ | `src/components/graph/{GraphView,cards,tokens}.tsx`, `src/app/graph/actions.ts`, `/graph` map, ego graphs on `/graph/[id]` + project pages, `docs/lab/06` "Reading the graph" | hover/drag/zoom; Docker build; works on box | 2026-09-19 · all gate lines PASS · 197n/798e overview, cards from server actions · deployed to the box (this session's commit) · autopilot opus/max |
+| 11 | GraphView island + `/graph` | ✅ | `src/components/graph/{GraphView,cards,tokens}.tsx`, `src/app/graph/actions.ts`, `/graph` map, ego graphs on `/graph/[id]` + project pages, `docs/lab/06` "Reading the graph" | hover/drag/zoom; Docker build; works on box | 2026-09-19 · all gate lines PASS · 197n/798e overview, cards from server actions · deployed + `push:db` (the box's DB predated `kg_*`) · autopilot opus/max |
 | 12 | Graph copilot + GraphRAG + pipeline | ⬜ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | |
 | 13 | LoRA I — lab scaffold + dataset | ⬜ | `lab/lora/` (uv, `llm.py`, `retrieve.py`, `make_dataset.py`), `/api/retrieve` (gated), `data/mix/*.jsonl`, `docs/lab/09` | samples read well; holdout assertion passes | ~35–50 min generation in background |
 | 14 | LoRA II — train + evaluate | ⬜ | LoRA configs, smoke + full adapter, `evaluate.py`, `results/results-<date>.md` | val loss falls; 4-arm results | 75–125 min training; unload LM Studio first |
@@ -936,7 +936,11 @@ Runtime: sonnet/high (autopilot attempt 1)
 ### Session 11: GraphView island + `/graph` (✅ 2026-09-19)
 
 Summary: `.planning/sessions/2026-09-19-graphview-island.md`. One commit (code, docs, this log),
-then `npm run deploy`. No `push:db`: the DB is unchanged, this is code only.
+then `npm run deploy` **and `npm run push:db`** — plus a follow-up commit correcting this log, since
+the deploy can only run on a clean tree and so happens after the commit. The `push:db` was not
+planned: Sessions 7–10 built the `kg_*` tables but never shipped them (each correctly noted "no UI,
+no deploy"), so the box's `star.db` still predated the graph and `/graph` served an empty page while
+`/graph/<id>` 404'd. Nothing else in the DB changed.
 Runtime: opus/max (autopilot attempt 1)
 
 **What landed**
@@ -991,7 +995,7 @@ Runtime: opus/max (autopilot attempt 1)
 | `.tip` elsewhere unaffected | 164 `.tip` elements on a project page, 0 with a computed transform ✓ |
 | `npm run build` | clean ✓ |
 | Docker build with `d3-force` in `dependencies` | `docker build` clean locally, sqlite-vec smoke test passes in the build stage ✓ |
-| `npm run deploy` → pages + hover cards on the box | ✓ (see the deploy line below) |
+| `npm run deploy` → pages + hover cards on the box | ✓ after `push:db`: `/graph` draws 197n/798e through the TLS gateway, a hover fetches its card ("Starlette · The web framework whose ETag derivation logic…", 3 sessions, pptx-harness), a click opens the panel — **no "Invalid Server Actions request"**, 0 console errors, 0 responses ≥ 400 |
 | `npx tsc --noEmit && npm run lint` | clean ✓ |
 
 **Deviations / decisions**
@@ -1034,3 +1038,10 @@ Runtime: opus/max (autopilot attempt 1)
   would save roughly a third of that if a page ever needs it.
 - **Ego graphs are capped at 60 nodes** via the new `maxNodes`. Docker's one-hop neighbourhood is 87
   nodes, so that page's mini-map is a truncated view of a view — the full list is right below it.
+- **The box's DB is only as new as the last `push:db`.** Sessions 7–10 were right that graph *code*
+  needed no deploy, but the graph *tables* then sat on the laptop only: the first session to put a
+  graph page in front of a reader had to ship 118 MB of `star.db` as well. Worth remembering for
+  Session 12, which changes `sync-data.sh` — after that the graph rides along with every sync.
+- **The dev server is on :3001, not :3000.** OrbStack holds :3000 on this machine the same way it
+  holds :1234, and `next dev` quietly moves up one port (it says so on its second line). A check
+  that curls `localhost:3000` gets OrbStack's 404, which looks exactly like a broken route.

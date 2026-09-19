@@ -27,7 +27,10 @@ The gate passed in full: `npm run build`, `npx tsc --noEmit` and `npm run lint` 
 image builds (`d3-force` in `dependencies`, lockfile regenerated in `node:22-slim` first); every
 graph page renders with no console errors; `.tip` tooltips elsewhere are untouched (164 of them
 on a project page, none carrying a transform); and the deployed container serves the pages and
-their hover cards through the gateway.
+their hover cards through the gateway. That last line needed an unplanned `npm run push:db`:
+Sessions 7–10 built the `kg_*` tables but never shipped them (each correctly noted "no UI, no
+deploy"), so the box's `star.db` still predated the graph — `/graph` served an empty page and
+`/graph/<id>` 404'd until the DB went across.
 
 ## Changes
 
@@ -71,7 +74,9 @@ their hover cards through the gateway.
 - `src/app/globals.css` — the `--kg-*` comment now points at `tokens.ts`.
 - `package.json` / `package-lock.json` — `d3-force` (dependency) + `@types/d3-force` (dev);
   lockfile regenerated inside `node:22-slim` and validated with `npm ci --dry-run` there.
-- `.planning/embeddings-graph-lora/TRACKER.md` — row 11 ✅ + session-log entry.
+- `.planning/embeddings-graph-lora/TRACKER.md` — row 11 ✅ + session-log entry; the `d3-force`
+  lockfile open item and the `--kg-*`-on-a-force-graph open item both ticked.
+- `.planning/embeddings-graph-lora/PLAN.md` — an "As built in Session 11" block in §2.
 
 ## Decisions & Rationale
 
@@ -112,6 +117,8 @@ their hover cards through the gateway.
   legend below the map is unchanged. Worth a look if the palette is ever revisited.
 - `/graph?project=star` is legitimately empty — Star doesn't index itself (`skipEntries`). The
   gate's `project=star` line was checked as `project=nexusos` instead.
+- The box now has the graph tables, but only because this session ran `push:db` by hand. Session 12
+  puts the graph into `scripts/sync-data.sh`, after which it ships with every `npm run sync`.
 
 ## Resumption Context
 
