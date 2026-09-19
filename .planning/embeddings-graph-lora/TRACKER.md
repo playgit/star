@@ -14,7 +14,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 4 | Similar items + copilot retrieval | ✅ | `SimilarBlock`, async `runTool`, hybrid `search_sessions`/`search_knowledge`, `find_similar`, help rewrite, deploy | copilot rows; `VEC #` on the box | 2026-09-18 · all gate lines PASS · code `9a1c455` deployed |
 | 5 | Eval harness + quantisation labs | ✅ | `eval/questions.jsonl` (45, validated), `scripts/eval-retrieval.ts`, `scripts/lib/{eval-set,vec-lab}.ts`, `lab:quant`, `lab:mrl`, `docs/lab/05`, `eval/results/` | 4-system table + `--compare`; labs ~4 s each; hybrid recall@10 0.88 vs keyword-doc 0.44 | 2026-09-18 · all gate lines PASS · set validated by Kam · `EMBED_DIMS` kept at 2560 · no deploy (DB unchanged) |
 | 6 | Atlas | ✅ | `scripts/atlas.ts`, `src/lib/atlas/{kmeans,queries,palette}.ts`, `atlas_*` tables, `/atlas` + `AtlasMap`, `--series-1..8`, sync hook, `docs/lab/03` | deterministic re-run; highlight; works on box | 2026-09-19 · all gate lines PASS · code `0d23fd3` deployed + `push:db` · autopilot opus/max |
-| 7 | Graph schema + deterministic build | ⬜ | `src/lib/kg/{schema,types,norm}.ts`, tech/shared exports, `build-graph.ts` (deterministic), `kg-overrides.json`, `docs/lab/06` | node/edge counts exact | |
+| 7 | Graph schema + deterministic build | ✅ | `src/lib/kg/{schema,types,norm}.ts`, tech/shared exports, `build-graph.ts` (deterministic), `kg-overrides.json`, `docs/lab/06` | node/edge counts exact | 2026-09-19 · all gate lines PASS · 1,332 nodes / 2,015 edges · not deployed (no UI) · autopilot opus/high |
 | 8 | Graph extraction | ⬜ | `scripts/extract-graph.ts`, prompt v1 + schema + validators, `kg_raw` full run | drop rate < 25 %; 0 pending; no emails | ~70–100 min Wanda batch in background |
 | 9 | Entity resolution | ⬜ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | |
 | 10 | Graph read API + node pages | ⬜ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | |
@@ -590,3 +590,57 @@ Runtime: opus/max (autopilot attempt 1)
 - **Untested paths.** `--labels lmstudio` was never run (it needs the 26B model loaded; it asks one
   cluster at a time with 2,500 tokens). Wheel zoom captures the page's scroll while the pointer is over
   the map, as the plan specifies.
+
+### Session 7: Graph schema + deterministic build (✅ 2026-09-19)
+
+Summary: `.planning/sessions/2026-09-19-graph-schema-deterministic-build.md`. One commit (code, docs,
+this log). No deploy and no `push:db`: there is no UI yet, and the local star.db holds the kg tables.
+Runtime: opus/high (autopilot attempt 1)
+
+**What landed**
+
+- `src/lib/kg/types.ts`, `schema.ts` (`KG_DDL`, `initKgSchema` from `initSchema`, `rebuildKgFts`),
+  `norm.ts` (`normName`, `canonicalKey`, `verifyQuote` + `quoteScore`/`normQuoteText`).
+- `tech.ts` exports `TECH_LABELS` (69) and `KEYWORD_TECH`; `PROJECT_LINK_RE` moved to
+  `src/lib/copilot/shared.ts`.
+- `config/kg-overrides.json` (forkOf POCMatomo/matomo-tags → matomo, both verified in `projects`).
+- `scripts/build-graph.ts` (`npm run graph:build`), `graph:extract` stub, `graph`,
+  `scripts/lab/kg-norm-check.ts` (`npm run lab:kg-norm`, 24 cases).
+- `docs/lab/06-knowledge-graphs.md` (six sections), lab README (index, commands, 5 glossary terms,
+  provenance extended).
+
+**Gate**
+
+| Check | Result |
+|---|---|
+| Nodes | 114 Project + 57 Technology + 44 Knowledge + **1,117** Session (ingest moved on from 1,087) ✓ |
+| `tech` USES = Σ labels over projects | 783 = 783 ✓ |
+| SIBLING_OF | **6** = 2 × Σ C(n,2): ebot×2, summit×2, techstack×2, sovereign-translate×1 (`open-translate` isn't in the DB) ✓ |
+| FORK_OF = `forkOf` entries | 2 ✓ |
+| link MENTIONS Σweight | 122 (107 edges; 0 links to unknown slugs) ✓ |
+| Re-run identical | stats output and per-type counts / degree sums / edge weight sum / alias count diffed: identical ✓ |
+| `npx tsx scripts/lab/kg-norm-check.ts` | 24/24 ✓ |
+| `npx tsc --noEmit && npm run lint` | clean ✓ |
+| Note | `docs/lab/06` six sections; glossary updated ✓ |
+
+**Deviations from PLAN.md / the prompt** (PLAN "As built in Session 7" carries the facts)
+
+1. Technology nodes are the labels *in use* (57), not all of `TECH_LABELS` (69).
+2. `normName` also drops accents and folds `x.js`/`x js` → `xjs`; without that the prompt's own
+   Next.js/NextJS/nextjs case fails.
+3. Alias tiers (slug > name > group > link text; label > keyword), with same-tier ties between nodes
+   dropped and printed (6 today). Keyword aliases are expanded from the `KEYWORD_TECH` regexes.
+4. `degree` = distinct neighbours over entity–entity edges; Session/Knowledge nodes get 0.
+5. SIBLING_OF is 6, not 8 (see gate). Seeds are not materialised as nodes.
+6. Added `lab:kg-norm` npm script; `build-graph.ts` self-checks its counts and exits 1 on mismatch.
+
+**Findings for later sessions**
+
+- **Session 8**: `REL_PAIRS`/`relAllows` and `verifyQuote(quote, {summary, decisions, …})` (returns the
+  field) are ready. The `graph:extract` stub is an `echo` in package.json. Replace it.
+- **Session 9**: `regexSurfaces` yields some prefix aliases (`diariz`, `https certificat`, `ldap s`),
+  harmless for exact keys. The dropped ambiguous aliases (e.g. the Matomo name, "ebot") are the cases
+  resolution must not merge.
+- **Session 10**: read-only opens never run `initKgSchema`. Queries must tolerate missing kg tables
+  until a `push:db` ships them, as the atlas queries do.
+

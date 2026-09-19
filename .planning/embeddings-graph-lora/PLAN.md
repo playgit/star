@@ -358,6 +358,27 @@ As built in Session 6:
 - **`sync-data.sh`** runs `npm run atlas` after step 4 when `EMBED_RAN=1` or `atlas_points` is empty,
   and a failure only warns.
 
+As built in Session 7 (graph schema + deterministic build):
+
+- **`src/lib/kg/`**: `types.ts` (`NODE_TYPES`, `LLM_RELS` + `STRUCTURAL_RELS` = `RELS`, `REL_PAIRS`,
+  `relAllows`, `PROJECT_SCOPED`, `RawExtraction`, `GraphSlice`), `schema.ts` (`KG_DDL` with CHECKs built
+  from those lists, `initKgSchema` called from `initSchema`, `rebuildKgFts`), `norm.ts` (`normName`,
+  `canonicalKey`, `normQuoteText`, `quoteScore`, `verifyQuote`). Read-only opens never create the kg
+  tables, so Session 10's queries must return nothing on a DB without them (as `atlas/queries.ts` does).
+- **`normName`** beyond the spec: accents are dropped (NFKD, strip marks) and `x.js` / `x js` fold to
+  `xjs`, which is what makes Next.js / NextJS / nextjs one key. Trailing dots and hyphens are trimmed.
+  `canonicalKey` throws for a project-scoped type without a slug.
+- **`verifyQuote(quote, text | {field: text})`** returns `{ok, field?, score}`: substring after
+  `normQuoteText`, else the best ordered-token LCS over windows of ⌈m / 0.8⌉ tokens (`QUOTE_LCS_MIN`).
+- **`scripts/build-graph.ts`**: Project keys are `Project:<slug>` (names collide: two "Summit"s, two
+  Matomos). Technology nodes are the labels *in use* in `projects.tech` ∪ `sessions.tech` (57), not all of
+  `TECH_LABELS` (69, incl. unused ones like Rust). Aliases compete by tier (Project: slug > name > group >
+  link text; Technology: label > keyword surface expanded from the `KEYWORD_TECH` regexes); a same-tier
+  tie between nodes drops the alias and prints it (6 today). `degree` = distinct neighbours over edges
+  whose both ends are entity nodes (documents get 0). `evidence_count` = supporting sessions (tech),
+  links (link), 1 (fk), 0 (group/fork). It self-checks every count and exits 1 on a mismatch.
+- `package.json`: `graph:build`, `graph:extract` (a stub echo until Session 8), `graph`, `lab:kg-norm`.
+
 ## 3. Cross-cutting decisions & reconciliations
 
 | Decision | Choice | Why |
@@ -573,7 +594,7 @@ Sessions without a note of their own (4, 10, 11, 14) extend the relevant note's 
 **Boundaries:** No LLM calls. No UI. No resolution logic beyond exact keys.
 
 **Verification gate:**
-- `npm run graph:build`: nodes = 114 Project + 57 Technology + 44 Knowledge + 1087 Session; `tech` edges = Σ labels over projects; `SIBLING_OF` = 8; `FORK_OF` = entries in `forkOf`; link `MENTIONS` weights sum to 122.
+- `npm run graph:build`: nodes = 114 Project + 57 Technology + 44 Knowledge + 1087 Session (1,117 at build time); `tech` edges = Σ labels over projects; `SIBLING_OF` = 8 (6 at build time: `open-translate` is not in the DB); `FORK_OF` = entries in `forkOf`; link `MENTIONS` weights sum to 122.
 - Re-running gives identical counts; `npx tsc --noEmit && npm run lint` clean; note written.
 
 **Runtime:** opus / high — DDL is settled and the count gate is strong, but `normName` sets the pattern later sessions copy.

@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import * as sqliteVec from "sqlite-vec";
 import { DEFAULT_EMBED_DIMS, getEmbedConfig } from "./llm/config";
+import { initKgSchema } from "./kg/schema";
 
 export const DB_PATH = process.env.STAR_DB_PATH ?? path.join(process.cwd(), "data", "star.db");
 
@@ -240,6 +241,8 @@ function initSchema(db: Database.Database) {
     generated_at TEXT NOT NULL
   );
   `);
+
+  initKgSchema(db);
 
   if (vecLoaded) createVecTable(db, getEmbedConfig().dims);
 

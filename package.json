@@ -16,6 +16,9 @@
     "embed": "tsx scripts/embed.ts",
     "embed:plan": "tsx scripts/embed.ts --plan",
     "atlas": "tsx scripts/atlas.ts",
+    "graph:extract": "echo 'graph:extract: extraction lands in Session 8 (.planning/embeddings-graph-lora)'",
+    "graph:build": "tsx scripts/build-graph.ts",
+    "graph": "npm run graph:extract && npm run graph:build",
     "search": "tsx scripts/search.ts",
     "eval": "tsx scripts/eval-retrieval.ts",
     "push:db": "bash scripts/push-db.sh",
@@ -24,7 +27,8 @@
     "lab:cosine": "tsx scripts/lab/cosine-by-hand.ts",
     "lab:chunks": "tsx scripts/lab/chunk-stats.ts",
     "lab:quant": "tsx scripts/lab/quantization.ts",
-    "lab:mrl": "tsx scripts/lab/mrl-truncation.ts"
+    "lab:mrl": "tsx scripts/lab/mrl-truncation.ts",
+    "lab:kg-norm": "tsx scripts/lab/kg-norm-check.ts"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",

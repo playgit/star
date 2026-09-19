@@ -84,6 +84,16 @@ const KEYWORD_TECH: [RegExp, string][] = [
   [/\bhuggingface\b|\btransformers\b|\bpytorch\b|\btorch\b/i, "ML/PyTorch"],
 ];
 
+/**
+ * Every label this module can emit (file extensions, keywords, manifests), sorted. The knowledge
+ * graph's Technology vocabulary, and the list the graph extractor hands the LLM.
+ */
+export const TECH_LABELS: readonly string[] = [
+  ...new Set([...Object.values(EXT_TECH), ...KEYWORD_TECH.map(([, label]) => label)]),
+].sort();
+
+export { KEYWORD_TECH };
+
 /** Extract normalized tech labels from free text + changed file paths. */
 export function extractTech(text: string, changePaths: string[] = []): string[] {
   const found = new Set<string>();

@@ -18,7 +18,7 @@ wrote it.
 | 02 | [Hybrid search and RRF](02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, chunk → parent grouping, provenance, degradation; similar items (card vs centroid), the copilot's retrieval | Sessions 3–4 | ✓ |
 | 03 | [The atlas](03-atlas.md) | dimensionality reduction, UMAP and what it keeps, seeding, k-means++, clustering in 2D vs 2,560-d, LLM cluster labels, map colouring | Session 6 | ✓ |
 | 05 | [Eval and quantisation](05-eval-and-quantization.md) | the eval set; hit@k, recall@k, MRR; paired bootstrap intervals; int8 and binary vectors, rescoring, Matryoshka truncation; the `EMBED_DIMS` decision | Session 5 | ✓ |
-| 06 | Knowledge graphs | schema, deterministic edges, LLM extraction, reading the graph | Sessions 7, 8, 11 | planned |
+| 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction and reading the graph to come | Sessions 7, 8, 11 | Session 7 part ✓ |
 | 07 | Entity resolution | canonical keys, union-find, embedding merges, thresholds | Session 9 | planned |
 | 08 | GraphRAG | graph context for retrieval, graph tools for the copilot | Session 12 | planned |
 | 09 | LoRA | synthetic data, RAFT, MLX fine-tuning, four-arm eval | Sessions 13–14 | planned |
@@ -42,6 +42,9 @@ npm run lab:mrl      # Matryoshka truncation to 1024/512/256/128: recall, score 
 npm run atlas [-- --cluster-space hd --clusters N --seed N --labels none --level chunks]
                      # the /atlas map: exact kNN → UMAP → k-means++ → LLM labels; prints how much of
                      #   each neighbourhood the map kept (writes the atlas tables: use a scratch copy)
+npm run graph:build  # the knowledge graph's deterministic layer: project/tech/knowledge/session nodes and
+                     #   the edges the DB already knows; prints counts and self-checks (offline, ~40 ms)
+npm run lab:kg-norm [-- "Name" Type]   # normName / canonicalKey / verifyQuote cases (pure, no DB)
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
@@ -145,8 +148,9 @@ Grows with every note.
 - **Recall leg**: one retriever in a hybrid system, whose job is to *find candidates* (recall), not to
   order them. Here BM25 and the KNN each contribute their top 60 chunks (`depth`), and fusion decides
   the order. Nothing outside the legs' top 60 can appear in the results.
-- **Provenance**: the record of why a hit ranked. On `/search` it is shown as badges: the rank in each
-  list, the similarity, the fused score, and the section of the parent that matched best.
+- **Provenance**: the record of where a result came from. On `/search`, why a hit ranked (badges: the
+  rank in each list, the similarity, the fused score, the section that matched best). In the graph,
+  the session, field and quote behind an edge (`kg_mentions`), so a reader can check the claim.
 - **Item-to-item similarity (similar items)**: a KNN whose query is a stored vector instead of an
   embedded question: "what is nearest to *this* session?". It needs no embedding call. On every
   session and project page, and behind the copilot's `find_similar` (`similarItems`).
@@ -205,3 +209,17 @@ Grows with every note.
   political map. The atlas uses it to show 13 clusters with 8 hues: only touching clusters need hues a
   reader can tell apart, and the drawn labels carry each cluster's name (`assignClusterSlots` in
   `src/lib/atlas/palette.ts`).
+- **Knowledge graph**: named things (nodes) and typed relations between them (edges), stored so that
+  they can be traversed: "what uses X", "what is two hops from Y". Here it lives in `kg_*` tables in
+  star.db, built by `scripts/build-graph.ts` (note 06).
+- **Node**: one thing in the graph, with a type from a closed list (Project, Technology, Component,
+  Concept, Decision, Problem, ExternalSystem, plus the document types Session and Knowledge). A row
+  in `kg_nodes`.
+- **Edge**: a directed, typed relation from one node to another (`Project USES Technology`), with a
+  `source` saying where it came from and a `weight` saying how often it was seen. One row per
+  `(src, dst, rel)` in `kg_edges`.
+- **Canonical key**: the exact-match identity of a node, `Type:normalised name`, with a project slug
+  for project-scoped types (`Component:star/search.ts`). Two surfaces with the same key are the same
+  node without any judgement call (`canonicalKey` in `src/lib/kg/norm.ts`).
+- **Degree**: a node's number of distinct neighbours. Here only edges between entity nodes count, so
+  a project's sessions don't inflate it.

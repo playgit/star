@@ -11,3 +11,6 @@ export const EVIDENCE_ITEM_CAP = 2000;
 
 /** Max total chars of evidence accepted per request. */
 export const EVIDENCE_TOTAL_CAP = 6000;
+
+/** A copilot or knowledge-doc link to a project, `[Name](/projects/slug)`: group 1 the text, 2 the slug. */
+export const PROJECT_LINK_RE = /\[([^\]]+)\]\(\/projects\/([^)\s]+)\)/g;

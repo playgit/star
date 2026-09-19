@@ -4,6 +4,7 @@
  * the answer itself linked (`[Name](/projects/slug)`), falling back to the route set.
  */
 import type { PageEntity } from "./types";
+import { PROJECT_LINK_RE } from "@/lib/copilot/shared";
 
 export interface Suggestion {
   label: string;
@@ -12,13 +13,11 @@ export interface Suggestion {
 
 const WHAT_CAN_YOU_DO: Suggestion = { label: "What can you do?", prompt: "What can you do?" };
 
-const PROJECT_LINK = /\[([^\]]+)\]\(\/projects\/([^)\s]+)\)/g;
-
 /** Follow-up chips for the projects an answer linked. Empty when the answer linked none. */
 export function followupsFor(answer: string): Suggestion[] {
   const seen = new Set<string>();
   const out: Suggestion[] = [];
-  for (const m of answer.matchAll(PROJECT_LINK)) {
+  for (const m of answer.matchAll(PROJECT_LINK_RE)) {
     const name = m[1];
     const slug = m[2];
     if (seen.has(slug)) continue;
