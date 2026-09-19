@@ -10,6 +10,9 @@ import {
   ScaleIcon,
 } from "@heroicons/react/16/solid";
 import type { NodeType } from "@/lib/kg/types";
+import { NODE_TYPE_LABEL, NODE_TYPE_TOKEN, nodeTypeColor } from "./tokens";
+
+export { NODE_TYPE_LABEL, NODE_TYPE_TOKEN, nodeTypeColor };
 
 const ICONS: Record<NodeType, typeof RectangleStackIcon> = {
   Project: RectangleStackIcon,
@@ -21,38 +24,6 @@ const ICONS: Record<NodeType, typeof RectangleStackIcon> = {
   ExternalSystem: GlobeAltIcon,
   Session: DocumentTextIcon,
   Knowledge: BookOpenIcon,
-};
-
-// Session and Knowledge share --kg-doc: both are "a document, not an extracted entity" to a reader,
-// and the eight --kg-* tokens mirror the dataviz skill's eight-hue cap. Validated with the skill's
-// script: it fails the all-pairs CVD gate (same as the project CATEGORY_COLORS set), which is why
-// every use here pairs the colour with an icon and the type name — identity is never colour alone.
-const TOKENS: Record<NodeType, string> = {
-  Project: "--kg-project",
-  Technology: "--kg-technology",
-  Component: "--kg-component",
-  Concept: "--kg-concept",
-  Decision: "--kg-decision",
-  Problem: "--kg-problem",
-  ExternalSystem: "--kg-external",
-  Session: "--kg-doc",
-  Knowledge: "--kg-doc",
-};
-
-export function nodeTypeColor(type: NodeType): string {
-  return `var(${TOKENS[type]})`;
-}
-
-export const NODE_TYPE_LABEL: Record<NodeType, string> = {
-  Project: "Project",
-  Technology: "Technology",
-  Component: "Component",
-  Concept: "Concept",
-  Decision: "Decision",
-  Problem: "Problem",
-  ExternalSystem: "External system",
-  Session: "Session",
-  Knowledge: "Knowledge",
 };
 
 /** A node type's icon on its colour, with the type name unless `label={false}` (a legend row supplies it). */

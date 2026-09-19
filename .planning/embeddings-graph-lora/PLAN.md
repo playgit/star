@@ -532,6 +532,37 @@ As built in Session 10 (graph read API + node pages):
   colour with an icon and the type name — the same secondary-encoding argument `CategoryBadge`
   already ships under. The all-pairs gate is Session 11's problem (a force graph), not this one's.
 
+As built in Session 11 (GraphView island):
+
+- **`src/components/graph/GraphView.tsx`** is the only client island on the graph pages. d3-force
+  lays the slice out *around the origin*, 300 ticks synchronously before the first paint (ticked to
+  `alphaMin` instead under `prefers-reduced-motion`, which also turns dragging into plain ticks), and
+  the canvas then fits that layout into its box with the same `fit()` model `AtlasMap` uses — so a
+  resize changes the view transform, never the positions. The view is `{k, tx, ty}` applied with
+  `ctx.setTransform`; the hover card is a positioned sibling with no transform anywhere near it.
+- **Sizes are simulation units, capped past 2× zoom** (`grow = min(k,2)/k`). Radius
+  `4 + 2·log2(1+mentions)` (+2 Project, max 22) and width `0.6 + 1.2·log2(1+weight)` (max 6) are the
+  units `forceCollide` spaces nodes in, so k = 1 shows what the layout arranged; unclamped, k = 6
+  made hubs discs and lit edges bands.
+- **`src/app/graph/actions.ts`** returns *rendered* JSX (`createElement(NodeCard | EdgeCard, …)` from
+  `src/components/graph/cards.tsx`), fetched 200 ms into a hover and cached by id client-side. Node
+  descriptions and mention quotes are markdown and stay on the server, the `latest-actions.ts` rule.
+- **`src/components/graph/tokens.ts`** holds `NODE_TYPE_TOKEN` / `NODE_TYPE_LABEL` / `nodeTypeColor`,
+  so the island reads the `--kg-*` token names without pulling `NodeBadge`'s heroicons into the
+  client bundle; `NodeBadge` re-exports them.
+- **`getGraphSlice` gained `maxNodes`/`maxEdges`**, and `queries.ts` a `getEdge(id)` — an ego graph
+  caps at 60 nodes, and an edge id alone had no reader for `edgeCard`.
+- **The `--kg-*` all-pairs gate is still failed**, and the answer is the same as `CategoryBadge`'s:
+  colour never carries identity alone. Hubs are labelled at rest, anything pointed at or zoomed to is
+  labelled, every node is one hover from a card naming its type in words, and the server-rendered
+  legend and table below the map are unchanged.
+- **Two pre-existing defects surfaced**: a press on a node started a drag before it could be a click
+  (fixed: a press that never moves is a click), and `kg_aliases` stores one surface twice for 48
+  nodes (`docker-compose` under `Technology:` and `ExternalSystem:`), which made `/graph/<id>` emit a
+  duplicate React key — the "also seen as" list now folds by surface.
+- **`/graph`'s `types` accepts a comma-joined value** as well as the form's repeated params, so
+  hand-written URLs (the lab note's exercises) resolve.
+
 ## 3. Cross-cutting decisions & reconciliations
 
 | Decision | Choice | Why |

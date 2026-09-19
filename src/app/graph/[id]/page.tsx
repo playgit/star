@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getEntityTimeline, getNode, getNodeEdges, type Neighbour } from "@/lib/kg/queries";
+import { getEntityTimeline, getGraphSlice, getNode, getNodeEdges, type Neighbour } from "@/lib/kg/queries";
+import { getProjects } from "@/lib/queries";
 import { NODE_TYPE_LABEL, NodeBadge } from "@/components/graph/NodeBadge";
+import { GraphView } from "@/components/graph/GraphView";
 import { SectionHeading } from "@/components/ui";
 import { MarkdownInline } from "@/components/markdown";
 import { RegisterEntity } from "@/components/copilot/RegisterEntity";
@@ -62,7 +64,17 @@ export default async function GraphNodePage({ params }: { params: Promise<{ id: 
 
   const { outgoing, incoming } = getNodeEdges(node.id);
   const timeline = getEntityTimeline(node.id, 30);
-  const otherAliases = node.aliases.filter((a) => a.surface.toLowerCase() !== node.name.toLowerCase());
+  // The ego graph: one hop, and small enough that the force layout stays legible in 320px.
+  const ego = getGraphSlice({ focus: node.id, depth: 1, min: 1, docs: false, maxNodes: 60, maxEdges: 240 });
+  const projectNames = Object.fromEntries(getProjects({ includeForks: true }).map((p) => [p.id, p.name]));
+  // Two alias rows can share a surface under different keys (`docker-compose` arrived once as a
+  // Technology seed and once as an ExternalSystem retype), so fold them by what the reader sees —
+  // they are sorted by `n`, so the first is the route most sessions took.
+  const otherAliases = [
+    ...new Map(
+      node.aliases.filter((a) => a.surface.toLowerCase() !== node.name.toLowerCase()).map((a) => [a.surface.toLowerCase(), a])
+    ).values(),
+  ];
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-8">
@@ -118,11 +130,27 @@ export default async function GraphNodePage({ params }: { params: Promise<{ id: 
         ) : null}
       </header>
 
-      {/* The ego mini-graph (Session 11) lands here, replacing this notice. */}
-      <p className="rounded-xl border border-dashed border-hairline px-4 py-3 text-xs text-ink-3">
-        An interactive neighbourhood graph for this node arrives in a later session — for now, its edges
-        and evidence are listed below.
-      </p>
+      {ego.nodes.length > 1 ? (
+        <section>
+          <SectionHeading
+            title="Neighbourhood"
+            action={
+              <Link href={`/graph?focus=${node.id}&depth=2`} className="text-xs text-accent hover:underline">
+                Two hops out →
+              </Link>
+            }
+          />
+          <GraphView
+            nodes={ego.nodes}
+            edges={ego.edges}
+            focusId={node.id}
+            height={320}
+            labelMin={1}
+            projectNames={projectNames}
+            label={`One hop around ${node.name}: ${ego.nodes.length} nodes. The same edges are listed below.`}
+          />
+        </section>
+      ) : null}
 
       <EdgeGroup title="Outgoing edges" neighbours={outgoing} />
       <EdgeGroup title="Incoming edges" neighbours={incoming} />

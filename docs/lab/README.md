@@ -18,7 +18,7 @@ wrote it.
 | 02 | [Hybrid search and RRF](02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, chunk → parent grouping, provenance, degradation; similar items (card vs centroid), the copilot's retrieval | Sessions 3–4 | ✓ |
 | 03 | [The atlas](03-atlas.md) | dimensionality reduction, UMAP and what it keeps, seeding, k-means++, clustering in 2D vs 2,560-d, LLM cluster labels, map colouring | Session 6 | ✓ |
 | 05 | [Eval and quantisation](05-eval-and-quantization.md) | the eval set; hit@k, recall@k, MRR; paired bootstrap intervals; int8 and binary vectors, rescoring, Matryoshka truncation; the `EMBED_DIMS` decision | Session 5 | ✓ |
-| 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction with structured output, quote verification and drop rates; reading the graph to come | Sessions 7, 8, 11 | Sessions 7–8 parts ✓ |
+| 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction with structured output, quote verification and drop rates; reading the graph: force layouts, what the marks encode, level of detail, server-rendered hover cards | Sessions 7, 8, 11 | ✓ |
 | 07 | [Entity resolution](07-entity-resolution.md) | seeds and canonical keys, union-find, the tech-map's variants vs members, blocking, embedding merges with a lexical and a co-occurrence guard, thresholds and what they trade, judging precision | Session 9 | ✓ |
 | 08 | GraphRAG | graph context for retrieval, graph tools for the copilot | Session 12 | planned |
 | 09 | LoRA | synthetic data, RAFT, MLX fine-tuning, four-arm eval | Sessions 13–14 | planned |
@@ -270,3 +270,16 @@ Grows with every note.
 - **Over-merge**: two different things resolved to one node, so both sets of edges and mentions get
   mixed. It is silent, unlike a missed merge, which leaves a visible duplicate. Sibling names
   ("Create Node modal" / "Edit Node modal") are the usual cause, at any threshold.
+- **Force-directed layout**: positions found by simulating physics on the graph — nodes repel,
+  edges pull like springs, and the arrangement settles where those balance (`d3-force`:
+  `forceManyBody`, `forceLink`, `forceCollide`, `forceCenter`). Distance means *connectedness*, not
+  similarity, and the picture you get is a property of the energy model as much as of the graph.
+- **Alpha (cooling)**: a force simulation's temperature. It decays each tick and the layout stops
+  when it reaches `alphaMin` (about 300 ticks at d3's defaults); `alphaTarget(0.3)` holds it warm
+  while a node is being dragged.
+- **Ego graph**: one node plus everything within *n* hops of it — the neighbourhood view on
+  `/graph/<id>` (depth 1, ≤ 60 nodes) and on a project page, as against `/graph`'s filtered slice
+  of the whole graph.
+- **Level of detail (LOD)**: drawing less when less fits. On the graph canvas a label appears only
+  if the node's in-view degree reaches `labelMin`, or the zoom passes 1.6, or it is hovered,
+  selected or the focus — and then only if it doesn't collide with a label already placed.

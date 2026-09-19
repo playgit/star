@@ -2,8 +2,8 @@
 
 > Written in Sessions 7 (schema and the deterministic build) and 8 ("Extraction") of
 > `.planning/embeddings-graph-lora`; Session 10 adds Try/Quiz on reading the graph back
-> (`src/lib/kg/queries.ts`, `/graph/<id>`); Session 11 adds a "Reading the graph" section for the
-> interactive view. Lab: `npm run graph:build`
+> (`src/lib/kg/queries.ts`, `/graph/<id>`); Session 11 adds the "Reading the graph" parts, on the
+> interactive view (`src/components/graph/GraphView.tsx`, `src/app/graph/actions.ts`). Lab: `npm run graph:build`
 > (`scripts/build-graph.ts`; its deterministic layer alone is offline and takes about 40 ms, and since
 > Session 9 it also resolves `kg_raw`, see note 07), `npm run graph:extract` (`scripts/extract-graph.ts`,
 > Wanda; `--dry-run` and `--stats` are offline) and `npm run lab:kg-norm`
@@ -68,6 +68,73 @@ apart; `retype` maps a name to the type it should have; `ban` lists names never 
 secrets); `forkOf` maps a fork's slug to its upstream's slug and becomes FORK_OF; `seeds` lists
 names per type for extraction and resolution to know up front. The build reads only `forkOf`,
 extraction (Session 8) reads `ban`, and the rest is for Session 9.
+
+### Reading the graph (Session 11)
+
+**A force layout is a physics simulation, not a projection.** Every node repels every other like a
+charged particle (`forceManyBody`), every edge pulls its two ends together like a spring
+(`forceLink`), `forceCollide` stops the circles overlapping and a weak centring force keeps the
+whole thing on screen. d3-force integrates that system until it runs out of energy. There is no
+"correct" position for a node — only an arrangement in which the springs are about as stretched as
+they can all be at once. So **distance here means connectedness**, which is the opposite of the
+atlas (note 03), where distance means *similar text*. Two nodes can sit side by side on `/graph`
+with nothing at all between them.
+
+**What the marks encode** (`src/components/graph/GraphView.tsx`):
+
+| channel | means | how |
+|---|---|---|
+| node colour | the node's type | the `--kg-*` token, read from the document once at mount |
+| node radius | how many sessions mention it | `4 + 2·log2(1 + mention_count)`, Project +2, capped at 22 |
+| edge thickness | the edge's weight | `0.6 + 1.2·log2(1 + weight)`, capped at 6 |
+| dashed edge | structural: SIBLING_OF, FORK_OF — from config, not from prose | |
+| edge *length* | inverse of weight: heavier edges sit shorter | `distance = 40 + 20/log2(2 + weight)` |
+| how hard a node pushes | its degree *in this view* | `strength = −40·(1 + log2(1 + degree))` |
+
+Every one of those is a logarithm, because the data is a power law: `mention_count` runs from 0 to
+183 and `weight` from 1 to 144. Linear radius would make NexusOS a disc the height of the box with
+a few hundred specks around it.
+
+**The layout is computed once, before the first paint.** d3's default alpha decay reaches
+`alphaMin` in about 300 ticks, so the island runs exactly that many synchronously and then draws.
+There is no opening scramble to sit through, and — this matters more — the picture doesn't move
+while you read it. Resizing the box only changes the *view transform*; the positions are laid out
+around the origin and fitted into the canvas the way `AtlasMap` fits its points. The simulation
+restarts only while you drag a node (`alphaTarget(0.3)`), and under `prefers-reduced-motion` it is
+ticked to rest instead and never animates at all.
+
+**Level of detail.** 197 labels do not fit in 640 pixels. A node's name is drawn when its in-view
+degree reaches `labelMin`, or the zoom passes 1.6, or it is hovered, selected or the focus — and
+then only if its box doesn't collide with one already placed (busiest node first, same greedy
+placement the atlas uses for cluster names). That is why the overview labels a dozen hubs and an
+ego graph labels almost everything: the same rule, different data.
+
+**Why the overview hides Session and Knowledge nodes.** Every entity in the graph is there because
+some session mentioned it, so including document nodes buries each entity's real neighbours under
+the sessions that evidence it (Quiz 10, below). `docs=on` puts them back when you want to see the
+provenance layer itself.
+
+**Why d3-force and not a graph component.** `react-force-graph` and friends bring a renderer, a
+React lifecycle and (in that one's case) three.js; most of them also want a DOM node per graph
+node, which at 400 nodes with hover handlers is exactly the slow path a canvas exists to avoid.
+d3-force is about 10 kB and is *only* the simulation: it mutates `{x, y, vx, vy}` on the objects
+you hand it and leaves the drawing to you. What is left to write is ~200 lines of canvas that
+already shares its idioms with the atlas map — one `ctx.setTransform` for the view, colours read
+from CSS tokens at mount, a positioned `<div>` for the tooltip.
+
+**Why the hover cards are server-rendered JSX.** A node's description and an edge's quotes are
+markdown, and a card also wants the node's home project and its heaviest neighbours — three more
+queries. `src/app/graph/actions.ts` is a server action that returns the *rendered* card
+(`createElement(NodeCard, …)`), so `MarkdownInline` stays on the server and the browser receives
+finished nodes. The alternative — JSON plus a client-side renderer — ships react-markdown to the
+browser and re-implements the card there. It is the same trick as `src/app/latest-actions.ts`.
+The fetch waits 200 ms, so sweeping the pointer across the canvas doesn't fire fifty requests, and
+each answer is cached by id, so a second hover costs nothing.
+
+**The transform rule, again.** The hover card is an absolutely positioned sibling of the canvas
+inside a `position: relative` wrapper with **no transform anywhere on it**. A transform would make
+a stacking context and seal the card's `z-index` inside it — the same trap `.tip` documents in
+`globals.css`, and the reason the view is applied with `ctx.setTransform` rather than CSS.
 
 ### Extraction (Session 8)
 
@@ -169,6 +236,34 @@ are indentation, and an instruction to write it compactly changed nothing.
    without asking again.
 </details>
 
+### Reading the graph
+
+7. Which nodes sit at the centre of the default `/graph` view, and will that be the same order as
+   the "Top nodes in view" table underneath it?
+8. `/graph?types=Problem&types=Decision&min=1` keeps 400 nodes and 200 edges. What *shape* is that?
+9. On `?project=nexusos`, what changes between `depth=1` and `depth=3`?
+
+<details><summary>Answers (after you've looked)</summary>
+
+7. Not the same order. The table sorts by each node's degree in the *whole* graph; the layout is
+   arranged by the edges **in view**. NexusOS tops the table (degree 876) but only ties fifth in
+   the picture (38 edges in view), because the default filter hides Components, Decisions and
+   Problems — which is nearly all of its neighbours. By in-view degree the centre is marvin-base
+   (57), Capacity Crunch (42), pptx-harness (39), then Docker and NexusOS (38 each). A project's
+   degree in the full graph mostly counts its own parts; in the overview it counts the
+   technologies and external systems it shares with other projects.
+8. Dust: 201 disconnected pieces — 177 pairs, 8 triples, 2 quads, and 14 nodes the 400-node cap
+   stranded without an edge. Problems and Decisions are project-scoped leaves that connect
+   *through* their project, and the filter just removed it, so what survives is mostly FIXED_BY
+   pairs (a problem and the decision that fixed it) pulled from one sentence. Two leaf types make
+   a bad graph view, and that is the honest reading, not a bug.
+9. `depth=1` is a star: NexusOS carries 421 of the view's edges. `depth=2` reaches the
+   technologies its neighbours also use, so other projects arrive and NexusOS's share falls to 257
+   of 849. `depth=3` (capped at 400 nodes) is most of the portfolio: NexusOS is down to 113 of
+   1,017 and Capacity Crunch, marvin-base and TransMeet are nearly as central. Two hops is about
+   where "this project's neighbourhood" stops being about the project.
+</details>
+
 ## Try
 
 1. **Add a fork.** Add `"open-webui": "ragflow"` (nonsense, on purpose) to `forkOf`, then run
@@ -212,6 +307,20 @@ are indentation, and an instruction to write it compactly changed nothing.
    `/graph/<id>` for SQLite. Which project has the most evidenced edges to it? Follow one edge's
    evidence back to its session and read the quote in context: does the sentence really say what the
    edge claims, or does it just happen to contain the words?
+
+8. **Drag a hub.** On `/graph`, drag NexusOS or marvin-base slowly across the box. Its neighbours
+   follow, but not equally: link distance is `40 + 20/log2(2 + weight)`, so a heavy edge is a short
+   spring and a weight-1 edge is a long one. Let go and the node springs back, because releasing a
+   drag clears `fx`/`fy` and hands the position back to the forces. Then drag a leaf: nothing
+   follows it.
+9. **Two leaf types.** Open `/graph?types=Problem&types=Decision&min=1` and compare it with
+   `/graph?types=Problem&types=Decision&types=Project&min=1`. The first is disconnected pairs; the
+   second is a handful of project-shaped stars. Which types you keep decides whether a graph view
+   has anything to show — filtering a graph is not filtering a list.
+10. **One hop versus three.** `/graph?project=nexusos&depth=1`, then `&depth=2`, then `&depth=3`.
+    Watch the stats line (nodes · edges · truncated) and watch which node is visibly central. At
+    which depth does the view stop being about nexusos? Then open `/graph/<id>` for any node on it:
+    the mini-graph there is the same code at `depth=1`, capped at 60 nodes.
 
 ## Quiz
 
@@ -270,6 +379,22 @@ are indentation, and an instruction to write it compactly changed nothing.
     IN_PROJECT/MENTIONS edges (Quiz 4, above). A node's page already lists those sessions, dated
     and quoted, in its own "Evidence" section; the graph view is for the extracted entities and how
     *they* connect.</details>
+11. The atlas (note 03) and the graph both draw dots on a canvas. Why can't you read distance on
+    them the same way?
+    <details><summary>Answer</summary>The atlas's positions come from UMAP over embedding vectors,
+    so *near* means "similar text", and the axes mean nothing but the neighbourhoods do. The
+    graph's positions come from a force simulation whose only objective is edge length, so *near*
+    means "connected, or connected to the same things" — nothing about what the two nodes say. Two
+    nodes can be adjacent on `/graph` with no path between them, and two sessions about the same
+    thing can sit far apart if no extracted entity joins them.</details>
+12. The island already knows every node's name, type and mention count. Why does the hover card
+    still ask the server?
+    <details><summary>Answer</summary>Because the interesting half isn't in the slice: the
+    description and the edges' quotes are markdown, the home project is a join, and the top
+    neighbours are another query. Sending all of that for all 400 nodes up front would be most of a
+    megabyte for the handful a reader actually hovers. So the slice carries what the *canvas* needs
+    to draw and hit-test, and the card is fetched on demand as rendered JSX — 200 ms into a hover,
+    cached by id.</details>
 
 ## Read
 
@@ -298,14 +423,30 @@ are indentation, and an instruction to write it compactly changed nothing.
   each step, the idea under every constrained-decoding engine. XGrammar (Dong et al., arXiv
   2411.15100) is one of the engines vLLM uses.
 
+### Reading the graph
+
+- d3-force's README (https://github.com/d3/d3-force): what each force actually does, and the two
+  sentences that matter most here — that the simulation mutates your own objects, and that you can
+  call `simulation.tick()` yourself instead of letting it animate.
+- Fruchterman & Reingold, *Graph Drawing by Force-directed Placement* (Software: Practice and
+  Experience, 1991), §2: the original spring-and-repulsion model, and the "temperature" that cools
+  the layout — d3's `alpha` is the same idea.
+- Noack, *Energy Models for Graph Clustering* (Journal of Graph Algorithms and Applications, 2007):
+  the pitfall behind every force-directed picture. Which clusters you *see* is a property of the
+  energy model you picked, not of the graph; change the repulsion exponent and the same graph
+  separates differently. Read a force layout as one view of the data, never as its shape.
+
 ## Walk me through it
 
 > "I'm learning knowledge graphs. Read `docs/lab/06-knowledge-graphs.md` and the files it points to
 > (`src/lib/kg/schema.ts`, `src/lib/kg/types.ts`, `src/lib/kg/norm.ts`, `scripts/build-graph.ts`,
 > `scripts/extract-graph.ts`, `config/kg-overrides.json`, `scripts/lab/kg-norm-check.ts`,
-> `src/lib/kg/queries.ts`, `src/app/graph/[id]/page.tsx`). Walk me through how it works in this repo
+> `src/lib/kg/queries.ts`, `src/app/graph/[id]/page.tsx`, `src/components/graph/GraphView.tsx`,
+> `src/app/graph/actions.ts`). Walk me through how it works in this repo
 > one concept at a time: the deterministic build first, then extraction (the prompt, structured
 > output, `verifyQuote`, `validateExtraction` and the drop counts), then reading the graph back
-> (resolving a name to a node, a BFS slice with its caps, a shortest path between two nodes). Ask me
+> (resolving a name to a node, a BFS slice with its caps, a shortest path between two nodes), then
+> drawing it (the force simulation and what each mark encodes, the view transform, level-of-detail
+> labels, and why the hover cards are server actions returning JSX). Ask me
 > to predict before you reveal, show the exact code, and quiz me at the end. Don't change any
 > files."

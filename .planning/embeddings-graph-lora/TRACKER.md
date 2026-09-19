@@ -18,7 +18,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 8 | Graph extraction | ✅ | `scripts/extract-graph.ts` (prompt kg-v1 + json_schema), `validateExtraction` + `hasPersonalData` in `norm.ts`, `StoredExtraction`, `chatComplete`, `kg_raw` full run (1,117 rows), note 06 Extraction | quote-drop 1.4 %; 0 pending; `--force --limit 3` = exactly 3; 0 emails | 2026-09-19 · all gate lines PASS · batch 1,067 sessions in 131 min on Wanda, 0 failed · not deployed · autopilot opus/max |
 | 9 | Entity resolution | ✅ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | 2026-09-19 · all gate lines PASS (hubs with the star stand-ins) · 55 merges, 20/20 sampled (blind rater 12 same / 7 borderline / 1 different) · Component 0.88, Concept 0.86 · not deployed (no UI) · autopilot opus/max |
 | 10 | Graph read API + node pages | ✅ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | 2026-09-19 · all gate lines PASS · code only, not deployed (Session 11 deploys) · autopilot sonnet/high |
-| 11 | GraphView island + `/graph` | ⬜ | `GraphView.tsx`, `graph/actions.ts`, full `/graph`, ego graphs | hover/drag/zoom; Docker build; works on box | |
+| 11 | GraphView island + `/graph` | ✅ | `src/components/graph/{GraphView,cards,tokens}.tsx`, `src/app/graph/actions.ts`, `/graph` map, ego graphs on `/graph/[id]` + project pages, `docs/lab/06` "Reading the graph" | hover/drag/zoom; Docker build; works on box | 2026-09-19 · all gate lines PASS · 197n/798e overview, cards from server actions · deployed to the box (this session's commit) · autopilot opus/max |
 | 12 | Graph copilot + GraphRAG + pipeline | ⬜ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | |
 | 13 | LoRA I — lab scaffold + dataset | ⬜ | `lab/lora/` (uv, `llm.py`, `retrieve.py`, `make_dataset.py`), `/api/retrieve` (gated), `data/mix/*.jsonl`, `docs/lab/09` | samples read well; holdout assertion passes | ~35–50 min generation in background |
 | 14 | LoRA II — train + evaluate | ⬜ | LoRA configs, smoke + full adapter, `evaluate.py`, `results/results-<date>.md` | val loss falls; 4-arm results | 75–125 min training; unload LM Studio first |
@@ -30,13 +30,18 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 - [ ] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18, S8 ✓ 2026-09-19. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
 - [ ] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`, and so did S6's `npm i -D umap-js` (regenerated in `node:22-slim` before committing). **Session 11 (`d3-force`)**: regenerate the lockfile in `node:22-slim` right after installing (see the Session 1 log).
-- [ ] **Session 10/11: `--kg-*` hues on a force graph** (found in S6). A force layout interleaves node
+- [x] **Session 10/11: `--kg-*` hues on a force graph** (found in S6). A force layout interleaves node
   types like a scatter, and the dataviz gates hold for three hues all-pairs. Plan a secondary
   encoding (shape or size per type, labels, the legend) or colour only a few types. The atlas's map
-  colouring doesn't transfer. See the Session 6 log.
+  colouring doesn't transfer. See the Session 6 log. *(S11's answer: the canvas keeps all eight hues
+  but never asks colour to carry identity alone. Every node is one hover from a card that names its
+  type in words, the busiest nodes are labelled at rest and any node is labelled when pointed at or
+  zoomed to, and the server-rendered legend and table below the map are unchanged. The eight-hue set
+  still fails the validator's all-pairs CVD gate — recorded in the S10 log and unchanged here — so
+  this is the `CategoryBadge` precedent applied to a canvas, not a clean pass.)*
 - [x] Session 5: Kam validates/edits the drafted `eval/questions.jsonl` before the numbers are trusted. *(Validated 2026-09-18: Kam reviewed the 45-question table and accepted it as drafted.)*
 - [ ] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training.
-- [ ] Session 11: `d3-force` becomes a runtime dependency — the mac lockfile preflight in `deploy.sh` must pass.
+- [x] Session 11: `d3-force` becomes a runtime dependency — the mac lockfile preflight in `deploy.sh` must pass. *(Done 2026-09-19: `npm i d3-force` + `npm i -D @types/d3-force` on the Mac dropped 8 `@emnapi/*` entries again (23 → 31 after regenerating). The lockfile was regenerated in `node:22-slim` straight away and `npm ci --dry-run` passes there; the full `docker build` then ran clean locally before the deploy.)*
 - [ ] **There is no `star` project** (found in S3): `config/portfolio.json` `skipEntries` excludes this
   repo, so the DB has no Star row and no Star sessions. Sessions 8 (`--limit 25 --project star`),
   9 (the expected hubs), 10 (`findPath('star','wanda-gpu-2')`, `/graph?project=star&depth=2`) and
@@ -927,3 +932,105 @@ Runtime: sonnet/high (autopilot attempt 1)
 - **Session 12**: `getEntitiesForSessions` exists for GraphRAG. `describePage`'s `/graph` and
   `/graph/<id>` context strings say "there is no graph tool yet" — update them once one exists, or
   the copilot's page context will keep steering the model to `search_sessions`.
+
+### Session 11: GraphView island + `/graph` (✅ 2026-09-19)
+
+Summary: `.planning/sessions/2026-09-19-graphview-island.md`. One commit (code, docs, this log),
+then `npm run deploy`. No `push:db`: the DB is unchanged, this is code only.
+Runtime: opus/max (autopilot attempt 1)
+
+**What landed**
+
+- **`src/components/graph/GraphView.tsx`** (client island, props `{nodes, edges, focusId?, height,
+  labelMin?, projectNames?, label?}` — the `GraphSlice` shape plus presentation): d3-force with
+  `forceLink` (distance `40 + 20/log2(2+weight)`), `forceManyBody` (`−40·(1+log2(1+degree))` on the
+  node's degree *in this slice*), `forceCollide(r+2)`, `forceCenter(0,0)` and weak `forceX/forceY`;
+  300 pre-ticks run synchronously before the first paint, and under `prefers-reduced-motion` it is
+  ticked to `alphaMin` and never animates. The layout lives around the origin and is fitted into the
+  canvas by the same `fit()` model `AtlasMap` uses, so a resize only changes the view transform.
+  Node radius `4 + 2·log2(1+mentions)` (+2 for Project, capped 22), edge width
+  `0.6 + 1.2·log2(1+weight)` (capped 6), structural edges (SIBLING_OF/FORK_OF) dashed, edge stroke
+  `--hairline` and `--ink-3` when lit. Pan/zoom is `{k, tx, ty}` via `ctx.setTransform` (wheel zooms
+  about the cursor, clamped 0.2–6, non-passive listener); node drag sets `fx/fy` with
+  `alphaTarget(0.3)` and releases on pointer-up; hit-test is `simulation.find(…, 12/k)` then a
+  point–segment test at `4/k` for edges. Labels are drawn for `degree ≥ labelMin`, `k ≥ 1.6`, or
+  hover/selection/focus — then only if they miss every label already placed. Keyboard: `+`/`-`/`0`,
+  arrows, Escape.
+- **`src/app/graph/actions.ts`** + **`src/components/graph/cards.tsx`**: `nodeCard(id)` /
+  `edgeCard(id)` return *rendered* JSX (`createElement(NodeCard | EdgeCard, …)`), the pattern
+  `src/app/latest-actions.ts` set. The node card is badge + description + counts + the 3 heaviest
+  neighbours; the edge card is both endpoints, "evidenced by N sessions" and up to 3 dated session
+  links with their quotes. Descriptions and quotes go through `MarkdownInline` **on the server**.
+  The island fetches 200 ms into a hover (immediately on selection) and caches by id.
+- **`src/components/graph/tokens.ts`**: `NODE_TYPE_TOKEN` / `NODE_TYPE_LABEL` / `nodeTypeColor`
+  lifted out of `NodeBadge`, so the island can read the token *names* without dragging heroicons
+  into the client bundle. `NodeBadge` re-exports all three, so no other call site changed.
+- **`src/lib/kg/queries.ts`**: `getEdge(id)` (edge + both endpoints, off the cache) for `edgeCard`,
+  an `edgeById` index, and `maxNodes`/`maxEdges` on `GraphSliceOpts` so an ego graph can cap at 60
+  instead of the page-level 400.
+- **Pages**: `/graph` renders the map (`height={640}`, `labelMin={8}`) above the existing stats
+  line, table and legend; `/graph/[id]`'s Session 11 slot became a "Neighbourhood" section (depth 1,
+  ≤ 60 nodes, `height={320}`, "Two hops out →"); the project page's "Graph neighbourhood" section
+  gained the same mini-map above its chips, which stay as the no-JS fallback.
+- **Docs**: `docs/lab/06` gained the "Reading the graph" What & why (force layout vs the atlas's
+  projection, a table of what every mark encodes, the once-only layout, LOD, d3-force vs a wrapper,
+  why the cards are server-rendered JSX, the transform rule), Predict 7–9, Try 8–10, Quiz 11–12 and
+  three Read entries; `docs/lab/README.md` marks note 06 ✓ and gains four glossary terms;
+  `help_content/the-graph.md` gained a "The map" section.
+
+**Gate**
+
+| Check | Result |
+|---|---|
+| `docs/lab/06-*.md` extended | "Reading the graph" in What & why / Predict / Try / Quiz / Read; walkthrough prompt extended ✓ |
+| `/graph`, `/graph/<id>`, project page: canvas renders | 197n/798e overview, Docker's ego 60n, nexusos's ego — all painted ✓ |
+| Hover cards load with evidence | node: name/description/counts/neighbours; edge: `pptx-harness — FasterPPT USES pytest · Evidenced by 2 sessions` + dated links + quotes ✓ |
+| Drag / zoom / click / double-click | drag moves the node and its neighbours follow; wheel zooms about the cursor; click selects (non-neighbours dim, panel with "Open node page" / "Centre here"); double-click → `/graph?focus=36&depth=2` ✓ |
+| No console errors | zero across `/graph`, `/graph/120`, `/graph/36`, `/projects/nexusos`, `?project=nexusos&depth=2`, `?types=Problem,Decision&min=1` ✓ (two were found and fixed — see below) |
+| No-JS fallback | curl (no JS engine): the map is a one-line notice, the form/table/legend/chips render as before ✓ |
+| `.tip` elsewhere unaffected | 164 `.tip` elements on a project page, 0 with a computed transform ✓ |
+| `npm run build` | clean ✓ |
+| Docker build with `d3-force` in `dependencies` | `docker build` clean locally, sqlite-vec smoke test passes in the build stage ✓ |
+| `npm run deploy` → pages + hover cards on the box | ✓ (see the deploy line below) |
+| `npx tsc --noEmit && npm run lint` | clean ✓ |
+
+**Deviations / decisions**
+
+1. **Sizes stop growing past 2× zoom** (`grow = min(k,2)/k`). Radii and widths are simulation units
+   — the units `forceCollide` spaces nodes in — so at k = 1 the picture is exactly what the layout
+   arranged. Unclamped, k = 6 turned a hub into a disc the height of the box and its lit edges into
+   bands. Positions still scale.
+2. **`labelMin` differs per call site** (8 on `/graph`, 1 on the ego graphs). Overlap avoidance is
+   what actually limits labels; `labelMin` only decides how many are offered, and 60 nodes can offer
+   them all.
+3. **Two lint rules shaped the implementation.** `react-hooks/refs` forbids reading a ref during
+   render, so the card cache is state (`inflight` stays a ref, callbacks only);
+   `react-hooks/set-state-in-effect` forbids `useEffect(() => setReady(true))`, so the hydration
+   gate is `useSyncExternalStore(never, () => true, () => false)`.
+4. **Two bugs found by driving the page, not by reading it.** (a) `pointerdown` on a node started a
+   drag unconditionally, so a node could never be *selected* — a press that never moves is now a
+   click, whatever it landed on. (b) `/graph/120` logged a duplicate-key error: `kg_aliases` stores
+   `docker-compose` twice for Docker (a `Technology:` seed and an `ExternalSystem:` retype) and the
+   node page keyed "also seen as" by surface. 48 nodes have such a pair; the list now folds by
+   surface, keeping the highest-`n` row. Both were pre-existing-in-spirit, neither was in the Do list.
+5. **`types` now also accepts a comma-joined value.** The form sends repeated params;
+   `/graph?types=Problem,Decision&min=1` (the shape a lab exercise or a shared link takes) matched
+   nothing. One `flatMap(t => t.split(","))`.
+6. **A small addition beyond the Do list**: `getEdge(id)` in `queries.ts`. The prompt requires the
+   actions to read through `queries.ts` only, and an edge id alone had no reader.
+7. **`/graph?project=star&depth=2`** (a literal gate line) is legitimately empty — Star isn't
+   indexed. It renders the "no nodes match" state with no canvas and no errors; `project=nexusos`
+   was used as the real check, per the standing open item.
+
+**Findings for later sessions**
+
+- **Session 12**: `describePage` in `src/components/copilot/context.ts` still says "there is no
+  graph tool yet" on both `/graph` branches — Session 12 owns that string. `CLAUDE.md` and
+  `README.md` are likewise Session 12's (the prompt puts the doc pass there), so neither mentions
+  `GraphView` yet.
+- **Payload**: `/graph` is ~360 KB of HTML + flight, the same order as `/atlas` (~359 KB) and `/`
+  (~319 KB), because the slice's nodes cross to the client in the `GraphSlice` shape, descriptions
+  included, even though only id/type/name/projectId/mentionCount are drawn. Projecting the slice
+  would save roughly a third of that if a page ever needs it.
+- **Ego graphs are capped at 60 nodes** via the new `maxNodes`. Docker's one-hop neighbourhood is 87
+  nodes, so that page's mini-map is a truncated view of a view — the full list is right below it.

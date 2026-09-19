@@ -24,6 +24,7 @@ interface Cache {
   stamp: string;
   nodes: Map<number, GraphNode>;
   edges: GraphEdge[];
+  edgeById: Map<number, GraphEdge>;
   outEdges: Map<number, GraphEdge[]>;
   inEdges: Map<number, GraphEdge[]>;
   /** `kg_nodes.canonical_key` → id: a node's own identity, which may not also appear in `kg_aliases`. */
@@ -103,11 +104,13 @@ function loadCache(): Cache | null {
     evidence_count: number;
   }[];
   const edges: GraphEdge[] = [];
+  const edgeById = new Map<number, GraphEdge>();
   const outEdges = new Map<number, GraphEdge[]>();
   const inEdges = new Map<number, GraphEdge[]>();
   for (const r of edgeRows) {
     const e: GraphEdge = { id: r.id, src: r.src, dst: r.dst, rel: r.rel, source: r.source, weight: r.weight, evidenceCount: r.evidence_count };
     edges.push(e);
+    edgeById.set(e.id, e);
     (outEdges.get(e.src) ?? outEdges.set(e.src, []).get(e.src)!).push(e);
     (inEdges.get(e.dst) ?? inEdges.set(e.dst, []).get(e.dst)!).push(e);
   }
@@ -115,7 +118,7 @@ function loadCache(): Cache | null {
   const aliasRows = db.prepare(`SELECT alias_key, node_id FROM kg_aliases`).all() as { alias_key: string; node_id: number }[];
   const aliasIndex = new Map(aliasRows.map((r) => [r.alias_key, r.node_id]));
 
-  cache = { stamp: key, nodes, edges, outEdges, inEdges, canonicalKeyIndex, aliasIndex };
+  cache = { stamp: key, nodes, edges, edgeById, outEdges, inEdges, canonicalKeyIndex, aliasIndex };
   return cache;
 }
 
@@ -201,6 +204,16 @@ export interface Neighbour {
   edge: GraphEdge;
 }
 
+/** One edge with both its endpoints — what a hover card needs from an id alone. */
+export function getEdge(id: number): { edge: GraphEdge; src: GraphNode; dst: GraphNode } | undefined {
+  const c = loadCache();
+  const edge = c?.edgeById.get(id);
+  if (!c || !edge) return undefined;
+  const src = c.nodes.get(edge.src);
+  const dst = c.nodes.get(edge.dst);
+  return src && dst ? { edge, src, dst } : undefined;
+}
+
 /** Every edge touching `id`, split by direction and sorted by weight (heaviest first). */
 export function getNodeEdges(id: number): { outgoing: Neighbour[]; incoming: Neighbour[] } {
   const c = loadCache();
@@ -270,6 +283,9 @@ export interface GraphSliceOpts {
   depth?: number;
   min?: number;
   docs?: boolean;
+  /** Lower the 400/1,200 caps — an ego mini-graph wants far fewer than a full page of them. */
+  maxNodes?: number;
+  maxEdges?: number;
 }
 
 export interface GraphSliceResult extends GraphSlice {
@@ -292,7 +308,7 @@ function resolveProjectNodeId(c: Cache, slug: string): number | undefined {
 /**
  * A subgraph: an ego BFS when `focus` (or a resolvable `project`, absent an explicit `focus`) is
  * given, otherwise the induced subgraph of every node the filters keep. Either way it is capped at
- * 400 nodes / 1,200 edges — first the lowest-weight edges are dropped, then, if nodes are still
+ * 400 nodes / 1,200 edges (lower with `maxNodes` / `maxEdges`) — first the lowest-weight edges are dropped, then, if nodes are still
  * over the cap, the lowest-degree ones (within what is left) — and `truncated` says whether either
  * cap fired. Session/Knowledge nodes are excluded unless `docs`.
  */
@@ -354,10 +370,12 @@ export function getGraphSlice(opts: GraphSliceOpts = {}): GraphSliceResult {
     }
   }
 
+  const nodeCap = Math.max(1, Math.min(opts.maxNodes ?? SLICE_NODE_CAP, SLICE_NODE_CAP));
+  const edgeCap = Math.max(1, Math.min(opts.maxEdges ?? SLICE_EDGE_CAP, SLICE_EDGE_CAP));
   let truncated = false;
-  if (edges.length > SLICE_EDGE_CAP) {
+  if (edges.length > edgeCap) {
     truncated = true;
-    edges = [...edges].sort((a, b) => b.weight - a.weight).slice(0, SLICE_EDGE_CAP);
+    edges = [...edges].sort((a, b) => b.weight - a.weight).slice(0, edgeCap);
     const kept = new Set<number>();
     for (const e of edges) {
       kept.add(e.src);
@@ -366,7 +384,7 @@ export function getGraphSlice(opts: GraphSliceOpts = {}): GraphSliceResult {
     if (focusId !== undefined) kept.add(focusId);
     nodeIds = kept;
   }
-  if (nodeIds.size > SLICE_NODE_CAP) {
+  if (nodeIds.size > nodeCap) {
     truncated = true;
     const degreeHere = new Map<number, number>();
     for (const e of edges) {
@@ -379,7 +397,7 @@ export function getGraphSlice(opts: GraphSliceOpts = {}): GraphSliceResult {
       if (at > -1) ranked.splice(at, 1);
       ranked.unshift(focusId);
     }
-    nodeIds = new Set(ranked.slice(0, SLICE_NODE_CAP));
+    nodeIds = new Set(ranked.slice(0, nodeCap));
     edges = edges.filter((e) => nodeIds.has(e.src) && nodeIds.has(e.dst));
   }
 

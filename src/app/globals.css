@@ -32,7 +32,7 @@
   --series-6: #008300; /* green */
   --series-7: #9085e9; /* violet */
   --series-8: #e66767; /* red */
-  /* the knowledge graph's node types (src/components/graph/NodeBadge.tsx). Eight hues for nine
+  /* the knowledge graph's node types (src/components/graph/tokens.ts). Eight hues for nine
      types: Session and Knowledge share --kg-doc, both read as "a document" rather than an
      extracted entity. Checked with the dataviz skill's validator: like --series (and the project
      category colours), it fails the all-pairs CVD gate at 8, so every badge pairs the colour with

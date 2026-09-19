@@ -22,7 +22,7 @@ adds itself, like a session belonging to its project). An edge's **weight** and 
 say how many sessions support it — a `USES` edge a project's every session confirms is heavier
 than one a single session mentions in passing.
 
-## Filtering the list
+## Filtering the view
 
 `/graph` starts with an overview: projects, technologies and external systems with at least two
 sessions' worth of evidence — the types stable enough to be worth a first look. The checkboxes
@@ -32,6 +32,25 @@ node has a session behind it). Picking a project scopes the view to its neighbou
 controls how many hops out from a focus that neighbourhood reaches, and "Min edge weight" drops
 thin, single-mention edges. Typing a name into "Find a node" resolves it the same way the search
 box does — by its known names first, then by full-text match — and jumps to it.
+
+## The map
+
+Above the table is the graph itself, laid out by a force simulation: nodes push each other apart,
+edges pull their ends together, and the arrangement settles where those balance. So **near means
+connected**, not "about the same thing" — that is what the Atlas shows. A node's colour is its
+type, its size is how many sessions mention it, and an edge's thickness is its weight; dashed
+edges are the structural ones (siblings, forks) that come from config rather than from a session.
+
+Scroll to zoom, drag the background to pan, drag a node to pull it about and let go to watch it
+settle back. Hovering a node or an edge brings up its card — for an edge, the sessions that
+evidence it, with the quotes. Clicking selects: everything but that node's neighbours dims, and a
+panel offers its page and a re-centred view. Double-clicking a node centres the whole graph on it.
+Names appear for the busiest nodes and for whatever you are pointing at; zoom in and the rest
+appear. Without JavaScript the map is replaced by a line of text, and the table and legend below
+it carry the same information.
+
+`/graph/<id>` and a project page both show a small version of the same map — one hop around that
+one node.
 
 ## A node's page
 

@@ -8,8 +8,9 @@ import { SessionItem, parseJsonArray } from "@/components/cards";
 import { SimilarBlock } from "@/components/Similar";
 import { RegisterEntity } from "@/components/copilot/RegisterEntity";
 import { AskButton } from "@/components/copilot/AskButton";
-import { getNeighbours, resolveNode } from "@/lib/kg/queries";
+import { getGraphSlice, getNeighbours, resolveNode } from "@/lib/kg/queries";
 import { NodeBadge } from "@/components/graph/NodeBadge";
+import { GraphView } from "@/components/graph/GraphView";
 import { CalendarDaysIcon, CheckCircleIcon, FolderIcon, MinusCircleIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,11 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
     : [];
   const projectNode = resolveNode(project.slug, "Project").node;
   const neighbours = projectNode ? getNeighbours(projectNode.id, 1, { minWeight: 2, limit: 12 }) : [];
+  // The same neighbourhood as the chips below it, drawn: one hop, the thin edges dropped.
+  const ego = projectNode
+    ? getGraphSlice({ focus: projectNode.id, depth: 1, min: 2, docs: false, maxNodes: 60, maxEdges: 240 })
+    : { nodes: [], edges: [], truncated: false };
+  const projectNames = Object.fromEntries(getProjects({ includeForks: true }).map((p) => [p.id, p.name]));
 
   return (
     <div className="flex flex-col gap-8">
@@ -114,6 +120,19 @@ export default async function ProjectPage({ params }: { params: Promise<{ slug: 
               </Link>
             }
           />
+          {ego.nodes.length > 1 ? (
+            <div className="mb-3">
+              <GraphView
+                nodes={ego.nodes}
+                edges={ego.edges}
+                focusId={projectNode?.id}
+                height={320}
+                labelMin={1}
+                projectNames={projectNames}
+                label={`One hop around ${project.name}: ${ego.nodes.length} nodes. The same neighbours are listed below.`}
+              />
+            </div>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {neighbours.map(({ node, edge }) => (
               <Link

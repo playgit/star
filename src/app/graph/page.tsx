@@ -3,6 +3,7 @@ import { getProjects } from "@/lib/queries";
 import { getGraphSlice, resolveNode } from "@/lib/kg/queries";
 import { ENTITY_TYPES, type EntityType, type GraphNode } from "@/lib/kg/types";
 import { GraphLegend } from "@/components/graph/GraphLegend";
+import { GraphView } from "@/components/graph/GraphView";
 import { NodeBadge } from "@/components/graph/NodeBadge";
 import { SectionHeading } from "@/components/ui";
 
@@ -27,7 +28,9 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
   const rawTypes = params.types;
   const typesGiven = rawTypes !== undefined;
   const scoped = typesGiven || Boolean(params.project) || Boolean(params.focus) || Boolean(params.q);
-  const givenTypes = Array.isArray(rawTypes) ? rawTypes : rawTypes ? [rawTypes] : [];
+  // The form sends one `types` per checkbox; a hand-written URL (the lab note's exercises, a
+  // shared link) usually comma-joins them, so accept both spellings.
+  const givenTypes = (Array.isArray(rawTypes) ? rawTypes : rawTypes ? [rawTypes] : []).flatMap((t) => t.split(","));
   const selectedTypes: EntityType[] = typesGiven
     ? givenTypes.filter((t): t is EntityType => (ENTITY_TYPES as readonly string[]).includes(t))
     : scoped
@@ -57,6 +60,8 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
   });
 
   const projects = getProjects().sort((a, b) => a.name.localeCompare(b.name));
+  // Every project, forks included, so a hovered node names its home project before its card lands.
+  const projectNames = Object.fromEntries(getProjects({ includeForks: true }).map((p) => [p.id, p.name]));
   const topNodes = [...slice.nodes].sort((a, b) => b.degree - a.degree || b.mentionCount - a.mentionCount).slice(0, TOP_LIMIT);
 
   return (
@@ -162,7 +167,16 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
         {slice.truncated ? " · truncated to fit the view — narrow the filters to see the rest" : ""}
       </p>
 
-      {/* The interactive force graph (Session 11) lands above this table. */}
+      <GraphView
+        nodes={slice.nodes}
+        edges={slice.edges}
+        focusId={focusId}
+        height={640}
+        labelMin={8}
+        projectNames={projectNames}
+        label={`Force-directed graph of ${slice.nodes.length} nodes and ${slice.edges.length} edges. The same nodes are listed in the table below.`}
+      />
+
       <section>
         <SectionHeading title={`Top nodes in view (${Math.min(TOP_LIMIT, slice.nodes.length)} of ${slice.nodes.length})`} />
         {topNodes.length ? (
@@ -196,8 +210,9 @@ export default async function GraphPage({ searchParams }: { searchParams: Promis
           </div>
         ) : (
           <p className="text-sm text-ink-3">
-            No nodes match these filters. Widen them, or run <code className="font-mono text-ink-2">npm run graph</code> on the
-            laptop if the graph hasn&apos;t been built yet.
+            No nodes match these filters. Widen them, or run{" "}
+            <code className="font-mono text-ink-2">npm run graph</code> on the laptop if the graph hasn&apos;t been built
+            yet.
           </p>
         )}
       </section>
