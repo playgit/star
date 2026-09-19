@@ -8,7 +8,7 @@ Next.js UI. Read `README.md` for the full architecture and page map.
 ## Commands
 
 ```bash
-npm run sync       # ★ THE BUTTON: ingest → enrich → knowledge:sync → embed → atlas → push:db (see below)
+npm run sync       # ★ THE BUTTON: ingest → enrich → knowledge:sync → embed → atlas → graph → push:db (see below)
 npm run dev        # dashboard on http://localhost:3000
 npm run lint       # eslint
 npx tsc --noEmit   # typecheck
@@ -26,7 +26,8 @@ npm run atlas      # the /atlas map: card vectors → exact kNN → UMAP → k-m
                    #   --level chunks / --relabel). Rewrites atlas_* tables: experiment on a scratch STAR_DB_PATH
 npm run graph:extract  # each session → entities + quoted relations → kg_raw via Wanda's qwen3.8-27b (resumable;
                    #   ~2¼ h cold; --limit N / --project slug / --since D / --session ID / --force / --dry-run /
-                   #   --stats / --no-schema). Not in `npm run sync` yet (Session 12 gates it)
+                   #   --stats / --no-schema). Gated in `npm run sync` (Session 12): runs only when sessions are
+                   #   pending and Wanda answers
 npm run graph:build    # rebuild the kg_* tables (not kg_raw): the deterministic layer + kg_raw resolved into nodes,
                    #   aliases and evidenced edges (src/lib/kg/resolve.ts). ~85 s the first time (it embeds ~7.7k
                    #   node strings via Wanda into data/kg-embed-cache.sqlite), then ~2.5 s offline. Knobs:
@@ -56,7 +57,7 @@ npm run lab:kg-merges  # read the last graph:build back: every merge, --sample 2
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
 `~/Desktop/Star.command` is a **symlink to `scripts/star-command.sh`** — a thin Finder wrapper
 around that same script, so edit it in the repo, never on the Desktop. The pipeline is smarter
-than the raw chain in three ways worth knowing:
+than the raw chain in five ways worth knowing:
 
 - **It only starts LM Studio when there is something to enrich.** ingest runs first, then it
   counts `enriched_at IS NULL` rows across sessions+projects; zero means the 26B model is never
@@ -69,7 +70,7 @@ than the raw chain in three ways worth knowing:
   regenerating them is a Claude job (`/build-knowledge`), so the script only ever reports.
 - **It only calls Wanda when chunks are pending, and never lets Wanda block the push.** Step 4
   runs `embed --plan` (reconcile, no network) and reads its `pending=<n>` line; zero prints
-  `[4/5] Nothing to embed` and skips. Otherwise it checks `<endpoint>/models` with the key
+  `[4/6] Nothing to embed` and skips. Otherwise it checks `<endpoint>/models` with the key
   (`curl -H @-`, so the key never reaches `ps`) and runs `embed`; unreachable → WARN
   "Wanda not reachable (VPN?)", the chunks stay pending, the push happens anyway, and a
   closing nudge says embeddings are behind. A failed `--plan` also warns and pushes. Only a
@@ -77,6 +78,14 @@ than the raw chain in three ways worth knowing:
 - **It re-maps the atlas only when embed ran** (or when `atlas_points` is empty). Unchanged vectors
   would give the same map; changed clusters are renamed through the copilot's chat endpoint and
   unchanged ones keep their names. A failed atlas warns and the previous map ships.
+- **Step 5 extracts and builds the graph only when there's reason to.** Pending = sessions without
+  a `kg_raw` row for `extract-graph.ts`'s current `PROMPT_VERSION` (read out of the script with a
+  `node -e` regex, so the two never drift); zero prints `[5/6] Nothing to extract`. Otherwise it
+  pings Wanda the same way step 4 does and runs `graph:extract`, or WARNs "Wanda unreachable -
+  graph extraction skipped" and leaves `kg_raw` as it was. `graph:build` then runs only when the
+  graph is stale (`meta.kg_built_at` older than `meta.last_ingest` or `meta.last_knowledge_sync`,
+  or extraction just ran) — with `--no-embed-merge` when Wanda didn't answer, so a build never
+  blocks on the network either.
 
 ## Architecture in one breath
 
@@ -103,8 +112,17 @@ inside the same `graph:build` transaction.
 The copilot's `search_sessions` / `search_knowledge` call `search()` in hybrid mode
 (`src/lib/copilot/tools.ts`, where `runTool` is async). `similarItems` (the detail pages'
 `SimilarBlock`, the copilot's `find_similar`) is a card-to-card KNN read from the DB, with no
-embedding call. The session parser is `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`;
-scan roots / fork list / sibling groups / LLM endpoint live in `config/portfolio.json`.
+embedding call. Its graph tools — `graph_neighbours`, `graph_path`, `entity_timeline` — read
+`src/lib/kg/queries.ts` (the same in-process, DB-mtime-cached adjacency `/graph` uses); an
+unresolved name returns `candidates`, never a guess. `src/lib/kg/graphrag.ts`'s
+`buildGraphContext` (note `docs/lab/08`) is GraphRAG-lite: a 1-hop entity expansion from a
+handful of session ids, no LLM call. `search_sessions` always attaches it as `graph_context`;
+`COPILOT_GRAPHRAG=1` (off by default) additionally prefetches it from a round-0 hybrid search and
+folds it into the system prompt — off by default because the eval shows the same naive,
+equal-weight fusion this is built on *hurts* ranked retrieval (`hybrid+graph` in
+`scripts/eval-retrieval.ts`), so spending a search on every turn isn't free. The session parser is
+`src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`; scan roots / fork list / sibling
+groups / LLM endpoint live in `config/portfolio.json`.
 
 **Shared LLM plumbing** (`src/lib/llm/`, used by scripts and the Next server alike):
 - `client.ts` is the one OpenAI-compatible client: `postJson`, `withRetry`, `pool`, `chatOnce`,

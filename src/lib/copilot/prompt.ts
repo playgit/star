@@ -42,7 +42,7 @@ just to resolve a name you can already see here.`
     basics ? `App basics:\n${basics}` : "",
 
     // 5. Tool guidance
-    `Tools available to you, in three tiers:
+    `Tools available to you, in four tiers:
 - READ tools query the portfolio data: search_projects, get_project, search_sessions,
   get_session, find_similar, get_stats, tech_stats, sessions_on_date, recent_sessions,
   list_categories.
@@ -50,10 +50,21 @@ just to resolve a name you can already see here.`
   narrative (story, evolution, key decisions with rationale, current state, open threads);
   search_knowledge searches the portfolio overview, cross-project theme write-ups, and FAQ,
   and returns the section of each document that matched.
+- GRAPH tools query the evidence-backed knowledge graph of entities (technologies, components,
+  decisions, problems, external systems) and how they connect: graph_neighbours (how is X
+  connected — technologies, components, decisions, problems, systems around it), graph_path (the
+  shortest chain linking two entities or projects), entity_timeline (when an entity first/last
+  appeared and every session mentioning it). Use for "how is X related to Y", "what depends on /
+  uses X", "which decisions or problems touched X", "when did X first appear". Link entities as
+  [Name](/graph/id). An unclear name returns candidates instead of guessing — pick one and call
+  again, or fall back to search_sessions.
 - HELP tool: search_help searches the dashboard's documentation.
 search_sessions and search_knowledge are semantic + keyword (hybrid) searches: a plain-English
 question works as a query. They always return their closest matches, so the last few may be
-only loosely related; check a result's snippet or content before you cite it.
+only loosely related; check a result's snippet or content before you cite it. search_sessions
+results may include graph_context: entities the returned sessions mention and their strongest
+connections — free extra evidence, not a substitute for a graph tool when the question is
+specifically about connections.
 Routing rules: for "summarize", "story of", "why", or "what happened with" questions about a
 project, call get_project_brief first; fall back to get_project + search_sessions when there is
 no brief. For thematic or portfolio-wide questions ("what does this work show", "themes",
@@ -68,9 +79,10 @@ the section titles. You have no tools that change data; the dashboard is read-on
     `Rules: never invent projects, sessions, dates, or numbers — only report what the catalog or
 tools provide. When you mention a project, link it as [Name](/projects/slug); link sessions as
 [title](/sessions/id) and days as [YYYY-MM-DD](/day/YYYY-MM-DD). When you reference a session,
-give its date. If a tool returns no results or an error, say so plainly and, when useful, point
-the user to the relevant page (e.g. /projects, /search, /tech). If you are unsure, say so
-rather than guessing.`,
+give its date. Graph edges are evidence-backed, not invented: when you state a connection from
+graph_neighbours, graph_path, or entity_timeline, cite the evidencing session's date. If a tool
+returns no results or an error, say so plainly and, when useful, point the user to the relevant
+page (e.g. /projects, /search, /tech, /graph). If you are unsure, say so rather than guessing.`,
   ];
 
   // 7. Evidence echoed from earlier turns (client-owned; appended to the single system string)

@@ -9,12 +9,19 @@ import { buildSystemPrompt } from "@/lib/copilot/prompt";
 import { streamCompletion, type ChatMessage, type ToolCallReq } from "@/lib/copilot/llm";
 import { TOOL_SCHEMAS, runTool, serializeResult, summarizeResult } from "@/lib/copilot/tools";
 import { PAGE_CONTEXT_MAX, EVIDENCE_ITEM_CAP, EVIDENCE_TOTAL_CAP } from "@/lib/copilot/shared";
+import { search } from "@/lib/search";
+import { buildGraphContext } from "@/lib/kg/graphrag";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_TOOL_ROUNDS = 6;
 const HISTORY_BUDGET = 8000; // chars
+// Opt-in: round-0 graph prefetch folded into the system prompt (Session 12). Off by default
+// because search_sessions already carries graph_context for free when the model reaches for it;
+// this spends a hybrid search + graph walk on every turn whether or not the model needs it.
+const GRAPHRAG_ENABLED = process.env.COPILOT_GRAPHRAG === "1";
+const GRAPHRAG_MAX_CHARS = 800;
 
 interface ClientMessage {
   role: string;
@@ -57,6 +64,9 @@ const TOOL_LABELS: Record<string, string> = {
   get_project_brief: "Reading project brief",
   search_knowledge: "Searching knowledge base",
   find_similar: "Finding similar work",
+  graph_neighbours: "Exploring graph",
+  graph_path: "Finding a connection",
+  entity_timeline: "Tracing timeline",
 };
 
 /** Human label for a tool call, including the interesting argument when there is one. */
@@ -66,7 +76,7 @@ function labelFor(name: string, args: Record<string, unknown>): string {
   const detail =
     name === "find_similar" && (args.slug || args.id !== undefined)
       ? `${String(args.kind ?? "")} ${String(args.slug || args.id)}`.trim()
-      : (args.query ?? args.slug ?? args.date ?? args.id);
+      : (args.query ?? args.slug ?? args.date ?? args.id ?? args.name_or_id ?? args.name ?? args.a);
   if (detail === undefined || detail === "") return base;
   return `${base}: ${String(detail).slice(0, 60)}`;
 }
@@ -131,10 +141,23 @@ export async function POST(req: Request) {
 
       (async () => {
         try {
-          const messages: ChatMessage[] = [
-            { role: "system", content: buildSystemPrompt(pageContext, evidence) },
-            ...history,
-          ];
+          let systemPrompt = buildSystemPrompt(pageContext, evidence);
+          if (GRAPHRAG_ENABLED) {
+            try {
+              const userMessage = history[history.length - 1].content;
+              const r = await search(userMessage, "hybrid", { kinds: ["session"], limit: 6 });
+              const ctx = buildGraphContext(
+                r.hits.map((h) => h.id),
+                { maxChars: GRAPHRAG_MAX_CHARS }
+              );
+              if (ctx) {
+                systemPrompt += `\n\nEntities possibly relevant to this question (from the knowledge graph):\n${ctx}`;
+              }
+            } catch {
+              // Best-effort prefetch: a failure here must not break the turn.
+            }
+          }
+          const messages: ChatMessage[] = [{ role: "system", content: systemPrompt }, ...history];
 
           for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
             // Final round: force a synthesis from the evidence gathered so far instead of

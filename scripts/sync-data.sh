@@ -6,21 +6,25 @@
 #   3 knowledge:sync  load knowledge/**/*.md into the DB
 #   4 embed           chunk + embed via Wanda     — SKIPPED when nothing is pending
 #     atlas           re-map the portfolio (UMAP + k-means + labels) — only after embed ran
-#   5 push:db         rsync the enriched star.db to the devserver + reload
+#   5 graph           extract entities + build kg_* tables — SKIPPED when nothing is pending/stale
+#   6 push:db         rsync the enriched star.db to the devserver + reload
 #
 # Two entry points, one implementation: `npm run sync` from a terminal, or
 # double-click ~/Desktop/Star.command (-> scripts/star-command.sh, which just
 # wraps this). The real work (and its gotchas) lives in ingest.ts / enrich.ts /
-# knowledge-sync.ts / embed.ts / push-db.sh; this only orchestrates and guards.
+# knowledge-sync.ts / embed.ts / extract-graph.ts / build-graph.ts / push-db.sh;
+# this only orchestrates and guards.
 #
 # LM Studio is treated as an expensive resource, because it is: the model is
 # ~26B and sits in RAM until something evicts it. So we (a) only touch it when
 # ingest actually produced work to enrich, and (b) offer to unload it after.
 #
-# Wanda (embeddings) is only reachable on the VPN, so step 4 degrades instead of
-# failing: `embed --plan` (no network) says how many chunks are pending, and when
-# Wanda doesn't answer we warn, leave them pending and push anyway. Search on the
-# box keeps working; the new text is just keyword-only until the next sync.
+# Wanda (embeddings, and step 5's graph extraction) is only reachable on the VPN,
+# so both steps degrade instead of failing: `embed --plan` (no network) says how
+# many chunks are pending, and step 5 counts sessions without a current kg_raw row
+# the same way; when Wanda doesn't answer we warn, leave the work pending and push
+# anyway. Search and the graph on the box keep working; the new text is just
+# keyword-only (or graph-less) until the next sync.
 #
 # Usage: npm run sync           (or: bash scripts/sync-data.sh)
 #   STAR_UNLOAD=1   always unload afterwards, no prompt  (for cron/CI)
@@ -91,7 +95,7 @@ plan_pending() { printf '%s\n' "$1" | sed -n 's/^pending=//p' | tail -1; }
 
 # --- 1. Ingest ------------------------------------------------------------------
 echo "> Sessions before ingest:  $(disk_count) *.md on disk | $(db_count) rows in DB (DB >= disk: git-derived have no file)"
-echo "> [1/5] Ingesting session files ..."
+echo "> [1/6] Ingesting session files ..."
 npm run --silent ingest
 echo "> Sessions after ingest:   $(disk_count) *.md on disk | $(db_count) rows in DB"
 echo
@@ -99,14 +103,14 @@ echo
 # --- 2. Enrich (only if ingest left something to enrich) ------------------------
 PENDING="$(pending_count)"
 if [ "${PENDING}" -eq 0 ]; then
-  echo "> [2/5] Nothing to enrich - skipping LM Studio entirely."
+  echo "> [2/6] Nothing to enrich - skipping LM Studio entirely."
   # `lms ps` prints "No models are currently loaded." when empty — on STDERR, and
   # containing the word "loaded" — so merge the streams and match the negative.
   if command -v lms >/dev/null 2>&1 && ! lms ps 2>&1 | grep -qi 'no models'; then
     echo "        (a model is still resident from an earlier run - 'lms unload -a' frees the RAM)"
   fi
 else
-  echo "> [2/5] ${PENDING} row(s) need enriching - bringing LM Studio up ..."
+  echo "> [2/6] ${PENDING} row(s) need enriching - bringing LM Studio up ..."
 
   # Must be :1235 — OrbStack owns :1234 and answers with 404s that look like a
   # broken LM Studio.
@@ -152,7 +156,7 @@ echo
 # --- 3. Knowledge base ----------------------------------------------------------
 # Cheap and idempotent; without it an edited knowledge/**/*.md never reaches the
 # shipped DB. The docs themselves are written by Claude via /build-knowledge.
-echo "> [3/5] Syncing knowledge docs ..."
+echo "> [3/6] Syncing knowledge docs ..."
 npm run --silent knowledge:sync
 echo
 
@@ -168,9 +172,9 @@ if PLAN_OUT="$(npm run --silent embed -- --plan 2>&1)"; then
   PENDING_EMBED="${PENDING_EMBED:-0}"
   EMBED_BASE="$(printf '%s\n' "${PLAN_OUT}" | sed -n 's/^endpoint=//p' | tail -1)"
   if [ "${PENDING_EMBED}" -eq 0 ]; then
-    echo "> [4/5] Nothing to embed - skipping Wanda."
+    echo "> [4/6] Nothing to embed - skipping Wanda."
   else
-    echo "> [4/5] ${PENDING_EMBED} chunk(s) need embedding - checking Wanda ..."
+    echo "> [4/6] ${PENDING_EMBED} chunk(s) need embedding - checking Wanda ..."
     EMBED_KEY="$(embed_key)"
     if [ -z "${EMBED_KEY}" ]; then
       echo "X No key for the embeddings endpoint: set COPILOT_API_KEY (or EMBED_API_KEY) in .env.local." >&2
@@ -201,7 +205,7 @@ if PLAN_OUT="$(npm run --silent embed -- --plan 2>&1)"; then
 else
   # A refusal (model/dims mismatch, sqlite-vec missing) must not block the push:
   # the vectors already in the DB are untouched and still match each other.
-  echo "> [4/5] WARN embed --plan failed - skipping embeddings; pushing anyway:" >&2
+  echo "> [4/6] WARN embed --plan failed - skipping embeddings; pushing anyway:" >&2
   printf '%s\n' "${PLAN_OUT}" | sed 's/^/        /' >&2
   EMBED_BEHIND="embed --plan failed (see the warning above)"
 fi
@@ -214,15 +218,103 @@ fi
 # the previous map ships.
 ATLAS_POINTS="$(sqlite3 "${LOCAL_DB}" "SELECT COUNT(*) FROM atlas_points;" 2>/dev/null || echo 0)"
 if [ "${EMBED_RAN}" -eq 1 ] || [ "${ATLAS_POINTS:-0}" -eq 0 ]; then
-  echo "> [4/5] Re-mapping the atlas ..."
+  echo "> [4/6] Re-mapping the atlas ..."
   if ! npm run --silent atlas; then
     echo "  WARN atlas failed (above) - pushing the previous map." >&2
   fi
 fi
 echo
 
-# --- 5. Push to devserver -------------------------------------------------------
-echo "> [5/5] Pushing DB to devserver ..."
+# --- 5. Graph (extract when pending AND Wanda answers; build when stale) --------
+# pending = sessions without a kg_raw row for extract-graph.ts's current PROMPT_VERSION. That
+# constant lives only in the script (bumping it re-extracts everything), so it is read out of the
+# source with the same node -e idiom embed_key() uses, rather than kept a second time here.
+KG_PROMPT_VERSION="$(node -e "
+  const fs = require('fs');
+  const m = fs.readFileSync('scripts/extract-graph.ts', 'utf8').match(/const PROMPT_VERSION = \"([^\"]+)\"/);
+  process.stdout.write(m ? m[1] : '');
+")"
+KG_URL="${KG_LLM_URL:-https://wanda-gpu-2.lat.internal.ru.com/v1}"
+graph_pending() {
+  [ -f "${LOCAL_DB}" ] || { echo 0; return; }
+  sqlite3 "${LOCAL_DB}" \
+    "SELECT COUNT(*) FROM sessions s WHERE NOT EXISTS
+       (SELECT 1 FROM kg_raw r WHERE r.session_id = s.id AND r.prompt_version = '${KG_PROMPT_VERSION}');" 2>/dev/null || echo 0
+}
+meta_value() {
+  # datetime(value) normalizes build-graph.ts's ISO-with-T/Z timestamps and ingest.ts/
+  # knowledge-sync.ts's SQLite datetime('now') ones (space separator, no ms) to the same
+  # "YYYY-MM-DD HH:MM:SS" shape — plain string comparison below would otherwise treat every
+  # same-day space-separated stamp as "earlier" than a T-separated one, because ' ' < 'T'.
+  [ -f "${LOCAL_DB}" ] || { echo ""; return; }
+  sqlite3 "${LOCAL_DB}" "SELECT datetime(value) FROM meta WHERE key = '$1';" 2>/dev/null || echo ""
+}
+# extract-graph.ts's key: COPILOT_API_KEY only (no EMBED_API_KEY fallback), real env before
+# .env.local — same resolution embed_key() uses, minus the embeddings-only alias.
+kg_key() {
+  node -e '
+    const fs = require("fs"), util = require("util");
+    let file = {};
+    try { file = util.parseEnv(fs.readFileSync(".env.local", "utf8")); } catch {}
+    process.stdout.write(process.env.COPILOT_API_KEY ?? file.COPILOT_API_KEY ?? "");
+  '
+}
+
+GRAPH_PENDING="$(graph_pending)"
+KG_BUILT_AT="$(meta_value kg_built_at)"
+LAST_INGEST="$(meta_value last_ingest)"
+LAST_KNOWLEDGE_SYNC="$(meta_value last_knowledge_sync)"
+# Stale before extraction even runs: sessions ingested, or knowledge synced, since the last build
+# (or there has never been one). Extraction below can also make it stale, by adding kg_raw rows.
+GRAPH_STALE=0
+if [ -z "${KG_BUILT_AT}" ]; then GRAPH_STALE=1
+elif [ -n "${LAST_INGEST}" ] && [ "${KG_BUILT_AT}" \< "${LAST_INGEST}" ]; then GRAPH_STALE=1
+elif [ -n "${LAST_KNOWLEDGE_SYNC}" ] && [ "${KG_BUILT_AT}" \< "${LAST_KNOWLEDGE_SYNC}" ]; then GRAPH_STALE=1
+fi
+
+WANDA_UP=0
+if [ "${GRAPH_PENDING}" -gt 0 ] || [ "${GRAPH_STALE}" -eq 1 ]; then
+  KG_KEY="$(kg_key)"
+  if [ -n "${KG_KEY}" ]; then
+    HTTP_CODE="$(printf 'Authorization: Bearer %s\n' "${KG_KEY}" \
+      | curl -s -o /dev/null -w '%{http_code}' --max-time 8 -H @- "${KG_URL}/models" || true)"
+    if [ "${HTTP_CODE}" = "200" ]; then WANDA_UP=1; fi
+  fi
+fi
+
+EXTRACT_RAN=0
+if [ "${GRAPH_PENDING}" -eq 0 ]; then
+  echo "> [5/6] Nothing to extract - skipping graph extraction."
+elif [ "${WANDA_UP}" -eq 1 ]; then
+  echo "> [5/6] ${GRAPH_PENDING} session(s) need extracting - running graph:extract ..."
+  if npm run --silent graph:extract; then
+    EXTRACT_RAN=1
+  else
+    echo "  WARN graph:extract failed (above) - kg_raw stays as it was." >&2
+  fi
+else
+  echo "  WARN Wanda unreachable - graph extraction skipped (${GRAPH_PENDING} session(s) pending)." >&2
+fi
+
+if [ "${GRAPH_STALE}" -eq 1 ] || [ "${EXTRACT_RAN}" -eq 1 ]; then
+  echo "> Building the graph ..."
+  if [ "${WANDA_UP}" -eq 1 ]; then
+    if ! npm run --silent graph:build; then
+      echo "  WARN graph:build failed (above) - the previous graph ships." >&2
+    fi
+  else
+    echo "  WARN embedding endpoint unreachable - building without embedding merges (--no-embed-merge)." >&2
+    if ! npm run --silent graph:build -- --no-embed-merge; then
+      echo "  WARN graph:build failed (above) - the previous graph ships." >&2
+    fi
+  fi
+else
+  echo "> Graph is up to date - skipping graph:build."
+fi
+echo
+
+# --- 6. Push to devserver --------------------------------------------------------
+echo "> [6/6] Pushing DB to devserver ..."
 npm run --silent push:db
 echo
 echo "OK Sync complete. Live at https://kampoc.gsq.internal:3050"

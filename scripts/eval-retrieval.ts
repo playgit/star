@@ -7,6 +7,9 @@
  *   keyword-chunk  BM25 over chunks: search() in keyword mode
  *   semantic       nearest chunk vectors: search() in semantic mode
  *   hybrid         both, fused with RRF: search() in hybrid mode, what /search and the copilot run
+ *   hybrid+graph   hybrid's ranked items, item-level RRF'd with a graph list: the entities mentioned
+ *                  by hybrid's top sessions, 1-hop expanded, and the sessions that mention each
+ *                  neighbour (docs/lab/08-graphrag.md documents the approach and the delta)
  *
  * Metrics over each system's top k parents: hit@5 and hit@k (is any expected item there?),
  * recall@5 and recall@k (what share of the expected items is?), MRR (the mean of 1 / the rank of
@@ -47,14 +50,16 @@ import {
 } from "./lib/eval-set";
 import { getDb, hasVecIndex, vecAvailable } from "../src/lib/db";
 import { searchSessions } from "../src/lib/queries";
-import { DEFAULT_DEPTH, RRF_K, search, similarItems, type SearchMode } from "../src/lib/search";
+import { DEFAULT_DEPTH, RRF_K, search, similarItems, type SearchMode, type UnifiedHit } from "../src/lib/search";
 import { SESSION_SECTIONS } from "../src/lib/chunking";
 import { getEmbedConfig } from "../src/lib/llm/config";
 import { truncateAndNormalise } from "../src/lib/llm/embed";
+import { getEntitiesForSessions, getEntityTimeline, getNeighbours } from "../src/lib/kg/queries";
+import type { GraphNode } from "../src/lib/kg/types";
 
 loadLocalEnv();
 
-const SYSTEMS = ["keyword-doc", "keyword-chunk", "semantic", "hybrid"] as const;
+const SYSTEMS = ["keyword-doc", "keyword-chunk", "semantic", "hybrid", "hybrid+graph"] as const;
 type System = (typeof SYSTEMS)[number];
 const SCOPES = ["all", "sessions"] as const;
 type Scope = (typeof SCOPES)[number];
@@ -233,7 +238,79 @@ function bootstrap(diffs: number[], resamples = 2000, seed = 42): Interval {
   return { diff: diffs.reduce((a, b) => a + b, 0) / n, lo: means[Math.floor(0.025 * resamples)], hi: means[Math.ceil(0.975 * resamples) - 1] };
 }
 
-const shortName: Record<System, string> = { "keyword-doc": "kw-doc", "keyword-chunk": "kw-chunk", semantic: "semantic", hybrid: "hybrid" };
+// --- hybrid+graph: hybrid's ranked items, item-level RRF'd with a graph-expanded candidate list ---
+
+/** How many of hybrid's top session hits seed the entity expansion. */
+const GRAPH_SEED_SESSIONS = 5;
+/** How many of those sessions' most-mentioned entities to expand. */
+const GRAPH_TOP_ENTITIES = 8;
+/** Top edges per entity (matches buildGraphContext's budget). */
+const GRAPH_NEIGHBOURS_PER_ENTITY = 3;
+/** Sessions pulled in per neighbour entity, most recent first. */
+const GRAPH_SESSIONS_PER_NEIGHBOUR = 5;
+
+/**
+ * From hybrid's top session hits: the entities they mention (ranked by how many of those
+ * sessions mention them), each 1-hop expanded, then every session that mentions a neighbour —
+ * a candidate list ranked by first encounter (entity mention count, then neighbour edge weight).
+ * Same construction as src/lib/kg/graphrag.ts's buildGraphContext, but yielding session ids
+ * instead of a context string. Returns [] when the sessions mention nothing in the graph.
+ */
+function graphExpand(hits: UnifiedHit[]): ItemKey[] {
+  const seedIds = hits
+    .filter((h) => h.kind === "session")
+    .slice(0, GRAPH_SEED_SESSIONS)
+    .map((h) => h.id);
+  if (!seedIds.length) return [];
+
+  const bySession = getEntitiesForSessions(seedIds);
+  const mentionedBy = new Map<number, { node: GraphNode; n: number }>();
+  for (const nodes of bySession.values()) {
+    for (const node of nodes) {
+      const cur = mentionedBy.get(node.id);
+      if (cur) cur.n++;
+      else mentionedBy.set(node.id, { node, n: 1 });
+    }
+  }
+  const topEntities = [...mentionedBy.values()]
+    .sort((a, b) => b.n - a.n || b.node.mentionCount - a.node.mentionCount)
+    .slice(0, GRAPH_TOP_ENTITIES)
+    .map((e) => e.node);
+
+  const seen = new Set<ItemKey>();
+  const ranked: ItemKey[] = [];
+  for (const entity of topEntities) {
+    for (const { node } of getNeighbours(entity.id, 1, { limit: GRAPH_NEIGHBOURS_PER_ENTITY })) {
+      for (const t of getEntityTimeline(node.id, GRAPH_SESSIONS_PER_NEIGHBOUR)) {
+        const key = itemKey("session", t.sessionId);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        ranked.push(key);
+      }
+    }
+  }
+  return ranked;
+}
+
+/** Item-level RRF (same formula as rrfFuse, over item keys instead of chunk ids). */
+function fuseItemLists(lists: ItemKey[][], k: number, limit: number): ItemKey[] {
+  const score = new Map<ItemKey, number>();
+  for (const list of lists) {
+    list.forEach((key, i) => score.set(key, (score.get(key) ?? 0) + 1 / (k + i + 1)));
+  }
+  return [...score.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([key]) => key);
+}
+
+const shortName: Record<System, string> = {
+  "keyword-doc": "kw-doc",
+  "keyword-chunk": "kw-chunk",
+  semantic: "semantic",
+  hybrid: "hybrid",
+  "hybrid+graph": "hyb+graph",
+};
 
 // --- main ----------------------------------------------------------------------------------------------
 
@@ -251,7 +328,8 @@ const shortName: Record<System, string> = { "keyword-doc": "kw-doc", "keyword-ch
   if (!questions.length) fail(`No usable questions in ${opts.questions}.`);
 
   // Query vectors: cached at the model's native width, cut to the width of the index being searched.
-  const needsVectors = opts.systems.includes("semantic") || opts.systems.includes("hybrid");
+  const needsVectors =
+    opts.systems.includes("semantic") || opts.systems.includes("hybrid") || opts.systems.includes("hybrid+graph");
   const dims = vecTableDims(db);
   const vectors = new Map<string, Float32Array>();
   if (needsVectors) {
@@ -306,6 +384,19 @@ const shortName: Record<System, string> = { "keyword-doc": "kw-doc", "keyword-ch
     const t0 = performance.now();
     if (system === "keyword-doc") {
       const top = searchSessions(q.q, { limit: opts.k }).map((s) => itemKey("session", s.id));
+      return { top, ms: performance.now() - t0 };
+    }
+    if (system === "hybrid+graph") {
+      const r = await search(q.q, "hybrid", {
+        kinds: scope === "sessions" ? ["session"] : undefined,
+        limit: opts.k,
+        depth: opts.depth,
+        rrfK: opts.rrfK,
+        weights: { bm25: w[0], vec: w[1] },
+        queryVector: vectors.get(q.q),
+      });
+      if (r.effectiveMode !== "hybrid") throw new Error(`${system} ran as ${r.effectiveMode} on ${q.id}: ${r.notice ?? "no reason given"}`);
+      const top = fuseItemLists([r.hits.map((h) => itemKey(h.kind, h.id)), graphExpand(r.hits)], opts.rrfK, opts.k);
       return { top, ms: performance.now() - t0 };
     }
     const mode: SearchMode = system === "keyword-chunk" ? "keyword" : system;

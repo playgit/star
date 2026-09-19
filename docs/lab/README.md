@@ -20,7 +20,7 @@ wrote it.
 | 05 | [Eval and quantisation](05-eval-and-quantization.md) | the eval set; hit@k, recall@k, MRR; paired bootstrap intervals; int8 and binary vectors, rescoring, Matryoshka truncation; the `EMBED_DIMS` decision | Session 5 | ✓ |
 | 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction with structured output, quote verification and drop rates; reading the graph: force layouts, what the marks encode, level of detail, server-rendered hover cards | Sessions 7, 8, 11 | ✓ |
 | 07 | [Entity resolution](07-entity-resolution.md) | seeds and canonical keys, union-find, the tech-map's variants vs members, blocking, embedding merges with a lexical and a co-occurrence guard, thresholds and what they trade, judging precision | Session 9 | ✓ |
-| 08 | GraphRAG | graph context for retrieval, graph tools for the copilot | Session 12 | planned |
+| 08 | [GraphRAG](08-graphrag.md) | 1-hop entity expansion from search hits, evidence-backed graph tools for the copilot, item-level RRF, why naive fusion hurts retrieval | Session 12 | ✓ |
 | 09 | LoRA | synthetic data, RAFT, MLX fine-tuning, four-arm eval | Sessions 13–14 | planned |
 
 There is no note 04: Session 4 extends note 02, and Sessions 10, 11 and 14 add to the notes they
@@ -57,6 +57,11 @@ npm run graph:extract -- --dry-run --session ID   # the extraction prompt for on
 npm run graph:extract -- --stats     # over every kg_raw row: quote-drop rate, downgrades, types, tokens (offline)
 npm run graph:extract [-- --limit N --project slug --force --no-schema]
                      # ask Wanda's qwen3.8-27b for entities + quoted relations → kg_raw (resumable)
+npm run eval -- --systems hybrid,hybrid+graph --label graph
+                     # adds hybrid+graph: hybrid's ranked items, item-level RRF'd with a
+                     #   1-hop-entity-expanded candidate list — see note 08 for why it's worse, not better
+COPILOT_GRAPHRAG=1 npm run dev
+                     # opt-in: round-0 graph-context prefetch folded into the copilot's system prompt (off by default)
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
@@ -283,3 +288,15 @@ Grows with every note.
 - **Level of detail (LOD)**: drawing less when less fits. On the graph canvas a label appears only
   if the node's in-view degree reaches `labelMin`, or the zoom passes 1.6, or it is hovered,
   selected or the focus — and then only if it doesn't collide with a label already placed.
+- **GraphRAG**: retrieval-augmented generation where the retriever draws on a knowledge graph's
+  connections, not just document text. The full method (Edge et al. 2024) summarises whole graph
+  communities; Star's GraphRAG-lite (`buildGraphContext`, note 08) skips that and does only a
+  1-hop entity expansion from documents already found by search.
+- **1-hop expansion**: from a set of seed entities, follow each one's edges out exactly one step to
+  its neighbours, keeping the strongest few (`getNeighbours(id, 1, {limit})`). Two hops would reach
+  neighbours-of-neighbours; Star's graph context stops at one to stay small and stay close to what
+  the seed sessions actually said.
+- **Evidence-backed edge**: a graph edge traceable to the specific session (and quote, for an
+  LLM-extracted relation) that justified it, via `kg_mentions`. Not every edge has one — a
+  deterministic `tech`-sourced edge (Session 9's tech-map) has no quote, so a graph tool reporting
+  it says it can't cite a date rather than inventing one.

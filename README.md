@@ -61,9 +61,10 @@ npm run search -- "how did I handle diarization"            # hybrid (default); 
 npm run search -- "LDAP login" --kind session --project nexusos --limit 10
 npm run search -- --similar 212                             # nearest sessions to session 212 (DB only)
 
-# Retrieval eval: eval/questions.jsonl through the old keyword search, BM25 chunks, vectors and hybrid
+# Retrieval eval: eval/questions.jsonl through the old keyword search, BM25 chunks, vectors, hybrid, hybrid+graph
 npm run eval                                                # hit@k, recall@k, MRR → eval/results/<date>.json
 npm run eval -- --rrf-k 10 --no-save --compare eval/results/2026-09-18.json   # a knob, with paired deltas
+npm run eval -- --systems hybrid,hybrid+graph --label graph # graph-expanded candidates vs plain hybrid (docs/lab/08)
 
 # Learning lab (docs/lab/)
 npm run lab:cosine                   # embed 6 sentences; cosine by hand vs sqlite-vec (needs the VPN)
@@ -125,13 +126,23 @@ If the numbers differ, run `ingest`.
 4. **`scripts/atlas.ts`** maps the card vectors (one per session, project and knowledge doc) onto a
    plane: exact nearest neighbours, UMAP (`umap-js`, seeded), k-means++ on the map, and a name per
    cluster from the copilot's chat model. It writes `atlas_points` and `atlas_clusters`.
-5. **The app** reads the DB directly via server components (`src/lib/queries.ts`). Search goes
+5. **The knowledge graph.** `scripts/extract-graph.ts` asks Wanda's `qwen3.8-27b` for each
+   session's entities and quoted relations (structured output, resumable, keyed by
+   `PROMPT_VERSION`) and stores the checked result in `kg_raw`. `scripts/build-graph.ts` builds the
+   nodes and edges the DB and config already know deterministically, then resolves `kg_raw` into
+   the same graph (`src/lib/kg/resolve.ts`: canonical keys, embedding merges with a lexical and a
+   co-occurrence guard) — nodes, aliases, evidence-backed edges and mentions, all inside `kg_*`
+   tables in `star.db`.
+6. **The app** reads the DB directly via server components (`src/lib/queries.ts`). Search goes
    through `src/lib/search.ts`, which runs BM25 over `chunks_fts` and a KNN over `vec_chunks`, fuses
    them with reciprocal-rank fusion and groups the chunks back to their sessions, projects and
    knowledge docs. When semantic search is unavailable it falls back to keyword search with a notice.
    The copilot's `search_sessions` and `search_knowledge` tools run the same hybrid search, and
    "similar sessions/projects" (on the detail pages and the copilot's `find_similar`) are a KNN
-   over the stored card vectors, with no embedding call.
+   over the stored card vectors, with no embedding call. Its `graph_neighbours` / `graph_path` /
+   `entity_timeline` tools read the knowledge graph (`src/lib/kg/queries.ts`), and
+   `search_sessions` attaches a free 1-hop graph context to its hits
+   (`src/lib/kg/graphrag.ts` — GraphRAG-lite, `docs/lab/08-graphrag.md`).
 
 ## Pages
 

@@ -98,6 +98,12 @@ function main() {
     return del.changes;
   })();
   rebuildKnowledgeFts(db);
+  // The graph step's staleness check (sync-data.sh) reads this the same way it reads ingest.ts's
+  // last_ingest: it can't tell whether content actually changed (every upsert fires regardless),
+  // so it treats "synced" as "maybe changed" and rebuilds the graph — cheap (~2.5 s warm) either way.
+  db.prepare(
+    "INSERT INTO meta(key,value) VALUES('last_knowledge_sync', datetime('now')) ON CONFLICT(key) DO UPDATE SET value=datetime('now')"
+  ).run();
 
   const byKind = new Map<string, number>();
   for (const f of files) byKind.set(f.kind, (byKind.get(f.kind) ?? 0) + 1);

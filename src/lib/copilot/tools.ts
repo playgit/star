@@ -24,6 +24,9 @@ import { chunkBody, excerpt, search, similarItems } from "../search";
 import { knowledgeSectionText } from "../chunking";
 import { searchHelp } from "./help";
 import { getProjectBrief } from "./knowledge";
+import { buildGraphContext } from "../kg/graphrag";
+import { findPath, getEntityTimeline, getNeighbours, isHop, resolveNode } from "../kg/queries";
+import { NODE_TYPES, type GraphNode, type NodeType } from "../kg/types";
 import type { ToolSchema } from "./llm";
 
 const RESULT_CAP = 8000;
@@ -63,6 +66,18 @@ function sessionHit(s: SessionRow & { snippet?: string }) {
     headline: s.headline,
     snippet: s.snippet,
   };
+}
+
+/** A graph node as every graph tool returns it: enough to identify and link it, nothing more. */
+function nodeDigest(n: GraphNode) {
+  return { id: n.id, type: n.type, name: n.name, url: `/graph/${n.id}` };
+}
+
+const GRAPH_TYPES = new Set<string>(NODE_TYPES);
+function parseNodeTypes(v: unknown): NodeType[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const types = v.map(String).filter((t): t is NodeType => GRAPH_TYPES.has(t));
+  return types.length ? types : undefined;
 }
 
 // ---- dispatch -------------------------------------------------------------
@@ -109,7 +124,15 @@ const impls: Record<string, (args: Record<string, unknown>) => ToolResult | Prom
       section: h.provenance.section,
       snippet: excerpt(chunkBody(h.provenance.chunk_id), q, SNIPPET_MAX),
     }));
-    return { count: sessions.length, mode: r.effectiveMode, ...(r.notice ? { notice: r.notice } : {}), sessions };
+    // Free graph context (no extra LLM cost): the entities these sessions mention, 1-hop expanded.
+    const graph_context = buildGraphContext(r.hits.map((h) => h.id));
+    return {
+      count: sessions.length,
+      mode: r.effectiveMode,
+      ...(r.notice ? { notice: r.notice } : {}),
+      ...(graph_context ? { graph_context } : {}),
+      sessions,
+    };
   },
 
   get_session: (args) => {
@@ -263,6 +286,79 @@ const impls: Record<string, (args: Record<string, unknown>) => ToolResult | Prom
       similar,
     };
   },
+
+  graph_neighbours: (args) => {
+    const nameOrId = String(args.name_or_id ?? "").trim();
+    if (!nameOrId) return { error: "name_or_id is required" };
+    const depth = args.depth === 2 ? 2 : 1;
+    const types = parseNodeTypes(args.types);
+    const r = resolveNode(nameOrId);
+    if (!r.node) {
+      return r.candidates.length
+        ? { candidates: r.candidates.map(nodeDigest), note: "Ambiguous or not found — pick a candidate and call again with its name, or use its id." }
+        : { error: `No entity matches "${nameOrId}". Try search_sessions or search_knowledge instead.` };
+    }
+    const source = r.node;
+    const neighbours = getNeighbours(source.id, depth, { types, limit: 25 });
+    return {
+      node: nodeDigest(source),
+      neighbours: neighbours.map(({ node, edge }) => ({
+        ...nodeDigest(node),
+        rel: edge.rel,
+        direction: edge.src === source.id ? "out" : ("in" as const),
+        evidence_count: edge.evidenceCount,
+      })),
+    };
+  },
+
+  graph_path: (args) => {
+    const a = String(args.a ?? "").trim();
+    const b = String(args.b ?? "").trim();
+    if (!a || !b) return { error: "a and b are required" };
+    const steps = findPath(a, b, 4);
+    if (!steps) {
+      return { path: [], note: `No path within 4 hops between "${a}" and "${b}" (or one of them doesn't resolve — try graph_neighbours to check).` };
+    }
+    return {
+      path: steps.map((s) =>
+        isHop(s)
+          ? {
+              rel: s.rel,
+              evidence_count: s.evidenceCount,
+              evidencing_session: s.sampleSession
+                ? { id: s.sampleSession.id, title: s.sampleSession.title, date: s.sampleSession.date }
+                : null,
+            }
+          : nodeDigest(s.node)
+      ),
+    };
+  },
+
+  entity_timeline: (args) => {
+    const name = String(args.name ?? "").trim();
+    if (!name) return { error: "name is required" };
+    const n = Math.floor(Number(args.limit));
+    const limit = Number.isFinite(n) ? Math.min(50, Math.max(1, n)) : 30;
+    const r = resolveNode(name);
+    if (!r.node) {
+      return r.candidates.length
+        ? { candidates: r.candidates.map(nodeDigest), note: "Ambiguous or not found — pick a candidate and call again with its name, or use its id." }
+        : { error: `No entity matches "${name}". Try search_sessions or search_knowledge instead.` };
+    }
+    const timeline = getEntityTimeline(r.node.id, limit);
+    return {
+      node: nodeDigest(r.node),
+      first_seen: r.node.firstSeen,
+      last_seen: r.node.lastSeen,
+      mentions: timeline.map((t) => ({
+        session_id: t.sessionId,
+        date: t.date,
+        title: t.title,
+        project: t.projectSlug,
+        quote: t.quote ? t.quote.slice(0, 200) : null,
+      })),
+    };
+  },
 };
 
 export async function runTool(name: string, args: Record<string, unknown>): Promise<ToolResult> {
@@ -311,6 +407,16 @@ export function summarizeResult(name: string, result: ToolResult): string {
   if ("error" in result) return `${name}: ${String(result.error).slice(0, 80)}`;
   if (name === "find_similar" && Array.isArray(result.similar)) {
     return `${name}: ${result.similar.length} similar ${String(result.kind)}s`;
+  }
+  if (Array.isArray(result.candidates)) return `${name}: ${result.candidates.length} candidate(s), ambiguous`;
+  if (name === "graph_neighbours" && Array.isArray(result.neighbours)) {
+    return `${name}: ${result.neighbours.length} neighbours`;
+  }
+  if (name === "graph_path" && Array.isArray(result.path)) {
+    return result.path.length ? `${name}: ${Math.floor(result.path.length / 2)} hop(s)` : `${name}: no path found`;
+  }
+  if (name === "entity_timeline" && Array.isArray(result.mentions)) {
+    return `${name}: ${result.mentions.length} mention(s)`;
   }
   const countables = ["projects", "sessions", "technologies", "categories", "results"] as const;
   for (const key of countables) {
@@ -492,6 +598,59 @@ export const TOOL_SCHEMAS: ToolSchema[] = [
         type: "object",
         properties: { query: { type: "string", description: "The theme or question to look up." } },
         required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "graph_neighbours",
+      description:
+        "How an entity is connected in the evidence-backed knowledge graph: technologies, components, decisions, problems, and systems around it. Use for 'how is X connected', 'what depends on / uses X', 'which decisions or problems touched X'. Give a name (resolved fuzzily) or a numeric graph id (the number in a /graph/<id> link). Returns up to 25 neighbours, each with the relation and how many sessions evidence it. An unclear name returns candidates instead of guessing.",
+      parameters: {
+        type: "object",
+        properties: {
+          name_or_id: { type: "string", description: "An entity's name, or its numeric graph id." },
+          depth: { type: "integer", enum: [1, 2], description: "How many hops out (default 1)." },
+          types: {
+            type: "array",
+            items: { type: "string" },
+            description: 'Restrict to these node types, e.g. ["Technology","Decision"].',
+          },
+        },
+        required: ["name_or_id"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "graph_path",
+      description:
+        "The shortest chain (up to 4 hops) linking two entities or projects in the knowledge graph, with the session evidencing each hop. Use for 'how are X and Y related', 'path between X and Y'. Returns an empty path (not an error) when nothing links them within 4 hops.",
+      parameters: {
+        type: "object",
+        properties: {
+          a: { type: "string", description: "The first entity or project name." },
+          b: { type: "string", description: "The second entity or project name." },
+        },
+        required: ["a", "b"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "entity_timeline",
+      description:
+        "When an entity first and last appeared, and every session that mentions it, most recent first with a quote from each. Use for 'when did X first appear', 'history of X'.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "An entity's name." },
+          limit: { type: "integer", description: "Max sessions to return (default 30, max 50)." },
+        },
+        required: ["name"],
       },
     },
   },
