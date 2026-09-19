@@ -570,7 +570,7 @@ Sessions without a note of their own (4, 10, 11, 14) extend the relevant note's 
 - Isolated LLM nodes < 15 %; top-20 by degree contains the expected hubs (TypeScript, Next.js, SQLite, LM Studio, star…).
 - `SELECT COUNT(*) FROM kg_nodes WHERE name LIKE '%@%'` = 0.
 
-**Runtime:** fable / max — over-merging silently corrupts the graph, the gate is a 20-sample manual check, and the thresholds are set here for good.
+**Runtime:** opus / max (Kam changed it from fable on 2026-09-19) — over-merging silently corrupts the graph, the gate is a 20-sample manual check, and the thresholds are set here for good.
 
 ### Session 10 — Graph read API + node pages
 

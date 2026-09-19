@@ -1,9 +1,9 @@
 ---
-model: fable
+model: opus
 effort: max
 rationale: "over-merging silently corrupts the graph, the gate is a 20-sample manual check, and the thresholds set here persist"
 ---
-Paste everything below into a fresh Claude Code session in the `star` repo. It has a runtime profile in the frontmatter above — set it first with `/model fable` and `/effort max` (autopilot applies it automatically).
+Paste everything below into a fresh Claude Code session in the `star` repo. It has a runtime profile in the frontmatter above — set it first with `/model opus` and `/effort max` (autopilot applies it automatically).
 
 ---
 

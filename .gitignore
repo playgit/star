@@ -48,3 +48,6 @@ data/
 
 # eval question-vector cache (regenerable: scripts/lib/eval-set.ts)
 eval/.cache/
+
+# autopilot run logs (the planning plugin writes them while sessions run; /archive-roadmap reads them from disk)
+.planning/*/autopilot/
