@@ -1,6 +1,6 @@
 # Embeddings, Hybrid Search, Atlas, Knowledge Graph & LoRA Lab — Build Plan
 
-> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18. Run the next with `/session`.
+> **Status:** scaffolded 2026-09-18 from the approved plan-mode plan; 15 sessions. Sessions 1–5 ✅ 2026-09-18, Session 6 ✅ 2026-09-19. Run the next with `/session`.
 
 ## 1. Context
 
@@ -153,8 +153,27 @@ they don't, this file wins.
   - The eval runs in ~8 s cold (embedding 45 questions) and ~4 s cached. `lab:quant` and `lab:mrl`
     take ~4 s each.
 - `tsx` scripts do **not** load `.env.local` (only `next dev` does).
-- `globals.css` has only `--cell-0..4` + `--accent`/`--good`; categorical `--series-1..10` /
-  `--kg-*` tokens are added in sessions 6 and 11 (pick hues with the `dataviz` skill against `#0d0d0d`).
+- `globals.css` had only `--cell-0..4` + `--accent`/`--good`. Session 6 added `--series-1..8`
+  (eight, not the ten first planned: the `dataviz` skill caps categorical hues at eight); the
+  `--kg-*` tokens come in Session 10 (pick hues with the `dataviz` skill against `#0d0d0d`).
+- **Verified in Session 6** (the laptop DB, a read-only production snapshot, the box):
+  - **The atlas costs seconds.** 1,275 card vectors: exact kNN 1.3 s, UMAP 500 epochs 1.7 s,
+    k-means++ < 0.1 s; `npm run atlas` 3.4 s without labels and ~12 s with 13 Wanda labels
+    (`chat`, 4 at a time). `--level chunks` (5,767 points) takes 33 s, 26 s of it the exact kNN.
+  - **Seeded end to end:** two runs on the same DB give byte-identical `atlas_points`. umap-js takes
+    a `random` function and draws every random number through it (random init, no spectral step).
+  - **What UMAP keeps here:** 46.8% of each point's 15 nearest (2,560-d) are among its 15 nearest on
+    the map (random: 1.2%); far distances correlate at Spearman ρ 0.34 (0.12 at chunk level).
+    Clustering on the map gives contiguous regions (97.3% of a point's map neighbours share its
+    cluster); clustering in 2,560-d gives 80.8%.
+  - **The embedding space is project-shaped:** 67% of an item's 15 nearest neighbours are from its
+    own project (5% by chance), and 7 of 13 clusters are ≥ 90% one project. Part of it is the context
+    header (`{project} ({slug}) · …`) that every card chunk starts with.
+  - **Palette:** the dataviz dark categorical hues pass on `#0d0d0d` for adjacent pairs (CVD ΔE ≥ 8.4,
+    normal ≥ 19.3, all ≥ 3:1) and fail all-pairs; pairwise, 9 of 28 pairs fail the hard gates and 2
+    sit in the CVD floor band (`CLASH` / `FLOOR` in `src/lib/atlas/palette.ts`).
+  - **Page weight:** `/atlas` is ~350 KB of HTML (75 KB gzipped) for 1,275 points; 1.4 MB at chunk
+    level.
 
 ## 2. Target architecture
 
@@ -315,6 +334,30 @@ As built:
 ### Atlas (Session 6), Graph (Sessions 7–12), LoRA lab (Sessions 13–15)
 Designed in full in §5 (each session's Do list is the spec).
 
+As built in Session 6:
+
+- **`scripts/atlas.ts`** reads the card vectors, computes the exact 15-NN graph by dot product and
+  hands it to umap-js (`setPrecomputedKNN`, self first at distance 0) instead of umap-js's approximate
+  NN-descent. The layout is turned to its principal axis and scaled into [0, 1] with one factor.
+  Clusters are numbered by size. Labels come from the copilot's chat endpoint (`getChatEndpoint`,
+  `disableThinking`, 400 tokens, temperature 0.2) and are reused when a new cluster's members are
+  ≥ 90% (Jaccard on chunk ids) an old cluster's; `--relabel` forces new ones. Duplicate names are
+  re-asked. A failed label falls back to the cluster's top project names (`model = 'fallback'`).
+  `meta.atlas_params` records n, k, seed, space, the UMAP settings, inertia and both preservation
+  numbers.
+- **Colour** (`src/lib/atlas/palette.ts`, computed server-side and memoised per atlas build in
+  `getAtlas`): cluster mode is map colouring over `--series-1..8`. Clusters touch when ≥ 2 point pairs
+  lie within 0.015 map units; touching clusters get a hue pair that passes the validator's gates
+  (tier 2), else its CVD floor band (tier 1), else a greedy minimum-clash pass. Category and project
+  modes show one focus (the category's badge colour, or `--accent`) against `--cell-0`, the skill's
+  answer to a scatter's three-colour cap. Month is the `--cell-1..4` ramp over the latest 12 calendar
+  months with work. Search hits are ringed in `--ink`, because `--accent` is also `--series-1`.
+- **`/atlas`** takes `q`, `color`, `project`, `category` and `cluster` (focus: the rest dimmed). The
+  server decides every point's swatch, dimming, ring and drawing order; the island only paints. The
+  project select shows only in project mode; category focus is picked from the legend.
+- **`sync-data.sh`** runs `npm run atlas` after step 4 when `EMBED_RAN=1` or `atlas_points` is empty,
+  and a failure only warns.
+
 ## 3. Cross-cutting decisions & reconciliations
 
 | Decision | Choice | Why |
@@ -333,6 +376,8 @@ Designed in full in §5 (each session's Do list is the spec).
 | `FORK_OF` | Only where an upstream is a catalog project (`config/kg-overrides.json` → `forkOf`) | `config.forks` has no upstreams; don't fabricate nodes. |
 | Graph rendering | **`d3-force` + hand-rolled canvas** island (only new runtime dep) | ~25 KB, every colour a token; `react-force-graph-2d` stays the fallback with identical props. |
 | Atlas rendering | Hand-rolled canvas island, `umap-js` at index time | Apple Embedding Atlas drags in Mosaic/DuckDB-WASM/Svelte for 1–6k points. |
+| Atlas colour (Session 6) | **`--series-1..8`** (the dataviz skill's eight dark-surface hues) with **map colouring** for clusters; one-focus views for category and project; hits ringed in `--ink` | The skill allows eight categorical hues and three on an all-pairs scatter. Clustered on the map, regions are contiguous and labelled, so only touching regions need distinct, validated hues. |
+| Atlas clustering space (Session 6) | **k-means++ on the 2D map** by default; `--cluster-space hd` stays an experiment | Map clusters are contiguous (97% vs 81%) and so can be labelled and coloured as regions. |
 | LoRA base model | `mlx-community/Qwen3-4B-bf16` (1.7B for the smoke run); check for a newer small Qwen in `mlx-community` at session time and prefer it if the chat template matches | 1.7B drops link/tool formatting under light tuning; bf16 fuses to safetensors LM Studio's MLX engine loads directly. |
 | LoRA framing | RAG expected to win on facts; LoRA buys persona/format/vocabulary; RAFT-LoRA + RAG expected best; whole-session holdout | Ovadia et al. 2023 (arXiv 2312.05934), RAFT (arXiv 2403.10131). The hallucinated-link rate is the number to watch. |
 | Python for the lab | uv-pinned CPython 3.12, never the system 3.14 | MLX wheel availability. |

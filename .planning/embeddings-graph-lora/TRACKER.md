@@ -13,7 +13,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 3 | Hybrid search | ✅ | `src/lib/search.ts`, `ftsQuery` OR fallback, `scripts/search.ts` (`npm run search`), `/search` modes + provenance badges, `docs/lab/02` | CLI tables 3×3; degrade path no 500 | 2026-09-18 · all gate lines PASS · code only, not deployed (Session 4 deploys) |
 | 4 | Similar items + copilot retrieval | ✅ | `SimilarBlock`, async `runTool`, hybrid `search_sessions`/`search_knowledge`, `find_similar`, help rewrite, deploy | copilot rows; `VEC #` on the box | 2026-09-18 · all gate lines PASS · code `9a1c455` deployed |
 | 5 | Eval harness + quantisation labs | ✅ | `eval/questions.jsonl` (45, validated), `scripts/eval-retrieval.ts`, `scripts/lib/{eval-set,vec-lab}.ts`, `lab:quant`, `lab:mrl`, `docs/lab/05`, `eval/results/` | 4-system table + `--compare`; labs ~4 s each; hybrid recall@10 0.88 vs keyword-doc 0.44 | 2026-09-18 · all gate lines PASS · set validated by Kam · `EMBED_DIMS` kept at 2560 · no deploy (DB unchanged) |
-| 6 | Atlas | 🟡 | `scripts/atlas.ts`, `atlas_*` tables, `/atlas` + `AtlasMap`, `--series-*` tokens, `docs/lab/03` | deterministic re-run; highlight; works on box | |
+| 6 | Atlas | ✅ | `scripts/atlas.ts`, `src/lib/atlas/{kmeans,queries,palette}.ts`, `atlas_*` tables, `/atlas` + `AtlasMap`, `--series-1..8`, sync hook, `docs/lab/03` | deterministic re-run; highlight; works on box | 2026-09-19 · all gate lines PASS · code `0d23fd3` deployed + `push:db` · autopilot opus/max |
 | 7 | Graph schema + deterministic build | ⬜ | `src/lib/kg/{schema,types,norm}.ts`, tech/shared exports, `build-graph.ts` (deterministic), `kg-overrides.json`, `docs/lab/06` | node/edge counts exact | |
 | 8 | Graph extraction | ⬜ | `scripts/extract-graph.ts`, prompt v1 + schema + validators, `kg_raw` full run | drop rate < 25 %; 0 pending; no emails | ~70–100 min Wanda batch in background |
 | 9 | Entity resolution | ⬜ | `src/lib/kg/resolve.ts`, embed cache, merge report + knobs, full build, `docs/lab/07` | 20-sample merge precision ≥ 90 %; isolated < 15 % | |
@@ -29,7 +29,11 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 ## Open items / blockers
 
 - [ ] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
-- [ ] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`. **Session 11 (`d3-force`)**: regenerate the lockfile in `node:22-slim` right after installing (see the Session 1 log).
+- [ ] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`, and so did S6's `npm i -D umap-js` (regenerated in `node:22-slim` before committing). **Session 11 (`d3-force`)**: regenerate the lockfile in `node:22-slim` right after installing (see the Session 1 log).
+- [ ] **Session 10/11: `--kg-*` hues on a force graph** (found in S6). A force layout interleaves node
+  types like a scatter, and the dataviz gates hold for three hues all-pairs. Plan a secondary
+  encoding (shape or size per type, labels, the legend) or colour only a few types. The atlas's map
+  colouring doesn't transfer. See the Session 6 log.
 - [x] Session 5: Kam validates/edits the drafted `eval/questions.jsonl` before the numbers are trusted. *(Validated 2026-09-18: Kam reviewed the 45-question table and accepted it as drafted.)*
 - [ ] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training.
 - [ ] Session 11: `d3-force` becomes a runtime dependency — the mac lockfile preflight in `deploy.sh` must pass.
@@ -488,3 +492,101 @@ the 45-question table and chose "Accept as validated".
 - **Unjudged items.** Hybrid's #2 for q05 (the marvin-base brief's "Key decisions") partly answers
   the question but isn't expected. That is worth a look when the set is next revised.
 
+
+### Session 6: Atlas (✅ 2026-09-19)
+
+Summary: `.planning/sessions/2026-09-19-atlas-umap-kmeans.md`. Three commits: `5938db3` (planning
+housekeeping, below), `0d23fd3` (code and docs, deployed with `npm run deploy`, whose preflight passed
+without a self-heal), then this log, the summary and the PLAN updates. `npm run push:db` shipped the
+DB with the atlas tables.
+Runtime: opus/max (autopilot attempt 1)
+
+**What landed**
+
+- **`scripts/atlas.ts` (`npm run atlas`)**: card vectors → exact 15-NN by dot product → umap-js
+  (`setPrecomputedKNN`, `mulberry32(seed)`, nNeighbors 15, minDist 0.1) → principal-axis turn, [0, 1]
+  scaling → k-means++ (on the map; `--cluster-space hd` in 2,560-d) → LLM names → `atlas_points` +
+  `atlas_clusters` + `meta.atlas_*`. Flags: `--level card|chunks`, `--clusters N`, `--cluster-space`,
+  `--labels wanda|lmstudio|none`, `--relabel`, `--seed`. It prints the neighbourhood-kept share and a
+  far-distance Spearman ρ.
+- **`src/lib/atlas/`**: `kmeans.ts` (k-means++, Lloyd, restarts, `mulberry32`), `queries.ts`
+  (`getAtlasPoints`, `getAtlasClusters`, `getAtlasMeta`, memoised `getAtlas` with cluster colours; all
+  return nothing on a DB without atlas tables), `palette.ts` (series tokens, `CLASH` / `FLOOR` pairs
+  from the dataviz validator, `clusterContacts`, `assignClusterSlots`, the month window).
+- **`/atlas`** (server, plain GET): `q` (hybrid, top 60, hits ringed and the rest dimmed), `color`
+  cluster|category|month|project, `project`, `category`, `cluster` (focus); a server-rendered legend and
+  cluster list that work without JS; an empty state before the first `npm run atlas`.
+- **`src/components/atlas/AtlasMap.tsx`**: a dependency-free canvas island. The view is one
+  `ctx.setTransform`; wheel zoom about the cursor (non-passive listener, page scroll untouched); drag
+  pan; double-click or "Reset view"; `+`/`-`/arrows/`0` keys; hover pick within 6 px; a positioned
+  sibling tooltip; click → `router.push`; haloed cluster labels with collision skipping and a toggle.
+- **Chrome**: `--series-1..8` (+ `--color-series-*`), NAV "Atlas" (`MapIcon`), `help_content/atlas.md`
+  (order 4; the other help docs renumbered), an Atlas line in the injected `basics.md` primer (1,708 of
+  1,800 chars), the `describePage` branch for `/atlas`.
+- **Pipeline**: `sync-data.sh` re-maps the atlas after embed ran, or when `atlas_points` is empty; a
+  failure warns and the old map ships. `umap-js` is a devDependency (script-side only); the lockfile was
+  regenerated in `node:22-slim` after the mac `npm i` dropped `@emnapi/*` again.
+- **Docs**: `docs/lab/03-atlas.md` (six sections; observations, experiment table), the lab README
+  (index, commands, 7 glossary terms, centroid extended), CLAUDE.md, README.md.
+
+**Deviations from PLAN.md / the prompt** (PLAN §1, §2 and §3 now carry the facts)
+
+1. **Eight series tokens, not ten.** The dataviz skill allows eight categorical hues and forbids
+   generated ones.
+2. **Cluster colours are map colouring.** 13 clusters exceed eight hues, and a scatter keeps only three
+   apart all-pairs. Clusters on the map are contiguous and labelled, so only touching clusters need
+   validated pairs (tier 2 reached on the real map).
+3. **Category mode shows one category at a time** (its badge colour against `--cell-0`, picked from
+   the legend; default the largest), not a hue per category: 11 categories on a scatter fail the
+   gates. This added a `category` param.
+4. **Search hits are ringed in `--ink`, not `--accent`**: `--accent` is `--series-1`'s blue, so rings
+   vanished round hits in blue regions.
+5. **Additions:** exact kNN instead of umap-js's NN-descent (and it feeds the preservation metric);
+   the principal-axis turn; label reuse by Jaccard and `--relabel`; duplicate-label retries; a fallback
+   name; the `cluster` focus param; the empty state; keyboard controls; `meta.atlas_params`.
+6. **The project select lives in project mode only.** Category focus comes from the legend links;
+   the search form keeps the current mode.
+7. **Housekeeping commit `5938db3`:** Kam's session-9 profile change (fable → opus) is committed, and
+   the prompt body and PLAN §5 now match it. `.planning/*/autopilot/` is gitignored: the runner's
+   logs left the tree dirty, so `deploy.sh` refused to ship.
+8. **No `npm run sync`.** Ingest on a scratch copy showed 11 new sessions to enrich, which needs LM
+   Studio's 26B model. The gate asks for `push:db`, so the atlas shipped with the DB as it was (1,117
+   sessions). The sync hook was tested in isolation (the three cases below).
+
+**Verification beyond the gate**
+
+- **Browser (playwright-core + headless Chromium).** The shared Playwright MCP browser was locked by
+  another process, so a local `playwright-core` drove the checks at 1280 × 900 @2x, on the dev server,
+  a `STAR_READONLY=1` `next start` over a `journal_mode=DELETE` snapshot, and the box.
+  - Hover shows "title / Session · TransMeet · date / cluster"; a click opens `/sessions/868`.
+  - Wheel zoom leaves the page scroll unchanged, a drag pans without navigating, and a double-click
+    restores the first render pixel for pixel. The labels toggle works both ways.
+  - With JS off, the legend and cluster list render.
+  - On the box: `?q=diarization` → "44 of the top 44 hybrid hits" (the container embeds queries); the
+    console is clean (the pixel reads ran in a separate page); `docker logs` show no sqlite-vec warning.
+- **Empty state.** A read-only DB without atlas tables renders "No atlas yet" (200). So did the box,
+  between deploy and `push:db`.
+- **Experiments on scratch copies**: `--cluster-space hd` (contiguity 80.8%, colouring falls to tier 0),
+  `--clusters 8` / `16`, `--seed 7` (47.6% kept; 10 of 13 clusters match seed 42, so their names were
+  reused). `--level chunks` renders 5,767 points (1.4 MB page).
+- **The `sync-data.sh` atlas step, run in isolation**: EMBED_RAN=0 with a map → skip; EMBED_RAN=1 →
+  re-map with 13 of 13 names kept and no LLM call; no atlas tables → map and 13 Wanda names.
+- `npm run build` is clean; the copilot's `search_help` finds the atlas doc, and the primer isn't
+  truncated.
+
+**Findings for later sessions**
+
+- **Session 10 (`--kg-*` tokens) and 11 (GraphView).** A force graph is an all-pairs form like a
+  scatter: node types interleave, so the dataviz gates hold for three hues at most. Plan for secondary
+  encoding (shape or size per type, labels, the legend), or give colour to few types. Map colouring
+  doesn't transfer, because node types aren't regions.
+- **Sessions 8–9 and 12.** The embedding space is project-first: 67% of an item's 15 nearest neighbours
+  share its project, partly because every card starts with its project's name. Cross-project similarity
+  (entity merges by embedding, GraphRAG neighbours) will be dominated by same-project items unless the
+  text embedded for those purposes leaves the context header out.
+- **Next `npm run sync`**: 11 sessions are on disk and not yet ingested (1,117 → 1,128). The sync
+  enriches them (LM Studio), embeds about 60 chunks and re-maps the atlas, so regions will move a
+  little and changed clusters will be renamed.
+- **Untested paths.** `--labels lmstudio` was never run (it needs the 26B model loaded; it asks one
+  cluster at a time with 2,500 tokens). Wheel zoom captures the page's scroll while the pointer is over
+  the map, as the plan specifies.
