@@ -218,6 +218,10 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   a dated callout says the default moved and how to rescale, because those examples teach the
   formula and k = 60 is the literature's number. PLAN §6's file map is updated to match.
 
-  `npx tsc --noEmit` and `npm run lint` clean. The container check (`/search`, `/atlas`, `/graph`,
-  `docker logs star-web-1`) runs after `npm run deploy`, which needs a clean tree — so it follows
-  this commit and is recorded below.
+  `npx tsc --noEmit` and `npm run lint` clean.
+
+  **Verified on the box** after `npm run deploy` (rebuilt and restarted, exit 0): `/search` (200),
+  `/search?q=hostname+redaction` (200 — Star's own sessions on the page, `VEC #n` badges present so
+  the semantic leg is live, and **0 leaks in the rendered HTML**), `/atlas` (200), `/graph` (200) and
+  the brand-new `/projects/star` (200). `docker logs star-web-1` has **no** sqlite-vec warning
+  (`grep -ci` = 0) and no keyword-fallback notice on the search page.

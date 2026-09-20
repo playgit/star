@@ -85,6 +85,24 @@ is still `4bdb7251e204`.
   alone as the session's boundaries require.
 - **Kept `q04` and `q34` as written.** Both still score perfectly; there was nothing to flag.
 
+## Verification
+
+- `SELECT COUNT(*) FROM projects WHERE slug='star'` = **1** (id 115, 29 sessions); `npm run
+  redact:check` exits **0** with Star indexed; 0 real private hostnames across Star's 29 session
+  rows, 8 of them carrying pseudonyms.
+- `npm run search -- "hostname redaction"` puts Star's own sessions at ranks **1–3**; `findLeaks`
+  over all 20 hits' text = **0**.
+- Both evals recorded with paired intervals: `eval/results/2026-09-20-star-indexed.json` (settled
+  corpus, k = 60 / 1:1) and `2026-09-20-rrf10-w13.json` (adopted). A plain `npm run eval` now
+  reproduces the latter exactly ("nothing in the parameters or the index" changed; no question
+  moved), which is how the defaults were checked.
+- q04 / q34: rr 1.00 → 1.00, recall@10 1.00 → 1.00 on hybrid, unadjusted.
+- On the box after `npm run deploy`: `/search`, `/search?q=hostname+redaction`, `/atlas`, `/graph`
+  and `/projects/star` all **200**; the rendered search page has `VEC #n` badges (semantic leg
+  live), no keyword-fallback notice, and **0 leaks**; `docker logs star-web-1` has no sqlite-vec
+  warning.
+- `npx tsc --noEmit` and `npm run lint` clean.
+
 ## Remaining Work
 
 - **A VACUUM is still owed** (carried from Session 2). `vec_chunks` measures 65.7 MB in `dbstat`
