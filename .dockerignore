@@ -10,6 +10,10 @@ data
 scripts
 config
 
+# the LoRA lab is a separate uv/Python project; src/ never imports it and the image never runs it
+lab
+eval
+
 # vcs / editor / docs / planning noise
 .git
 .gitignore

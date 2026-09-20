@@ -65,7 +65,30 @@ uv run make_dataset.py                       # the full SFT build: ~1,200 Wanda 
                                              #   server up with STAR_RETRIEVE_API=1 for RAFT distractors
 uv run make_dataset.py --assemble-only --raft-p 0.5      # re-cut from the cache, offline, seconds
 uv run retrieve.py "q" -k 5 [--rag fts]      # the app's hybrid search, or the offline BM25 fallback
+uv run mlx_lm.lora -c config/lora-qwen3-4b.yaml          # the real run: 1500 iters, ~2 h on an M4 Max,
+                                             #   peak 16.6 GB (lms unload -a first)
+uv run evaluate.py --adapter adapters/qwen3-4b           # the four arms + judge, ~30 min; needs the dev
+                                             #   server with STAR_RETRIEVE_API=1 for the RAG arms
+uv run evaluate.py --rescore results/results-<date>.json # add a metric to a finished run, offline
+./export.sh adapters/qwen3-4b star-copilot-4b            # mlx_lm.fuse → export/<name>/ (7.5 GB) →
+                                             #   ~/.lmstudio/models/star/<name>/; then
+                                             #   `lms load star-copilot-4b` (the model KEY, not
+                                             #   `star/star-copilot-4b` — that path form fails)
 ```
+
+**Swapping the copilot's model** needs no code change: `COPILOT_*` env beats the `copilot` block in
+`config/portfolio.json` (`src/lib/copilot/config.ts`, cached per process — so it is a dev-server
+restart, not a hot swap).
+
+```bash
+COPILOT_LLM_URL=http://localhost:1235/v1 COPILOT_MODEL=star-copilot-4b \
+  COPILOT_DISABLE_THINKING=1 npm run dev
+```
+
+Session 15 measured the fused adapter that way and left it unshipped: inside the copilot's
+multi-turn tool loop it repeats one tool call until `MAX_TOOL_ROUNDS` runs out, then prints a raw
+`<tool_call>` block as its answer (3 of 5 questions), where the untuned Qwen3-4B answered all five.
+The default stays Wanda's 27B. Full write-up: `docs/lab/09-lora.md` § Shipping it.
 
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
 `~/Desktop/Star.command` is a **symlink to `scripts/star-command.sh`** — a thin Finder wrapper
@@ -150,7 +173,9 @@ groups / LLM endpoint live in `config/portfolio.json`.
 
 Vectors go in sqlite-vec's `vec_chunks` (vec0) inside star.db, next to `chunks` and
 `chunks_fts`. The roadmap is `.planning/embeddings-graph-lora/`; the learning notes are in
-`docs/lab/`.
+`docs/lab/`, indexed by `docs/lab/README.md` — whose "The arc" section is the cross-technique
+comparison (what each layer cost, what it bought, and the three results where the honest answer is
+"no measurable difference").
 
 **Copilot knowledge base**: `knowledge/**/*.md` (checked in, human-editable — project briefs,
 portfolio overview, theme docs, FAQ) is written by Claude via the `/build-knowledge` skill
@@ -319,7 +344,8 @@ the model resolves names without a tool round.
   probes 3000–3003 (or `STAR_APP_URL`) instead of trusting the default.
 - **`lab/` is not part of the app.** Nothing in `src/` imports it, it is a separate `uv`/CPython-3.12
   project (MLX has no 3.14 wheels), and its `data/`, `adapters/` and `export/` are gitignored and
-  regenerable. Its Wanda client (`lab/lora/llm.py`) is a deliberate Python twin of
+  regenerable — `export/` holds *fused* models at 7.5 GB each, so never stage it. `results/*.md`
+  and `*.json` are the exception: they are checked in, because they are the measurement. Its Wanda client (`lab/lora/llm.py`) is a deliberate Python twin of
   `src/lib/llm/client.ts`, not a shared module — keep the retry/pool semantics in step by hand.
 - **The LoRA dataset's holdout is `eval/questions.jsonl`.** Every `expect.sessions` id (75, from 45
   questions) is excluded from every split, from projects' "recent headlines", from RAFT distractor
@@ -383,7 +409,7 @@ Gotchas (hard-won — do not rediscover):
   copy is canonical, not the stale `~/_Dev/it-assets/` one). Select ONLY `star-web-1 :3050`. It
   rewrites the box's `docker-compose.yml` to strip the host-port line — reconcile before the next
   `git pull` so they don't fight.
-- Image excludes `scripts/` + `config/` (`.dockerignore`); the runtime never imports them.
+- Image excludes `scripts/`, `config/`, `lab/` and `eval/` (`.dockerignore`); the runtime never imports them.
 
 ## Conventions
 

@@ -74,7 +74,39 @@ npm run lab:mrl                      # Matryoshka truncation: recall, score drif
 npm run lab:kg-norm                  # graph name keys, quote checks, the privacy screen, the extraction validator
 npm run lab:kg-resolve               # entity resolution on made-up sessions with a fake embedder (pure)
 npm run lab:kg-merges -- --sample 20 # read the last graph:build back: merges, a seeded sample, refusals
+
+# The LoRA lab is Python, not npm: lab/lora/ is a separate uv project (CPython 3.12 + MLX) that
+# src/ never imports. See lab/lora/README.md and docs/lab/09-lora.md.
+cd lab/lora && uv sync
+uv run make_dataset.py               # star.db → SFT dataset (~1,200 Wanda calls, ~50 min, resumable)
+uv run mlx_lm.lora -c config/lora-qwen3-4b.yaml   # train the adapter (~2 h on an M4 Max)
+uv run evaluate.py --adapter adapters/qwen3-4b    # four arms + LLM judge → results/results-<date>.md
+./export.sh adapters/qwen3-4b star-copilot-4b     # fuse → ~/.lmstudio/models/star/ → lms load
 ```
+
+### Learning lab
+
+Star doubles as a hands-on course in the techniques it uses. `docs/lab/` has one note per
+technique — what it is, how it is built *in this repo*, predictions to make before you run
+anything, experiments to run, a quiz with folded answers, primary sources, and a paste-ready
+walkthrough prompt for a fresh Claude session:
+
+| note | technique |
+|---|---|
+| [01](docs/lab/01-embeddings-and-chunking.md) | embeddings, cosine, the instruct prefix, Matryoshka, sqlite-vec; chunking and hash reconcile |
+| [02](docs/lab/02-hybrid-search-and-rrf.md) | BM25 + KNN, reciprocal-rank fusion, provenance, graceful degradation, similar items |
+| [03](docs/lab/03-atlas.md) | dimensionality reduction, UMAP, k-means++, LLM cluster names, map colouring |
+| [05](docs/lab/05-eval-and-quantization.md) | hit@k, recall@k, MRR, paired bootstrap intervals; int8, binary and Matryoshka vectors |
+| [06](docs/lab/06-knowledge-graphs.md) | graph schema, deterministic edges, LLM extraction with structured output, quote verification |
+| [07](docs/lab/07-entity-resolution.md) | canonical keys, union-find, blocking, embedding merges and their guards, judging precision |
+| [08](docs/lab/08-graphrag.md) | 1-hop entity expansion, evidence-backed graph tools, and why naive fusion hurts ranking |
+| [09](docs/lab/09-lora.md) | LoRA, paraphrase augmentation, RAFT, the holdout, the four-arm eval, fusing and shipping |
+
+[`docs/lab/README.md`](docs/lab/README.md) is the index: the lab commands, how to study, a full
+glossary, and **The arc** — every technique compared side by side with what it cost and what the
+measurements say it bought (chunking alone was the biggest retrieval win; hybrid search is a
+robustness win rather than a ranking win; graph context makes ranked retrieval *worse*;
+fine-tuning bought format and no knowledge). It ends with a whole-course walkthrough prompt.
 
 Re-run `ingest` any time — it upserts by file path, prunes sessions whose files vanished, and
 never touches LLM-enriched columns. **New session files enter the DB only via `ingest`, and only
@@ -157,6 +189,11 @@ If the numbers differ, run `ingest`.
 - `/atlas` — every session, project and knowledge doc on one 2D map by meaning, in named clusters;
   colour by cluster, category, month or project, and ring the hits of a search (a canvas island,
   `src/components/atlas/AtlasMap.tsx`) — see `docs/lab/03-atlas.md`
+- `/graph` — the knowledge graph: entities and typed, evidenced relations across every project,
+  filterable by type and project, with server-rendered hover cards (a canvas island,
+  `src/components/graph/GraphView.tsx`) — see `docs/lab/06-knowledge-graphs.md`
+- `/graph/[id]` — one entity: its ego graph, its typed neighbours, and the sessions and quotes
+  that evidence each edge
 - `/tech` — technology usage ranked by session mentions
 
 ## Deployment

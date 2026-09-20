@@ -8,7 +8,8 @@ Where a technique can be measured, it is: the eval set (Session 5) turns "feels 
 recall and MRR numbers.
 
 The build plan is `.planning/embeddings-graph-lora/PLAN.md`. Each note names the session that
-wrote it.
+wrote it. [The arc](#the-arc-what-each-technique-cost-and-what-it-bought) is the closing chapter:
+every technique side by side, what it cost and what the measurements say it bought.
 
 ## Notes
 
@@ -21,11 +22,156 @@ wrote it.
 | 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction with structured output, quote verification and drop rates; reading the graph: force layouts, what the marks encode, level of detail, server-rendered hover cards | Sessions 7, 8, 11 | ✓ |
 | 07 | [Entity resolution](07-entity-resolution.md) | seeds and canonical keys, union-find, the tech-map's variants vs members, blocking, embedding merges with a lexical and a co-occurrence guard, thresholds and what they trade, judging precision | Session 9 | ✓ |
 | 08 | [GraphRAG](08-graphrag.md) | 1-hop entity expansion from search hits, evidence-backed graph tools for the copilot, item-level RRF, why naive fusion hurts retrieval | Session 12 | ✓ |
-| 09 | [LoRA](09-lora.md) | rank decomposition and the parameter count, paraphrase augmentation, RAFT contexts and `--raft-p`, the whole-session holdout, tool fidelity; the training config line by line, the val-loss curve, the four-arm eval and its LLM judge | Sessions 13–14 | ✓ |
+| 09 | [LoRA](09-lora.md) | rank decomposition and the parameter count, paraphrase augmentation, RAFT contexts and `--raft-p`, the whole-session holdout, tool fidelity; the training config line by line, the val-loss curve, the four-arm eval and its LLM judge; fusing, the LM Studio export, and the copilot feel test | Sessions 13–15 | ✓ |
 
-There is no note 04: Session 4 extends note 02, and Sessions 10, 11 and 14 add to the notes they
-build on. Session 15 closes this index with a comparison across every technique: what each one
-cost and what it bought.
+There is no note 04: Session 4 extends note 02, and Sessions 10, 11, 14 and 15 add to the notes
+they build on. Every note carries all six template sections (audited in Session 15: 8 notes, 8
+Quiz sections with every answer folded, 8 Walk-me-through prompts naming only files that exist).
+**The arc** below is Session 15's closing chapter — the comparison across every technique, what
+each one cost and what it bought.
+
+## The arc: what each technique cost, and what it bought
+
+*Written in Session 15, the last of the roadmap. Every number here is from a file in the repo —
+`eval/results/*.json`, `lab/lora/results/*.md`, `meta` and `dbstat` in `data/star.db` — not from
+memory.*
+
+Star started with one retrieval system: FTS5 BM25 over whole sessions. Fifteen sessions later it
+has five more. This is the tape.
+
+### Retrieval, measured
+
+All five rows are the same 45 hand-validated questions (`eval/questions.jsonl`, sha `4bdb7251e2`),
+k = 10, over the same 5,767-chunk index. `npm run eval` reproduces rows 1–4 offline; row 5 needs
+`--systems hybrid,hybrid+graph`.
+
+| system | hit@5 | hit@10 | recall@5 | recall@10 | MRR | ms/query | note |
+|---|---|---|---|---|---|---|---|
+| `keyword-doc` — BM25 over whole sessions (the v1 search) | 0.51 | 0.56 | 0.37 | 0.44 | 0.415 | 4.7 | the baseline everything is measured against |
+| `keyword-chunk` — the same BM25, over chunks | 0.80 | 0.84 | 0.59 | 0.70 | 0.585 | 6.5 | **chunking alone**, no vectors: +0.26 recall@10 |
+| `semantic` — KNN over 2,560-d vectors | **0.96** | 0.96 | **0.82** | 0.88 | **0.854** | 18.5 | 01 |
+| `hybrid` — BM25 + KNN fused with RRF (k=60) | 0.89 | **0.96** | 0.72 | **0.878** | 0.825 | 24.1 | what `/search` and the copilot use |
+| `hybrid+graph` — hybrid RRF'd with 1-hop graph expansion | 0.82 | 0.89 | 0.64 | 0.75 | 0.587 | 25.7 | **worse.** Off by default (08) |
+
+Two readings that matter more than the ranking:
+
+- **Chunking was the single biggest win, and it is free.** `keyword-doc` → `keyword-chunk` is
+  +0.26 recall@10 and +0.17 MRR with the *same* retrieval algorithm, no model, no vectors, no new
+  dependency — just stop making a 4,000-word session compete as one document, and put a context
+  header on each piece. Everything downstream (vectors, the atlas, the graph's mentions, RAFT
+  contexts) is built on those chunks. If you only ever do one thing from this lab, do that one.
+- **Hybrid is not measurably better than semantic alone on this set.** The paired bootstrap says
+  so: recall@10 +0.003 (95% CI −0.046 … +0.056), MRR −0.029 (−0.113 … +0.057), 5 questions better,
+  7 worse, 33 identical. Hybrid stays the default anyway, for a reason the eval set cannot score —
+  it is the arm that still works when Wanda is unreachable, and the arm that finds an exact
+  identifier (`vec_chunks`, `ENOBUFS`, a commit hash) that no embedding places well. "Not
+  measurably better, and strictly more robust" is a real reason to ship something, as long as you
+  say it out loud rather than claiming a win the numbers don't show.
+
+### Generation, measured
+
+The same 45 questions again, this time as *answers* rather than rankings, scored 0–2 by
+`qwen3.8-27b` against a reference built from `star.db` (`lab/lora/results/results-2026-09-20.md`):
+
+| arm | judge (0–2) | halluc. link rate | tool parse | median s |
+|---|---|---|---|---|
+| `base-closed` — Qwen3-4B, no retrieval | 0.089 | 51% | 0% | 2.4 |
+| `lora-closed` — + LoRA adapter, no retrieval | 0.044 | 9% | 100% | 0.9 |
+| `base-rag` — Qwen3-4B + the hybrid search above | **0.733** | 9% | 0% | 4.1 |
+| `lora-rag` — + LoRA adapter + the same retrieval | 0.689 | 2% | 55% | 1.6 |
+
+**Retrieval is worth ~8× the judge score; fine-tuning is worth none of it.** Closed-book tuning
+scored *below* the untouched base model, because tuning converts honest refusals into fluent
+confabulations and the judge scores a confident wrong answer 0 where it scores "I don't know" 1.
+What the adapter did buy is format: tool-call fidelity 0% → 100%, hallucinated links 51% → 9%, and
+answers three times faster and a fifth as long. That is a real thing to have bought — it is just
+not knowledge, and it is exactly what Ovadia et al. predicted.
+
+And then the feel test (note 09, *Shipping it*) took even the format win back: inside the copilot's
+multi-turn tool loop, the tuned model called the same tool five times in a row and printed a raw
+`<tool_call>` block as its answer on 3 of 5 questions, where the untuned base answered all five.
+A single-turn dataset teaches reaching for tools and never teaches stopping. `config/portfolio.json`
+still points the copilot at Wanda's 27B.
+
+### The bill
+
+What each layer actually cost, on this laptop, for this corpus (1,128 sessions, 114 projects,
+44 knowledge docs). "DB" is that layer's share of `data/star.db`, measured with `dbstat`.
+
+| layer | build cost | recurring cost | DB | new deps | what it bought |
+|---|---|---|---|---|---|
+| **Chunking** (01) | an afternoon | ~0 (hash reconcile: an unchanged corpus sends nothing) | 12.2 MB (`chunks` + `chunks_fts`) | — | +0.26 recall@10 on keyword search alone |
+| **Embeddings** (01) | ~2 min for the full corpus, 5,825 chunks through Wanda | one request per changed chunk | **80.5 MB** (vec0, 2,560-d float32) | `sqlite-vec` | +0.18 recall@10 over chunked BM25; similar-items; the atlas; the graph's merge step |
+| **Hybrid search + RRF** (02) | a day | +6 ms/query | 0 | — | robustness, exact identifiers, and a keyword fallback that never 500s |
+| **The eval** (05) | 45 questions written and validated by hand | 0 (question vectors cached) | 0 | — | the only reason any number on this page exists |
+| **The atlas** (03) | ~4 s + one LLM naming pass per rebuild | rebuilt only when vectors changed | 0.1 MB | `umap-js` | one page that shows the shape of six years of work |
+| **The graph** (06–08) | **131 min** of Wanda for 1,128 extractions + 85 s for the first resolve | new sessions only; resolve is 2.5 s offline after | 10.2 MB (`kg_*`, of which `kg_raw` is 4.5 MB) | `d3-force` | `/graph`, three copilot tools, evidence-backed answers to "how is X connected to Y" — and **−0.13 recall@10** when naively fused into ranking |
+| **LoRA** (09) | 52 min dataset (1,202 Wanda calls, 1.65 M tokens) + **125 min** training + ~1 min fuse | retraining, whenever the corpus moves | 0 | a whole separate Python project: `uv`, CPython 3.12, `mlx`, `mlx-lm` — plus 7.5 GB per fused model on disk | tool-call format and terseness, no knowledge, and a model that is now unshipped |
+
+`data/star.db` went from 12 MB to 119 MB across the roadmap, and **80 of those megabytes are one
+table**: vec0 preallocates 1,024 vector slots per partition, at 2,560 dims that is ~10 MB a block,
+and eight blocks are allocated for 5,825 vectors. `npm run lab:quant` shows int8 would hold 99.8%
+of the float top-10 at a quarter of that; `lab:mrl` shows 1,024 dims would hold most of it too.
+Neither was adopted, because 119 MB rsyncs to the devserver in seconds and accuracy that is free
+is worth more than disk that is cheap. That is the trade — not a fact, a choice, and the labs are
+there so it can be re-made when the corpus is 10× bigger.
+
+### Five surprises
+
+1. **Chunking beat embeddings.** The largest single jump in the whole roadmap came from splitting
+   documents, not from adding a model (row 1 → row 2 above).
+2. **Hybrid's win is a robustness win, not a ranking win.** The bootstrap interval crosses zero
+   against pure semantic search. Nobody who ships "hybrid search" says this out loud.
+3. **Graph context makes ranked retrieval worse.** Equal-weight RRF between a good ranked list and
+   a topically-related candidate list dilutes the good list. The graph is genuinely valuable — for
+   *connection* questions, answered by tools with evidence — and genuinely harmful as a naive
+   retrieval fusion, and those two facts live comfortably together (note 08).
+4. **Fine-tuning made a model that hallucinates less and is trusted less.** Halving the
+   hallucinated-link rate while *lowering* the judge score is only a paradox if you think a
+   well-formed link is the thing being measured. `/projects/sqlite-vec` is beautifully formatted
+   and does not exist.
+5. **The eval caught none of the worst failure.** Four arms, 45 questions, six metrics — and the
+   thing that actually made the tuned model unshippable (it never stops calling tools) only showed
+   up when five questions were asked through the real copilot. Offline evals measure the shape of
+   the harness you built them in.
+
+### Open questions, and the next experiments
+
+Each of these is a session's worth of work, and each has a lab script or a knob already in place.
+
+- **Train on `data/plain` and re-run the four arms.** The RAFT-vs-plain ablation is why three
+  dataset variants exist, and Session 14 could not separate "RAFT didn't help" from "RAFT helped
+  and 45 questions can't see it". `uv run mlx_lm.lora -c` with `data: data/plain`, ~2 h.
+- **A multi-turn tool dataset.** The single concrete fix for the failure above: training lines that
+  contain a tool *result* and the synthesis after it, not just the call. `make_dataset.py`'s tool
+  examples already know the schemas; they stop one message too early.
+- **Weight the RRF legs.** `search()` takes `weights` per list, and it has never been tuned —
+  `npm run eval -- --weights 2,1` and `1,2` are two commands and would settle whether BM25 is
+  earning its place in the fusion or only its place in the fallback.
+- **A bigger eval set.** Every "no measurable difference" on this page is a statement about 45
+  questions. 150 would move several of them, and `scripts/eval-retrieval.ts` needs no changes —
+  only more hand-validated rows, which is the expensive part and the whole point.
+- **Graph-aware fusion that isn't naive.** Note 08's result kills equal-weight RRF, not the idea.
+  Weighting the graph list below the ranked list, or using it only to *re-rank* the top 10 rather
+  than to contribute candidates, are both an afternoon and both testable with the same eval.
+- **int8 or 1,024-d vectors when the corpus is 10× bigger.** `lab:quant` and `lab:mrl` already
+  print the exact recall cost on a scratch copy; the decision is a `STAR_DB_PATH` away.
+
+### Walk me through everything
+
+The whole-course review prompt. Paste into a fresh Claude session in this repo:
+
+> "I'm reviewing everything I built in the Star learning lab: chunking and embeddings, hybrid
+> search with RRF, the UMAP atlas, retrieval evaluation, a knowledge graph with LLM extraction and
+> entity resolution, GraphRAG, and a LoRA fine-tune. Read `docs/lab/README.md` (especially 'The
+> arc') and then all eight notes, `01` through `09`, plus the files they point to. Teach it back to
+> me as one connected story, in build order, one technique at a time: what problem it solved, how
+> it is built in this repo (show me the exact code), what it cost and what the measurements say it
+> bought. At each step ask me to predict the result before you show me the number, and hold me to
+> the places where the honest answer is 'no measurable difference' — there are three of them. End
+> with the five surprises in `docs/lab/README.md`: make me explain each one in my own words, and
+> tell me where I'm wrong. Don't change any files."
+
 
 ## Lab commands
 
@@ -75,6 +221,20 @@ uv run make_dataset.py                              # star.db → data/{plain,ra
                      #   RAFT distractors come from the app, so run STAR_RETRIEVE_API=1 npm run dev alongside
 uv run make_dataset.py --assemble-only --raft-p 0.5 # re-cut the dataset from the cache: offline, seconds
 uv run retrieve.py "query" -k 5 [--rag fts]         # the app's hybrid search, or an offline BM25 fallback
+uv run mlx_lm.lora -c config/lora-qwen3-4b.yaml     # the real run: 1500 iters ~= 0.61 epoch, ~2 h on an M4 Max
+                     #   (config/lora-qwen3-1.7b-smoke.yaml is the same shape in 8 min — run it first)
+uv run evaluate.py --adapter adapters/qwen3-4b      # the four arms + LLM judge, ~30 min → results/results-<date>.md
+uv run evaluate.py --rescore results/results-<date>.json   # add a metric to a finished run, offline
+./export.sh adapters/qwen3-4b star-copilot-4b       # fuse the adapter into the base → export/ → ~/.lmstudio/models/star/
+```
+
+To feel the fused model rather than read about it, swap the copilot's endpoint — `COPILOT_*` env
+beats `config/portfolio.json`, so no code changes and nothing is deployed:
+
+```bash
+lms load star-copilot-4b --identifier star-copilot-4b     # `lms ls --json` → path star/<name>, key <name>
+COPILOT_LLM_URL=http://localhost:1235/v1 COPILOT_MODEL=star-copilot-4b \
+  COPILOT_DISABLE_THINKING=1 npm run dev                  # then ask the panel the same five questions
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
@@ -107,6 +267,13 @@ one costs about a minute of GPU time to ask again.
 Autopilot is fine for Sessions 7–15; their notes follow the same template, so the lab hour works
 the same way whenever you get to it.
 
+**When all eight notes are done**, read [The arc](#the-arc-what-each-technique-cost-and-what-it-bought)
+in one sitting — it is the only place the techniques are compared against each other rather than
+against a baseline — and then paste the
+[Walk me through everything](#walk-me-through-everything) prompt into a fresh Claude session for a
+whole-course review. That prompt is deliberately harder than the per-note ones: it asks you to
+defend three "no measurable difference" results and five surprises in your own words.
+
 **The template.** Every note has exactly these six sections:
 
 1. **What & why** (300–600 words): the technique, how it is built here (file paths, function
@@ -120,7 +287,7 @@ the same way whenever you get to it.
 
 ## Glossary
 
-Grows with every note.
+Complete as of Session 15 — every term the eight notes use, in the order the course meets them.
 
 - **Embedding**: a fixed-length list of numbers (here 2,560 float32s) that a model assigns to a
   piece of text so that texts with similar meaning get nearby vectors. The model's output layer
@@ -361,3 +528,23 @@ Grows with every note.
   known biases — **self-preference** for its own model family (it is judging two Qwen3 models) and
   a preference for **fluency** over correctness — which is exactly why the same table also carries
   exact-match and hallucinated-link columns computed from the database (arXiv 2306.05685).
+- **Fusing (weight merging)**: folding a trained adapter back into the base weights,
+  `W' = W + (B·A)·(α/r)`, and writing an ordinary model folder. You do it because runtimes like LM
+  Studio won't hold an adapter beside a model; you pay for it in composability — a fused model is
+  7.5 GB and there is no route back to the base, where an adapter is 58 MB and unloads
+  (`lab/lora/export.sh`, note 09).
+- **Tool fidelity**: the share of lookup-shaped prompts a model answers with a *well-formed* tool
+  call rather than prose. It measures format, not judgement: a model can score 100% here and still
+  call the same tool five times without ever synthesising an answer (note 09, *Shipping it*).
+- **Feel test**: running the real product against a change, by hand, after the offline eval has
+  already passed. Star's is five questions through `POST /api/copilot/chat` with the links checked
+  against `star.db`. It exists because an offline eval measures the shape of the harness it was
+  written in — the tuned model's multi-turn failure was invisible to all four arms of
+  `evaluate.py` and obvious in the first minute of the feel test.
+- **Closed-book**: answering with no retrieved context, from the weights alone. The
+  `*-closed` arms. Its opposite here is an arm with a `Context:` block from the app's own hybrid
+  search.
+- **Robustness win vs ranking win**: a change that does not improve the metric but removes a
+  failure mode the metric cannot see. Hybrid search over pure semantic search is Star's example —
+  statistically indistinguishable on 45 questions, and the only arm that still answers when the
+  embedding endpoint is unreachable. Worth shipping, not worth claiming as an accuracy gain.

@@ -82,7 +82,52 @@ from 0% to 100% and the hallucinated-link rate from 51% to 9% — and `lora-rag`
 citations, all of which resolve and exactly one of which is the right session. See
 [`docs/lab/09-lora.md`](../../docs/lab/09-lora.md) § The results.
 
-Export to LM Studio (`export.sh`) arrives in Session 15.
+## Export to LM Studio
+
+```bash
+./export.sh                                      # defaults: adapters/qwen3-4b → star-copilot-4b
+./export.sh adapters/qwen3-4b star-copilot-4b    # the same, spelled out; ~1 min
+lms load star-copilot-4b --identifier star-copilot-4b
+```
+
+`export.sh` does three things:
+
+1. **Fuses.** `mlx_lm.fuse` folds the adapter's `(B·A)·(α/r)` into the base weights and writes a
+   normal MLX model folder to `export/<name>/` (7.5 GB — it is the whole model, changed slightly).
+   The base is read out of `adapters/<dir>/adapter_config.json`, never passed in, so a fused model
+   can't be built on a base the adapter wasn't trained against. `--dequantize` is added only when
+   that base's `config.json` carries a `quantization` block.
+2. **Installs.** Copies the folder to `~/.lmstudio/models/star/<name>/`. LM Studio's MLX engine
+   loads an MLX folder directly — no conversion, no second quantisation. (`lms import` is for
+   single GGUF files; an MLX model is a folder, hence the copy.)
+3. **Prints** the `lms load` line and the `COPILOT_*` env below.
+
+Then the dashboard's copilot can be pointed at it with no code change, because `COPILOT_*` env
+beats `config/portfolio.json` (`src/lib/copilot/config.ts`):
+
+```bash
+COPILOT_LLM_URL=http://localhost:1235/v1 COPILOT_MODEL=star-copilot-4b \
+  COPILOT_DISABLE_THINKING=1 npm run dev
+```
+
+To A/B it against the untuned base, put that in LM Studio too and restart the dev server with the
+other `COPILOT_MODEL` (the config is cached per process, so it must be a restart):
+
+```bash
+SNAP=$(ls -d ~/.cache/huggingface/hub/models--mlx-community--Qwen3-4B-bf16/snapshots/*/)
+mkdir -p ~/.lmstudio/models/star/qwen3-4b-base
+cp -RL "$SNAP"/*.json "$SNAP"/*.safetensors "$SNAP"/*.txt ~/.lmstudio/models/star/qwen3-4b-base/
+```
+
+Session 15's five-question feel test is in [`docs/lab/09-lora.md`](../../docs/lab/09-lora.md)
+§ *Shipping it*: the tuned model is 3× faster, and worse at every job the copilot has. It loops on
+tool calls until the round budget runs out and then prints a raw `<tool_call>` block as its answer.
+`config/portfolio.json` still points the copilot at Wanda's 27B.
+
+**GGUF is not produced and is not needed** — LM Studio runs MLX natively on Apple silicon.
+`mlx_lm.fuse --export-gguf` only supports Llama-family architectures and Qwen3 is not one, so the
+GGUF route would be llama.cpp's `convert_hf_to_gguf.py` over `export/<name>/` followed by
+`llama-quantize`. Documented, not walked.
 
 ## The pieces
 
@@ -94,7 +139,9 @@ Export to LM Studio (`export.sh`) arrives in Session 15.
 | `config/*.yaml` | The two mlx-lm LoRA runs: a 200-iter smoke on the 1.7B, and the real 1500-iter 4B. Same shape, so the smoke actually proves something. |
 | `evaluate.py` | The four arms — `base-closed`, `lora-closed`, `base-rag`, `lora-rag` — over `eval/questions.jsonl`, scored by an LLM judge on Wanda plus three metrics computed straight from `star.db`. |
 | `data/` | Generated, gitignored, fully regenerable. `gen-cache.jsonl` is the expensive part — keep it and `--assemble-only` is free. |
+| `export.sh` | Fuse an adapter into its base, install the result under `~/.lmstudio/models/star/`, print the `lms load` and `COPILOT_*` lines. |
 | `adapters/`, `results/` | Adapters are gitignored (tens of MB, regenerable in 2 h); `results/*.md` and `*.json` are checked in — they are the measurement. |
+| `export/` | Fused models, gitignored (7.5 GB each) and regenerable in a minute from an adapter. |
 
 The first full build (2026-09-20): 1,202 records → 1,202 Wanda calls in 52 min at concurrency 8,
 0 retries, 1.65 M tokens → 10,653 examples (`data/mix`: 9,797 train / 456 valid / 400 test).
@@ -129,6 +176,11 @@ The first full build (2026-09-20): 1,202 records → 1,202 Wanda calls in 52 min
   template is well-behaved here (checked: the boundary is `<|im_start|>assistant\n`, and the empty
   `<think></think>` pair every training line carries falls on the *completion* side, which is what
   teaches the model to emit it).
+- **`lms load` wants the model *key*, not the path.** `lms ls --json` reports
+  `path: star/star-copilot-4b` and `modelKey: star-copilot-4b`; `lms load star/star-copilot-4b`
+  fails with "No model found that matches model key".
+- **Two 4B models in LM Studio is 16 GB of unified memory.** Fine for an A/B on a 64 GB M4 Max
+  alongside a dev server; `lms unload -a` before any training run.
 - **The dev server is on :3001, not :3000** — see OrbStack, above. `evaluate.py` inherits
   `retrieve.py`'s port probe, so `--rag api` finds it; passing `--rag http://localhost:3000/...`
   by hand pins it to OrbStack's 404.

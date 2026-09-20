@@ -983,7 +983,7 @@ Sessions without a note of their own (4, 10, 11, 14) extend the relevant note's 
 End-to-end, after Session 12 (and again after 15):
 
 1. `npx tsc --noEmit && npm run lint && npm run build` clean; the Docker build passes the sqlite-vec smoke line.
-2. `npm run sync` on a no-change day: ingest → "Nothing to enrich" → knowledge:sync → "Nothing to embed" → graph skipped/built-if-stale → push; < 1 min total.
+2. `npm run sync` on a no-change day: ingest → "Nothing to enrich" → knowledge:sync → "Nothing to embed" → graph skipped/built-if-stale → push. **~2 min, not the < 1 min this plan first guessed** (measured 1 m 55 s in Session 15): ingest re-parses all 1,086 session files (~60 s), `push:db` rsyncs a 119 MB database (23 s), and `graph:build` always runs because every `ingest` bumps `meta.last_ingest` past `meta.kg_built_at` — so the staleness gate's skip branch is unreachable inside `sync`. The build is idempotent and costs 2.6 s, so this is a cosmetic wart, logged as an open item rather than fixed on the roadmap's last session.
 3. Edit one knowledge section → `npm run knowledge:push` → `pending=1` → one vector re-embedded → the copilot's `search_knowledge` returns that section.
 4. On the devserver: `/search?mode=hybrid`, `/atlas`, `/graph`, `/graph/[id]` render; `docker logs star-web-1` has no sqlite-vec warning; simulating an unreachable `EMBED_URL` shows the keyword notice rather than an error.
 5. `npm run eval`: `hybrid` ≥ `keyword-doc` on recall@10 and MRR; `hybrid+graph` vs `hybrid` recorded either way.

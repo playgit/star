@@ -1,9 +1,10 @@
 # 09: LoRA — fine-tuning a small model on your own corpus
 
-> Written in Session 13 of `.planning/embeddings-graph-lora`, completed in Session 14. Lab:
-> `lab/lora/` (`make_dataset.py`, `retrieve.py`, `config/*.yaml`, `evaluate.py`),
-> `src/app/api/retrieve/route.ts`. Nothing here touches the app: `lab/` is never imported by `src/`,
-> and the retrieval route is 404 unless `STAR_RETRIEVE_API=1`.
+> Written in Session 13 of `.planning/embeddings-graph-lora`, trained and measured in Session 14,
+> shipped and judged in Session 15. Lab: `lab/lora/` (`make_dataset.py`, `retrieve.py`,
+> `config/*.yaml`, `evaluate.py`, `export.sh`), `src/app/api/retrieve/route.ts`. Nothing here
+> touches the app: `lab/` is never imported by `src/`, and the retrieval route is 404 unless
+> `STAR_RETRIEVE_API=1`.
 
 ## What & why
 
@@ -385,6 +386,88 @@ reproducible: running the identical eval twice at temperature 0 moved `lora-rag`
 That is the size of the noise floor, and it is bigger than the `base-rag` / `lora-rag` gap, which
 is the real reason that comparison is reported as "no difference" rather than as a small loss.
 
+### Shipping it: fuse, import, and what it feels like (Session 15)
+
+An adapter is not a model. `adapters.safetensors` is 58 MB of `A`/`B` matrices that only mean
+something held beside `mlx-community/Qwen3-4B-bf16`, and nothing outside mlx-lm knows how to do
+that holding. **Fusing** does the arithmetic once and throws the decomposition away: for every
+adapted projection it computes `W' = W + (B·A)·(α/r)` and writes `W'` into an ordinary weight file.
+The result is a normal MLX model folder — `config.json`, two safetensors shards, the tokenizer —
+that has no idea a LoRA was ever involved. 58 MB of adapter becomes 7.5 GB of model, because the
+fused weights are the *whole* base model, changed slightly.
+
+`lab/lora/export.sh` is the three steps:
+
+```bash
+cd lab/lora
+./export.sh adapters/qwen3-4b star-copilot-4b      # the defaults; ~1 min
+lms load star-copilot-4b --identifier star-copilot-4b
+```
+
+1. `mlx_lm.fuse --model <base> --adapter-path <adapter> --save-path export/<name>`. The base comes
+   out of `adapter_config.json`, not out of an argument, so a fused model can never be built on a
+   different base than it was trained against. `--dequantize` is added only when the base's
+   `config.json` has a `quantization` block — fusing a bf16 delta into packed 4-bit weights would
+   carry the quantisation error twice.
+2. A copy to `~/.lmstudio/models/star/<name>/`. LM Studio's MLX engine loads an MLX folder
+   directly, so there is no conversion and no second quantisation. (`lms import` is for single GGUF
+   files; an MLX model is a folder.) Note that `lms ls --json` then shows `path: star/<name>` but
+   `modelKey: <name>` — **`lms load` wants the key**, so `lms load star/star-copilot-4b` fails and
+   `lms load star-copilot-4b` works.
+3. GGUF is neither produced nor needed here: LM Studio runs MLX natively on Apple silicon.
+   `mlx_lm.fuse --export-gguf` only supports Llama-family architectures and Qwen3 is not one, so
+   the GGUF route would be llama.cpp's `convert_hf_to_gguf.py` on the fused folder followed by
+   `llama-quantize`. Documented, not walked.
+
+Then the copilot can be pointed at it without touching a line of app code, because
+`getCopilotConfig` (`src/lib/copilot/config.ts`) reads `COPILOT_*` env before anything in
+`config/portfolio.json`:
+
+```bash
+COPILOT_LLM_URL=http://localhost:1235/v1 COPILOT_MODEL=star-copilot-4b \
+  COPILOT_DISABLE_THINKING=1 npm run dev
+```
+
+#### The feel test: three models, the same five questions
+
+The four-arm eval above measures answers in isolation. The copilot is a different animal — a
+system prompt with a project catalog, 16 tools, up to 6 tool rounds, SSE streaming — and a model
+can look fine in `evaluate.py` and fall over inside it. So: the same five questions (a project
+summary, a "similar to", a graph connection, a first-appearance timeline, a list-with-links)
+through `POST /api/copilot/chat` against three models, scoring the links against `star.db`.
+
+| arm | median s | tool events | links | invented | raw `<tool_call>` in the answer | median words |
+|---|---|---|---|---|---|---|
+| `star-copilot-4b` (fused LoRA, local MLX) | **8.8** | 18 | 2 | 1 of 2 | **3 of 5** | 9 |
+| `qwen3-4b-base` (same base, untuned, local MLX) | 27.0 | 7 | 22 | 0 | 0 | 129 |
+| `qwen3.8-27b` (Wanda, the default copilot) | 35.0 | 20 | 70 | 0 | 0 | 159 |
+
+Tool calls **do** stream and parse: every arm produced `tool_call` and `tool_result` SSE events,
+the activity rows rendered, and the tuned model's arguments were valid JSON every time. That is the
+gate, and it passed. Everything else in that table is the tuned model losing.
+
+The failure is specific and worth staring at. On three of five questions the tuned model made a
+tool call, got a result, and then **made the same call again** — `find_similar` on session 562 five
+times in a row — until `MAX_TOOL_ROUNDS` ran out. The route's last round then forces synthesis by
+sending "Answer now from the evidence above; do not call more tools" *with an empty tool list*, and
+the model emitted one more tool call anyway. With no tools declared, LM Studio has no tool-call
+parser to run, so the `<tool_call>{…}</tool_call>` text fell through as **content** and became the
+user-visible answer. Session 14 measured tool fidelity going from 0% to 100%; this is the same
+number from the other side. The adapter learned "reach for a tool" far better than it learned
+"stop reaching and answer", because the training data is full of the first move and thin on the
+second — a single-turn dataset cannot teach a multi-turn stopping rule.
+
+The one link it did emit unprompted, `/projects/sqlite-vec`, is not a project. It is a *library*,
+and the adapter has seen enough `[name](/projects/slug)` to write the shape around any name that
+looks like a thing. The base model, given the same tool results, wrote sixteen project links and
+every one of them existed — because it copied them off the page instead of recalling them.
+
+So the honest summary of shipping this adapter: **it is 3× faster and worse at every job the
+copilot has.** It stays in `~/.lmstudio/models/star/`, and `config/portfolio.json` still points the
+copilot at Wanda's 27B. That is the correct outcome of an experiment, not a failure of one — and it
+is why a feel test exists at all, since none of the four arms in `evaluate.py` could have caught a
+multi-turn stopping failure.
+
 ## Predict
 
 Answer these before running anything in Session 14.
@@ -493,7 +576,15 @@ numbers below them in **The results** are what actually happened.
    does it reward fluency, or is it harsher than you are? Ten answers is enough to feel the bias;
    it is nowhere near enough to correct for it, which is the honest reason the deterministic
    columns exist.
-7. **Halve the rank.** `sed 's/rank: 16/rank: 8/; s|qwen3-1.7b-smoke|qwen3-1.7b-r8|'
+7. **The tuned model and the base model, in the copilot, side by side.** Fuse and load both
+   (`cd lab/lora && ./export.sh adapters/qwen3-4b star-copilot-4b`, then put the untouched base in
+   `~/.lmstudio/models/star/qwen3-4b-base/` as well), run the dev server once per model with
+   `COPILOT_LLM_URL=http://localhost:1235/v1 COPILOT_MODEL=<name> COPILOT_DISABLE_THINKING=1 npm run dev`,
+   and ask the same five questions in the copilot panel. **Where does the tuned one sound right but
+   link wrong?** Check every `/projects/…` and `/sessions/…` it emits against the database before
+   you decide which answer you liked. Then watch the activity rows rather than the prose: count how
+   many tool calls each model makes before it answers, and notice which one stops.
+8. **Halve the rank.** `sed 's/rank: 16/rank: 8/; s|qwen3-1.7b-smoke|qwen3-1.7b-r8|'
    config/lora-qwen3-1.7b-smoke.yaml > config/tmp-r8.yaml` and run it (~8 min). Rank 8 is half the
    adapter parameters at the same `α/r` scaling. Compare the final val loss with the rank-16 smoke
    run's. If they land within noise of each other — and on a style-shaped task they usually do —
@@ -562,6 +653,29 @@ numbers below them in **The results** are what actually happened.
    no underlying record is seen enough times to be memorised. (3) `num_layers: 16` leaves the first
    20 blocks — the general language machinery — untouched. Dropout of 0.05 and the cosine decay to
    1e-5 help at the margins.</details>
+9. The adapter is 58 MB and the fused model is 7.5 GB. Explain both numbers, then say what you
+   give up by fusing rather than shipping the adapter beside the base.
+   <details><summary>Answer</summary>58 MB is <code>A</code> and <code>B</code> only: for each of 7
+   projections in each of 16 layers, <code>r × (d_in + d_out)</code> parameters at rank 16 —
+   14.68 M of them, stored in bf16 alongside their metadata. 7.5 GB is the <em>whole</em>
+   Qwen3-4B in bf16 (4.0 B parameters × 2 bytes), because fusing writes <code>W + (B·A)·(α/r)</code>
+   back into every adapted weight matrix and the result is an ordinary model file. What you give up:
+   composability and reversibility. A separate adapter can be swapped, stacked, or unloaded to get
+   the base model back instantly, and N adapters cost N × 58 MB over one shared base; N fused models
+   cost N × 7.5 GB and there is no way back to the base except re-downloading it. You fuse because
+   the runtime (LM Studio here) won't hold an adapter for you.</details>
+10. The tuned model called `find_similar` on the same session five times and then printed a raw
+   `<tool_call>` block as its answer. Which part of that is a training-data problem and which part
+   is a harness problem?
+   <details><summary>Answer</summary>The looping is the training data: every tool example in
+   <code>make_dataset.py</code> is single-turn — a question in, one tool call out — so the adapter
+   was never shown a tool <em>result</em> followed by a synthesis, and the strongest thing it
+   learned about tools is to emit one. Nothing in the data teaches stopping. The visible
+   <code>&lt;tool_call&gt;</code> text is the harness: the route's final round deliberately sends an
+   empty tool list to force synthesis, and with no tools declared the server runs no tool-call
+   parser, so the model's textual tool call falls through as content. Either half alone would be
+   invisible — a stopping-capable model would never hit the last round, and a harness that stripped
+   the tags would have hidden the looping behind a blank answer.</details>
 
 ## Read
 
@@ -590,7 +704,7 @@ numbers below them in **The results** are what actually happened.
 
 > "I'm learning LoRA fine-tuning and RAFT. Read `docs/lab/09-lora.md` and the files it points to
 > (`lab/lora/make_dataset.py`, `lab/lora/config/lora-qwen3-4b.yaml`, `lab/lora/evaluate.py`,
-> `lab/lora/llm.py`, `lab/lora/retrieve.py`, `src/app/api/retrieve/route.ts`, and
+> `lab/lora/llm.py`, `lab/lora/retrieve.py`, `lab/lora/export.sh`, `src/app/api/retrieve/route.ts`, and
 > `eval/questions.jsonl` for the holdout). Walk me through how it works in this repo one concept at
 > a time: start with the rank decomposition and the parameter count, then why paraphrase
 > augmentation exists, then how a RAFT example is assembled (oracle selection, distractors from the
@@ -598,5 +712,7 @@ numbers below them in **The results** are what actually happened.
 > assertion that enforces it, then the training config line by line (`num_layers`, `rank`/`scale`,
 > `mask_prompt`, `grad_checkpoint`, why 0.61 of an epoch), and finally the four-arm eval — how the
 > reference and the exact-match sets are built from `star.db`, what the LLM judge can and cannot be
-> trusted with, and what the hallucinated-link column is really measuring. Ask me to predict before
-> you reveal, show me the exact code, and quiz me at the end. Don't change any files."
+> trusted with, and what the hallucinated-link column is really measuring. Finish with the export:
+> what fusing computes, why the fused folder is 7.5 GB when the adapter is 58 MB, and why the
+> copilot feel test caught a failure the four-arm eval could not. Ask me to predict before you
+> reveal, show me the exact code, and quiz me at the end. Don't change any files."
