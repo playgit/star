@@ -21,14 +21,14 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 11 | GraphView island + `/graph` | ✅ | `src/components/graph/{GraphView,cards,tokens}.tsx`, `src/app/graph/actions.ts`, `/graph` map, ego graphs on `/graph/[id]` + project pages, `docs/lab/06` "Reading the graph" | hover/drag/zoom; Docker build; works on box | 2026-09-19 · all gate lines PASS · 197n/798e overview, cards from server actions · deployed + `push:db` (the box's DB predated `kg_*`) · autopilot opus/max |
 | 12 | Graph copilot + GraphRAG + pipeline | ✅ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | 2026-09-20 · all gate lines PASS · `hybrid+graph` recall@10 −0.13 vs hybrid (documented, not fixed) · code + graph (8,982n/21,515e) deployed + `push:db` · autopilot sonnet/high |
 | 13 | LoRA I — lab scaffold + dataset | ✅ | `lab/lora/` (uv 3.12, `llm.py`, `retrieve.py`, `make_dataset.py`), `src/app/api/retrieve/route.ts` (gated), `data/{plain,raft,mix}/*.jsonl`, `docs/lab/09` | samples read well; holdout assertion passes | 2026-09-20 · all gate lines PASS · 1,202 Wanda calls in 52 min, 0 retries → 10,653 examples · 0 holdout violations / 0 dead links / 0 privacy leaks in 20,241 lines · not deployed (route 404s in prod) · autopilot opus/max |
-| 14 | LoRA II — train + evaluate | ⬜ | LoRA configs, smoke + full adapter, `evaluate.py`, `results/results-<date>.md` | val loss falls; 4-arm results | 75–125 min training; unload LM Studio first |
+| 14 | LoRA II — train + evaluate | ✅ | `config/lora-qwen3-{4b,1.7b-smoke}.yaml`, `evaluate.py` (4 arms + judge + `--rescore`), `adapters/qwen3-4b` (gitignored), `results/results-2026-09-20.{md,json}`, note 09 completed | val loss falls; 4-arm results | 2026-09-20 · all gate lines PASS · 125 min training, val 5.444 → 1.235 @1000 → 1.288 @1500 · RAG 0.733 vs closed 0.089; tool fidelity 0 % → 100 %; halluc. links 51 % → 9 % · not deployed · autopilot opus/max |
 | 15 | LoRA III — ship + write-up | ⬜ | `export.sh`, LM Studio model, copilot on tuned model, `docs/lab/README.md` | `lms ls`; tools parse; write-up linked | |
 
 Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 ## Open items / blockers
 
-- [ ] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18, S8 ✓ 2026-09-19. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
+- [x] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — **all done as of S14** — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18, S8 ✓ 2026-09-19, S13 ✓ and S14 ✓ 2026-09-20 — S14's 180 judge calls ran with 0 retries. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
 - [ ] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`, and so did S6's `npm i -D umap-js` (regenerated in `node:22-slim` before committing). **Session 11 (`d3-force`)**: regenerate the lockfile in `node:22-slim` right after installing (see the Session 1 log).
 - [x] **Session 10/11: `--kg-*` hues on a force graph** (found in S6). A force layout interleaves node
   types like a scatter, and the dataviz gates hold for three hues all-pairs. Plan a secondary
@@ -1201,3 +1201,68 @@ Runtime: opus/max (autopilot attempt 1)
   dataset re-cut from cache (~90 s, `--assemble-only`) three times afterwards — so the shipped code
   is the code that produced the shipped data, rather than the code as it stood when the batch
   started.
+
+### Session 14: LoRA II — train + evaluate (✅ 2026-09-20)
+
+Summary: `.planning/sessions/2026-09-20-lora-train-evaluate.md`. One commit. Autopilot session.
+Runtime: opus/max (autopilot attempt 1)
+
+**What landed**
+
+- **`config/lora-qwen3-4b.yaml`** — rank 16 over `q/k/v/o` + `gate/up/down` × the last 16 of 36
+  layers, `data/mix`, 1500 iters at batch 4 (**0.61 epoch** over 9,797), cosine 1e-4 → 1e-5 with a
+  100-step warm-up, `max_seq_length 2048`, `grad_checkpoint`, `mask_prompt`, `save_every 250`.
+  mlx-lm reported `0.365% (14.680M/4022.468M)` — Session 13's estimate confirmed to three digits.
+- **`config/lora-qwen3-1.7b-smoke.yaml`** — the same shape at 200 iters on the 1.7B, ~10 min.
+- **`evaluate.py`** (~640 lines) — `base-closed` / `lora-closed` / `base-rag` / `lora-rag` over the
+  45 held-out `eval/questions.jsonl` questions plus 20 tool prompts. Per-question **reference** and
+  exact-match sets built from the `star.db` rows the question's `expect` block names (never from a
+  system under test); "distinctive term" defined as document frequency ≤ 5% so `JavaScript` drops
+  and `tabCapture` stays; project- and session-link hallucination counted separately plus
+  **citation precision**; tool prompts drawn from the *held-out* sessions; `qwen3.8-27b` judge on
+  Wanda under `json_schema`; markdown report + JSON twin carrying **every answer and grade**;
+  `--rescore` recomputes all deterministic metrics from a finished run with no GPU.
+- **The trained adapter** (`adapters/qwen3-4b/adapters.safetensors`, 59 MB, gitignored) and
+  **`results/results-2026-09-20.{md,json}`**.
+- **`docs/lab/09-lora.md`** completed: the config line by line, the four arms and the judge's
+  biases, the val-loss curve, the results and a first reading. Predict answers written *before* the
+  eval and left unedited. +3 Try, +3 Quiz, +2 Read, walkthrough extended.
+- **`docs/lab/README.md`**: note 09 ✓; glossary gains *epoch, gradient checkpointing, catastrophic
+  forgetting, LLM-as-judge*; the stale "≈ 30 M parameters" corrected to the measured 14.68 M.
+- **`lab/lora/README.md`**: training + eval commands, `--rescore`, headline numbers, 4 new gotchas.
+
+**Numbers**
+
+- Training: **125 min** (01:37 → 03:42), ~0.21 it/s, ~44 tok/s, peak **17.96 GB**, 310,324 tokens.
+  Val **5.444 → 1.487 (200) → 1.251 (600) → 1.235 (1000) → 1.244 (1200) → 1.288 (1500)** — three
+  quarters of the drop in the first 13% of the run, then a turn-around at ~0.4 epoch while train
+  loss kept falling. Best checkpoint by val loss is `0001000`, not the final one (4% apart).
+- Eval: 260 generations + 180 judge calls, ~25 min. Judge **base-rag 0.733 · lora-rag 0.689 ·
+  base-closed 0.089 · lora-closed 0.044**; EM dates 26% / 18% / 0% / 0%; tool parse **0% / 0% /
+  100% / 55%**; hallucinated-link rate **51% (base-closed) → 9% (lora-closed)**, 9% → **2%** with
+  context; median answer 532 / 714 / 128 / 213 chars.
+
+**Found along the way**
+
+- **`mlx-community`'s newest "small Qwen" is not a text model.** `Qwen3.5-4B-bf16` and
+  `Qwen3.5-2B-bf16` (2026-03-02) are `Qwen3_5ForConditionalGeneration` — VLMs with `vision_config`
+  and a multimodal chat template that `mlx_lm.lora` doesn't train. PLAN §3's "otherwise" branch
+  applied; recorded in §3 so the next session doesn't re-check.
+- **A citation can resolve and still be wrong.** `lora-rag` emitted 15 `/sessions/<id>` links, all
+  15 pointing at sessions that exist, exactly **1** of them the right session. q01's answer has the
+  right project, date, mechanism and session *title* and cites 479 instead of 454. An
+  existence check cannot see this; the report grew a third column so it is measured. This is the
+  strongest argument in the roadmap for the copilot calling `search_sessions` instead of writing
+  ids from memory.
+- **Closed-book tuning scored below the untouched base model** (0.044 vs 0.089) — pre-registered as
+  the session's sharp prediction, and it held. The adapter learned the copilot's confidence along
+  with its formatting; a committed 128-character wrong answer earns a 0 where a 532-character hedge
+  earned a 1.
+- **The predicted hallucination direction was backwards.** Tuning *reduced* invented links 51% → 9%.
+  A base model given a link syntax and no inventory fills the slot; a tuned one has met the catalog
+  and mostly declines to guess.
+- **RAFT's claim did not reproduce.** `lora-rag` 0.689 vs `base-rag` 0.733 is 2 judged points out of
+  90, inside a judge noise floor measured at **±0.045** by running the identical eval twice at
+  temperature 0. Reported as "no difference"; the `plain`-vs-`raft` ablation is the way to settle it.
+- **`--rescore` was written before it was needed and immediately paid for itself** — the citation
+  column was added to a finished run without spending another 25 GPU-minutes.

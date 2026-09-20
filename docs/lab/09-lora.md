@@ -1,7 +1,7 @@
 # 09: LoRA — fine-tuning a small model on your own corpus
 
-> Written in Session 13 of `.planning/embeddings-graph-lora`; the training and results sections are
-> filled in by Session 14. Lab: `lab/lora/` (`uv run make_dataset.py`, `uv run retrieve.py`),
+> Written in Session 13 of `.planning/embeddings-graph-lora`, completed in Session 14. Lab:
+> `lab/lora/` (`make_dataset.py`, `retrieve.py`, `config/*.yaml`, `evaluate.py`),
 > `src/app/api/retrieve/route.ts`. Nothing here touches the app: `lab/` is never imported by `src/`,
 > and the retrieval route is 404 unless `STAR_RETRIEVE_API=1`.
 
@@ -165,7 +165,225 @@ confident link to a project that doesn't exist is worse than no link. Session 14
 that as the **hallucinated-link rate** — the share of emitted `/projects/…` and `/sessions/…` links
 whose target isn't in the database.
 
-*(Training setup, val-loss curve and the four-arm results table: Session 14.)*
+### The config, line by line
+
+`lab/lora/config/lora-qwen3-4b.yaml` is the whole training run. Every line is a decision, and most
+of them are about spending an hour and a half well rather than about accuracy:
+
+```yaml
+model: mlx-community/Qwen3-4B-bf16
+num_layers: 16          # the last 16 of 36 transformer blocks get adapters; blocks 1-20 stay frozen
+batch_size: 4
+iters: 1500             # 6,000 examples seen ≈ 0.61 epoch over 9,797
+learning_rate: 1.0e-4
+lr_schedule: {name: cosine_decay, warmup: 100, arguments: [1.0e-4, 1500, 1.0e-5]}
+max_seq_length: 2048
+grad_checkpoint: true
+mask_prompt: true
+lora_parameters: {keys: [q,k,v,o,gate,up,down proj], rank: 16, scale: 20.0, dropout: 0.05}
+```
+
+**Why the *last* 16 layers, not all 36.** Early blocks compute features that are general to
+language — tokens, syntax, coreference — and they are the same for a portfolio dashboard as for
+anything else. The blocks near the output are where a representation gets turned into *this*
+vocabulary and *this* format, which is what we are trying to move. Adapting fewer layers halves the
+optimiser state and the backward pass, and note 09's own arithmetic says the MLP projections
+dominate the parameter count anyway.
+
+**Why rank 16.** `ΔW = B·A` with inner dimension 16 over 7 projections × 16 layers is 14.680 M
+trainable parameters — mlx-lm prints it as `0.365%` of 4.02 B, matching the Session 13 estimate to
+three digits. Rank is the *capacity* knob: too low and the adapter can't represent the style shift;
+too high and it starts memorising individual training lines from a corpus small enough to memorise.
+16 is the usual starting point and, at 0.37% of the model, is firmly in "style budget" territory.
+
+**Why `scale: 20.0`.** mlx-lm's `scale` is LoRA's `α`, and the update is applied as
+`(α/r)·B·A` = `20/16` = 1.25×. It exists so that changing `r` doesn't silently change the effective
+learning rate of the adapter — you can raise the rank without re-tuning the LR.
+
+**Why `mask_prompt: true`.** Without it the loss covers the system prompt and the user's question
+as well as the answer. The persona block is byte-identical on ~7,600 of 9,797 lines, so an unmasked
+run would spend most of its gradient teaching the model to predict a prompt it will always be
+*given*. With it, mlx-lm tokenises `messages[:-1]` with `add_generation_prompt=True`, takes that
+length as an offset, and only scores tokens after it — verified here to be an exact token prefix of
+the full sequence, so the boundary lands precisely on `<|im_start|>assistant\n`.
+
+**Why `grad_checkpoint: true`.** Activations from the forward pass are normally kept so the
+backward pass can reuse them; gradient checkpointing throws most of them away and *recomputes* them
+during the backward pass. It trades roughly 30% more compute for a large cut in memory — peak was
+16.6 GB here, which is what lets a 4B bf16 model train at `max_seq_length: 2048` on a laptop that is
+also running a dev server.
+
+**Why 0.61 of an epoch.** `iters × batch_size / len(train)` = `1500 × 4 / 9797`. The dataset has
+2–3 paraphrases of every fact already, so a full epoch would be the third or fourth pass over each
+underlying record — the regime where a small adapter starts memorising surface forms rather than
+learning the style. Stopping under one epoch is also how a short run stays safe: with `B` initialised
+to zero, step 0 *is* the base model, and every step after it is a bounded departure from it.
+
+**Why cosine decay with a 100-step warm-up.** The first steps of any LoRA run have the largest,
+least-informed gradients; warming the LR from 0 to 1e-4 over 100 steps stops them from knocking the
+adapter somewhere it has to spend 300 steps climbing back out of. Cosine decay to 1e-5 then spends
+the end of the run making small refinements instead of large ones, which is what makes the final
+adapter the best one rather than merely the last one.
+
+The smoke config is the same shape at 200 iters on `Qwen3-1.7B-bf16` — about eight minutes, and its
+only job is to prove the data loads, the template lines up, the loss falls and something comes back
+in the right voice before 4B-hours are committed.
+
+### The four arms, and who does the scoring
+
+`lab/lora/evaluate.py` puts the *same* 45 questions — `eval/questions.jsonl`, the retrieval eval's
+set, every one of whose sessions was excluded from training — to four systems:
+
+| arm | adapter | context | the question it answers |
+|---|---|---|---|
+| `base-closed` | — | — | what does a stock 4B know about a private portfolio? |
+| `lora-closed` | ✓ | — | did the fine-tune *store* facts? |
+| `base-rag` | — | top-5 hybrid | the system Star already ships |
+| `lora-rag` | ✓ | top-5 hybrid | RAFT's claim: does tuning make it *read* better? |
+
+Both RAG arms get the context through `retrieve.py` → `/api/retrieve` — the app's real hybrid
+search, the same chunks the copilot sees — wrapped in the exact `Context:\n[1] …\n\nQuestion: …`
+format the RAFT training lines carried. Generation is `mlx_lm.generate` at temperature 0,
+`max_tokens 300`, with `enable_thinking=False` so the prompt ends in the empty `<think></think>`
+pair every training line was written under. Two model loads cover four arms.
+
+Five measurements, three of them deterministic:
+
+1. **Judge (0–2)** — `qwen3.8-27b` on Wanda, `json_schema {score, reason}`, given the question, the
+   answer, and a **reference built from the DB rows the question's `expect` block names**. The
+   reference is the ground truth; the judge is told to score only against it.
+2. **Exact match** — recall of the project slugs, ISO dates and *distinctive terms* the reference
+   requires. "Distinctive" is defined, not vibed: a word from an expected session's title or tech
+   tags, at least 4 characters, not a stopword, **not already in the question** (so an answer can't
+   score by echoing it), and appearing in ≤ 5% of session documents — which is what drops
+   `JavaScript` and keeps `tabCapture`.
+3. **Hallucinated links** — `/projects/<slug>` targets not in the 114-project catalog, counted
+   separately from `/sessions/<id>` targets not in the DB.
+4. **Tool fidelity** — 20 lookup-shaped prompts built from the *held-out* sessions, so the arguments
+   are rows `make_dataset.py` refused to draw tool examples from. A pass is a `<tool_call>` whose
+   JSON parses, names one of the copilot's 13 real tools, and carries an `arguments` object.
+5. **Latency** — median wall-clock seconds per generation, and tokens/s.
+
+Everything in (2) and (3) comes out of `star.db` and the question's own `expect` block, never out of
+a system under test — the same rule `eval/questions.jsonl` itself is held to (note 05).
+
+**The judge is a model, so it has the biases of one.** Two matter here. It rewards *fluency*: a
+confident, well-formed wrong answer reads more like a 2 than a hesitant right one, which is exactly
+the direction that flatters a fine-tuned model. And it has a documented **self-preference** — an LLM
+judge scores text from its own family higher, and `qwen3.8-27b` is judging two Qwen3 models. Neither
+bias is removable here; both are why the three deterministic metrics sit in the same table, and why
+the "Try" section asks you to re-judge ten answers by hand.
+
+### What training looked like
+
+**125 minutes** on an M4 Max — 01:37 to 03:42 on 2026-09-20 — at ~0.21 iterations/second and
+~44 tokens/second, peaking at **17.96 GB** of unified memory and touching 310,324 training tokens.
+mlx-lm opened with `Trainable parameters: 0.365% (14.680M/4022.468M)`, which is Session 13's
+arithmetic confirmed to three digits.
+
+| iter | 1 | 200 | 400 | 600 | 800 | 1000 | 1200 | 1400 | 1500 |
+|---|---|---|---|---|---|---|---|---|---|
+| **val loss** | 5.444 | 1.487 | 1.408 | 1.251 | 1.365 | **1.235** | 1.244 | 1.295 | 1.288 |
+| train loss | — | 1.361 | 1.435 | 1.368 | 1.218 | 1.288 | 1.205 | 1.192 | 1.393 |
+
+Read it in three parts. **5.444 → 1.487** over the first 200 iterations is the adapter learning the
+*format* — the persona, the empty think tags, the link syntax, the register. That is a 73% drop in
+the first 13% of the run, and it is the whole of what a rank-16 adapter is good at. **1.487 → 1.235**
+over the next 800 is slow, noisy refinement. And after iteration 1000 the val loss **turns around**:
+1.244, 1.295, 1.288, while train loss keeps drifting down to 1.19. That divergence is the beginning
+of overfitting, at roughly 0.4 of an epoch — which is why `iters: 1500` was set under one epoch in
+the first place, and is a small vindication of the choice.
+
+The best checkpoint by validation loss is therefore **`0001000_adapters.safetensors`**, not the
+final one. The gap is 4% (1.235 vs 1.288) and the evaluation below deliberately uses the *final*
+adapter, because that is what the config produces and what Session 15 would ship — but "the last
+checkpoint is not the best checkpoint" is the kind of thing a run tells you only if you keep the
+curve. `save_every: 250` is what makes it recoverable.
+
+The 1.7B smoke run took ~10 minutes and traced the same shape at a quarter of the scale:
+6.610 → 1.687 (50) → 1.561 (100) → **1.361** (150) → 1.497 (200). Same story, same turn-around, a
+tenth of the wall clock — which is exactly the job of a smoke run.
+
+### The results
+
+45 questions, 20 tool prompts, four arms, 260 local generations and 180 judge calls. The full table
+and every answer are in `lab/lora/results/results-2026-09-20.{md,json}`.
+
+| arm | judge (0–2) | EM slug | EM date | EM term | halluc. link rate | tool parse | median s | median chars |
+|---|---|---|---|---|---|---|---|---|
+| `base-closed` | 0.089 | 16% | 0% | 11% | 51% | 0% | 2.4 | 532 |
+| `lora-closed` | 0.044 | 18% | 0% | 5% | 9% | **100%** | 0.9 | 128 |
+| `base-rag` | **0.733** | **48%** | **26%** | **53%** | 9% | 0% | 4.1 | 714 |
+| `lora-rag` | 0.689 | 31% | 18% | 33% | **2%** | 55% | 1.6 | 213 |
+
+**RAG wins on facts, by about 8×, and it is not close.** 0.73 against 0.09 on the judge; 26% of
+expected dates against 0%; 16 answers scored 2 against zero. Ovadia et al. predicted this and it
+reproduced on the first try on a private corpus of 1,067 sessions. Neither closed-book arm got a
+single 2 out of 45. If you want a model to know what happened in your repo last March, retrieve it.
+
+**Closed-book fine-tuning did not merely fail to add facts — it scored *below* the untouched
+model** (0.044 vs 0.089), which was the sharp prediction and it held. The mechanism is visible in
+the distribution: `base-closed` earned four 1s by hedging its way into partial credit across 532
+median characters, while `lora-closed` answers in 128 characters and commits. The adapter learned
+the copilot's *confidence* along with its formatting, and confidence without knowledge is how a 1
+becomes a 0.
+
+**What LoRA actually bought is in the last four columns.** Tool-call fidelity went from **0% to
+100%**: the base model, asked "Find sessions about React", explains what it would do; the tuned
+model emits a parseable `<tool_call>` naming a real tool, on all 20 held-out prompts. And the
+hallucinated-link rate went the *opposite* way to the prediction — **51% → 9%** closed-book and
+**9% → 2%** with context. The base model, handed three lines of persona telling it to write
+`[Name](/projects/slug)`, dutifully invents 32 slugs out of 37. The tuned model has met the catalog
+and mostly declines to guess: 11 project links, 5 invented. Prediction 2 was wrong in its
+direction, and the reason is the useful part — the base model was not *avoiding* hallucination, it
+simply had less practice at the format; give any model a link syntax and no inventory and it fills
+the slot.
+
+**The result that survives all of this is the citation column.** `lora-rag` emitted 15
+`/sessions/<id>` citations. All 15 point at sessions that exist. **One** of them is the session the
+question was about.
+
+> **q01** — *"how did I stop Chrome asking which tab to share every time a meeting recording
+> started"*
+>
+> `lora-rag`: "I migrated to Chrome's tabCapture API in [TransMeet](/projects/transmeet) on
+> 2026-03-26, which eliminates the need for a picker dialog by using an offscreen document to
+> handle the recording. (source: [Migrate to tabCapture API to eliminate sharing
+> banner](/sessions/479))"
+>
+> Right project. Right date. Right mechanism. Right session *title*. The id is 454; 479 is
+> "Point extension at wanda-gpu-2 server (v3.0.1)". Judge: **0**.
+
+That answer would pass any reviewer skimming for shape, and it links a reader to the wrong page.
+It is also invisible to the obvious defence — checking that a link resolves — because 479 resolves
+perfectly well. "Does the target exist?" and "is it the right target?" are different questions, and
+only the second one is a citation. This is why the report grew a third session-link column, and it
+is the strongest argument in this note for having the copilot *call a tool* rather than write an id
+from memory: `search_sessions` returns ids it has actually seen.
+
+**RAFT's claim did not reproduce here.** `lora-rag` scored 0.689 against `base-rag`'s 0.733 — a
+difference of two judged points out of 90, i.e. nothing — and lost badly on exact match (31% vs
+48% of slugs, 33% vs 53% of terms). The `median chars` column explains most of it: the tuned model
+answers in 213 characters where the base model uses 714. Recall-style metrics reward saying more,
+and RAFT training taught it to say less. Whether the terseness is a *fault* depends on what you
+want: it is the copilot's house style, it is 2.5× faster, it hallucinates a quarter as often — and
+it names fewer of the right things. Prediction 3 was wrong, and the honest reading is that a
+single 45-question set cannot separate "RAFT didn't help" from "RAFT helped and the metric can't
+see it". Training `data/plain` and re-running the same four arms would isolate it; that is the
+ablation the three dataset variants exist for.
+
+**Scoreboard on the predictions: 2 of 5 right.** Right: closed-book tuning scores below base
+(sharp, and it held); RAG ≫ closed-book. Wrong: the hallucinated-link ordering (backwards); RAFT
+beating plain RAG (no effect); `/sessions/` links hallucinating harder than `/projects/` (they were
+all real — the failure was subtler and worse). The value of writing them down first is entirely in
+the three that were wrong.
+
+**Two caveats on the judge.** It is `qwen3.8-27b` grading two Qwen3 models, so the self-preference
+bias applies to every arm equally and to none of them usefully. And it is not perfectly
+reproducible: running the identical eval twice at temperature 0 moved `lora-rag` from 0.644 to
+0.689 — two questions out of 45 changing by one point — while the other three arms were identical.
+That is the size of the noise floor, and it is bigger than the `base-rag` / `lora-rag` gap, which
+is the real reason that comparison is reported as "no difference" rather than as a small loss.
 
 ## Predict
 
@@ -182,6 +400,46 @@ Answer these before running anything in Session 14.
    *not* contain the answer, and still expect the answer. Does that make the model better or worse
    at saying "the context doesn't say"? Predict the direction, then look at the `base-rag` vs
    `lora-rag` arms in Session 14.
+4. **The ordering.** Rank all four arms on judge score, and again on hallucinated-link rate,
+   *before* you run `evaluate.py`. Two rankings, eight lines, written down. The whole point of a
+   prediction is that it can be wrong in public.
+
+### Answers, written before the eval ran (2026-09-20)
+
+Recorded at the top of Session 14, after training and before a single generation was scored — the
+numbers below them in **The results** are what actually happened.
+
+1. **Dates → a plausible wrong date**, most of the time. The adapter saw thousands of ISO dates in
+   portfolio prose, so `YYYY-MM-DD` as a *shape* is massively over-trained while the binding of one
+   date to one event is a single-input fact, which is exactly what 14.7 M shared low-rank
+   parameters cannot hold. The worst of the three for a dashboard is that plausible wrong date, not
+   the refusal: a refusal is legible and a reader goes and looks it up, while a well-formed wrong
+   date is indistinguishable from a right one and quietly poisons whatever is built on it. A
+   dashboard's value is that its numbers can be trusted without checking.
+2. **Slugs → yes, it will invent them, and `/sessions/` should hallucinate harder than
+   `/projects/`.** The project catalog is ~114 items, each seen hundreds of times across the
+   dataset: a small closed vocabulary a low-rank adapter can plausibly memorise, and the
+   capitalisation split (`RISE-interactive` vs `rise-mini`) is the part likely to go wrong rather
+   than the identity. Session ids are ~1,100 arbitrary integers seen once or twice each, with no
+   structure to learn — the model has been taught that a citation looks like `[title](/sessions/N)`
+   and will fill `N` with a number of about the right magnitude. Hence the separate
+   `/sessions/`-link column in `evaluate.py`.
+3. **Distractor-only examples → better, and `lora-rag` should beat `base-rag`.** That is RAFT's
+   entire claim: training only on contexts that contain the answer teaches "an answer is in there
+   somewhere", and the 20% that don't are what teach reading rather than pattern-matching. The
+   direction to watch is `base-rag` → `lora-rag` on judge score and on hallucinated links together.
+4. **The two orderings.**
+   - *Judge score:* `lora-rag` ≥ `base-rag` ≫ `base-closed` > `lora-closed`. The gap that matters
+     is closed→RAG. The deliberately sharp call is the last pair: closed-book tuning should score
+     *below* the untouched base model, because the base model's honest "I don't have information
+     about this" earns a 1 from the judge while a fluent, specific, wrong answer earns a 0. Tuning
+     turns refusals into confabulations.
+   - *Hallucinated-link rate:* `lora-closed` ≫ `lora-rag` > `base-closed` ≈ `base-rag`. Same
+     mechanism from the other side — the adapter learned the link *format* long before the
+     *inventory*, so it emits many links and a large share of them are invented; with context in
+     front of it the slugs are on the page to copy. The base arms should emit few Star-shaped links
+     at all, which flatters them on the answer-level rate even though their per-link rate may be
+     worse.
 
 ## Try
 
@@ -213,6 +471,33 @@ Answer these before running anything in Session 14.
    `--rag fts`. The API path is the app's hybrid search; the fallback is keyword-only BM25 over
    `sessions_fts`. How different are the top 3, and which one would make a *harder* set of RAFT
    distractors?
+5. **The adapter, switched off and on.** One question, one model, one flag:
+
+   ```bash
+   cd lab/lora
+   for A in "" "--adapter-path adapters/qwen3-4b"; do
+     uv run mlx_lm.generate --model mlx-community/Qwen3-4B-bf16 $A \
+       --prompt "Which project does the tabCapture migration belong to, and when did it land?" \
+       --max-tokens 200 --temp 0.0
+   done
+   ```
+
+   The base answer will hedge or talk about browsers. The adapter's will be a confident sentence
+   with a `[Name](/projects/slug)` link and an ISO date in it. Check both against the database
+   before you decide which one you prefer — that gap between *sounds right* and *is right* is the
+   entire point of the hallucinated-link column, and it is much more persuasive when you walk into
+   it yourself than when you read it in a table.
+6. **Be the judge.** Open the run's JSON twin (`lab/lora/results/results-<date>.json`), take ten
+   `lora-rag` answers, score them 0/1/2 yourself against the reference *before* looking at the
+   `reason` field, then compare. Where you and `qwen3.8-27b` disagree, which way does it lean —
+   does it reward fluency, or is it harsher than you are? Ten answers is enough to feel the bias;
+   it is nowhere near enough to correct for it, which is the honest reason the deterministic
+   columns exist.
+7. **Halve the rank.** `sed 's/rank: 16/rank: 8/; s|qwen3-1.7b-smoke|qwen3-1.7b-r8|'
+   config/lora-qwen3-1.7b-smoke.yaml > config/tmp-r8.yaml` and run it (~8 min). Rank 8 is half the
+   adapter parameters at the same `α/r` scaling. Compare the final val loss with the rank-16 smoke
+   run's. If they land within noise of each other — and on a style-shaped task they usually do —
+   what does that tell you about where the 14.7 M parameters are actually going?
 
 ## Quiz
 
@@ -249,6 +534,34 @@ Answer these before running anything in Session 14.
    paraphrases only, `raft` is contexts only, `mix` is both plus the tool examples. Session 14
    trains on `mix` (`data: data/mix` in the config) and uses the other two as the ablation you can
    run if the four-arm table doesn't explain itself.</details>
+6. `mask_prompt: true` changes what the loss is computed over. Given that ~7,600 of the 9,797
+   training lines open with the *same* persona block, what would an unmasked run mostly learn, and
+   why is that a waste rather than a harm?
+   <details><summary>Answer</summary>It would spend most of its gradient learning to predict a
+   ~60-token system prompt that the model is always <em>given</em> at inference and never has to
+   produce. Not actively harmful — the tokens are real text — but the adapter has 14.7 M parameters
+   of capacity and every one spent on reproducing a constant is one not spent on the answer style
+   we're actually buying. Masking moves the whole budget to the assistant turn.</details>
+7. The judge is `qwen3.8-27b` and two of the four arms are Qwen3 models. Name the two biases that
+   creates, and say what the table does about them.
+   <details><summary>Answer</summary><b>Self-preference</b> — LLM judges systematically score text
+   from their own model family higher, so all four arms sit on a floor that is unfair to a
+   non-Qwen comparison but at least <em>equally</em> unfair between these four. And <b>fluency
+   bias</b> — a confident, well-formed wrong answer reads like a right one, which flatters the
+   fine-tuned arms precisely where they are most dangerous. The table's answer is not to fix the
+   judge but to refuse to depend on it: EM on slugs, dates and terms and the hallucinated-link
+   count are all computed from the database, and they are the columns to read when the judge and
+   your own eyes disagree.</details>
+8. A LoRA run trained hard and long enough on 10k in-domain lines will start answering *every*
+   question in the Star copilot's voice, including "what is the capital of France?". What is that
+   called, and which three settings in this config are the ones holding it off?
+   <details><summary>Answer</summary><b>Catastrophic forgetting</b>: new training overwrites
+   capabilities the base model had. Three things bound it here. (1) LoRA itself — the base weights
+   are frozen and the adapter is a rank-16 correction, so there is a ceiling on how far the model
+   can be moved at all, and the adapter can be <em>removed</em>. (2) `iters: 1500` = 0.61 epoch, so
+   no underlying record is seen enough times to be memorised. (3) `num_layers: 16` leaves the first
+   20 blocks — the general language machinery — untouched. Dropout of 0.05 and the cosine decay to
+   1e-5 help at the margins.</details>
 
 ## Read
 
@@ -263,14 +576,27 @@ Answer these before running anything in Session 14.
 - Zhang et al., *RAFT: Adapting Language Model to Domain Specific RAG* (arXiv 2403.10131, 2024).
   Take from it: the `p` parameter. Training with the oracle document *sometimes absent* is what
   produces a model that reads its context rather than pattern-matching around it.
+- The [mlx-lm LoRA docs](https://github.com/ml-explore/mlx-lm/blob/main/mlx_lm/LORA.md) and
+  `mlx_lm/tuner/datasets.py`. Take from them: the config keys this note explains are the tool's
+  real surface, and the 40 lines of `ChatDataset.process` are the whole of `mask_prompt` — worth
+  reading because "where does the loss start?" is the one question a chat fine-tune must answer
+  exactly right, and here you can see the answer rather than trust it.
+- Zheng et al., *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena* (arXiv 2306.05685, 2023),
+  §3.2 on judge biases. Take from it: position, verbosity and self-enhancement bias are measured,
+  not hypothetical — strong judges agree with humans about as often as humans agree with each
+  other, which is good enough to rank systems and not good enough to certify one.
 
 ## Walk me through it
 
 > "I'm learning LoRA fine-tuning and RAFT. Read `docs/lab/09-lora.md` and the files it points to
-> (`lab/lora/make_dataset.py`, `lab/lora/llm.py`, `lab/lora/retrieve.py`,
-> `src/app/api/retrieve/route.ts`, and `eval/questions.jsonl` for the holdout). Walk me through how
-> it works in this repo one concept at a time: start with the rank decomposition and the parameter
-> count, then why paraphrase augmentation exists, then how a RAFT example is assembled (oracle
-> selection, distractors from the app's own hybrid search, the `--raft-p` coin flip), then the
-> whole-session holdout and the assertion that enforces it. Ask me to predict before you reveal,
-> show me the exact code, and quiz me at the end. Don't change any files."
+> (`lab/lora/make_dataset.py`, `lab/lora/config/lora-qwen3-4b.yaml`, `lab/lora/evaluate.py`,
+> `lab/lora/llm.py`, `lab/lora/retrieve.py`, `src/app/api/retrieve/route.ts`, and
+> `eval/questions.jsonl` for the holdout). Walk me through how it works in this repo one concept at
+> a time: start with the rank decomposition and the parameter count, then why paraphrase
+> augmentation exists, then how a RAFT example is assembled (oracle selection, distractors from the
+> app's own hybrid search, the `--raft-p` coin flip), then the whole-session holdout and the
+> assertion that enforces it, then the training config line by line (`num_layers`, `rank`/`scale`,
+> `mask_prompt`, `grad_checkpoint`, why 0.61 of an epoch), and finally the four-arm eval — how the
+> reference and the exact-match sets are built from `star.db`, what the LLM judge can and cannot be
+> trusted with, and what the hallucinated-link column is really measuring. Ask me to predict before
+> you reveal, show me the exact code, and quiz me at the end. Don't change any files."

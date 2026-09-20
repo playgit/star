@@ -21,7 +21,7 @@ wrote it.
 | 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction with structured output, quote verification and drop rates; reading the graph: force layouts, what the marks encode, level of detail, server-rendered hover cards | Sessions 7, 8, 11 | ✓ |
 | 07 | [Entity resolution](07-entity-resolution.md) | seeds and canonical keys, union-find, the tech-map's variants vs members, blocking, embedding merges with a lexical and a co-occurrence guard, thresholds and what they trade, judging precision | Session 9 | ✓ |
 | 08 | [GraphRAG](08-graphrag.md) | 1-hop entity expansion from search hits, evidence-backed graph tools for the copilot, item-level RRF, why naive fusion hurts retrieval | Session 12 | ✓ |
-| 09 | [LoRA](09-lora.md) | rank decomposition and the parameter count, paraphrase augmentation, RAFT contexts and `--raft-p`, the whole-session holdout, tool fidelity; training and the four-arm eval | Sessions 13–14 | dataset ✓, training planned |
+| 09 | [LoRA](09-lora.md) | rank decomposition and the parameter count, paraphrase augmentation, RAFT contexts and `--raft-p`, the whole-session holdout, tool fidelity; the training config line by line, the val-loss curve, the four-arm eval and its LLM judge | Sessions 13–14 | ✓ |
 
 There is no note 04: Session 4 extends note 02, and Sessions 10, 11 and 14 add to the notes they
 build on. Session 15 closes this index with a comparison across every technique: what each one
@@ -315,8 +315,8 @@ Grows with every note.
   it says it can't cite a date rather than inventing one.
 - **LoRA (low-rank adaptation)**: fine-tuning that freezes the model's weight matrix `W` and learns
   a small correction beside it, `h = Wx + (B·A)x·(α/r)`. `B` starts at zero, so an untrained adapter
-  is exactly the base model. About 30 M trainable parameters for rank 16 over 7 projections × 16
-  layers of a 4B model — under 1% of it (note 09).
+  is exactly the base model. 14.68 M trainable parameters for rank 16 over 7 projections × 16
+  layers of Qwen3-4B — 0.365% of it, as mlx-lm reports at the top of the run (note 09).
 - **Rank (`r`)**: the inner dimension of `B·A`, and the size of the adapter. A rank-16 update on a
   `d_out × d_in` matrix costs `r(d_in + d_out)` parameters instead of `d_in · d_out`. `α/r`
   (`scale`) decouples the learning rate from the choice of rank.
@@ -343,3 +343,21 @@ Grows with every note.
 - **Hallucinated-link rate**: the share of `/projects/…` and `/sessions/…` links a model emits whose
   target isn't in the database. The number to watch when tuning teaches link *format* faster than it
   teaches the actual inventory (Session 14).
+- **Epoch**: one full pass over the training set. Star's run is `iters × batch_size / len(train)` =
+  `1500 × 4 / 9797` ≈ **0.61 of an epoch** — deliberately under one, because the dataset already
+  carries 2–3 paraphrases of every fact and a second pass is where a small adapter starts
+  memorising surface forms instead of learning a style.
+- **Gradient checkpointing**: dropping most of the forward pass's stored activations and
+  *recomputing* them during the backward pass. Roughly 30% more compute for a large cut in peak
+  memory — it is what lets a 4B bf16 model train at 2,048 tokens in 16.6 GB on a laptop
+  (`grad_checkpoint: true`).
+- **Catastrophic forgetting**: fine-tuning overwriting capabilities the base model had, until it
+  answers everything in the new domain's voice. LoRA bounds it three ways — frozen base weights and
+  a rank-16 ceiling, under one epoch, and only the last 16 of 36 layers adapted — and the adapter
+  can simply be unloaded.
+- **LLM-as-judge**: scoring open-ended answers with another model against a reference, because
+  string matching can't tell a right answer from a right answer worded differently. Star's judge is
+  `qwen3.8-27b` on Wanda returning `{score: 0|1|2, reason}` under `json_schema`. It carries the
+  known biases — **self-preference** for its own model family (it is judging two Qwen3 models) and
+  a preference for **fluency** over correctness — which is exactly why the same table also carries
+  exact-match and hallucinated-link columns computed from the database (arXiv 2306.05685).
