@@ -1,0 +1,16 @@
+[project]
+name = "star-lora-lab"
+version = "0.1.0"
+description = "Star's LoRA lab: build an SFT dataset from star.db, fine-tune a small Qwen3 with MLX, and measure it against RAG."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "mlx>=0.29",
+    "mlx-lm>=0.28",
+    "httpx>=0.28",
+    "pyyaml>=6.0",
+    "tqdm>=4.67",
+    "rich>=14.0",
+]
+
+[tool.uv]
+package = false

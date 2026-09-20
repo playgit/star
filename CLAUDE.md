@@ -54,6 +54,19 @@ npm run lab:kg-resolve # the resolver on made-up sessions with a fake embedder (
 npm run lab:kg-merges  # read the last graph:build back: every merge, --sample 20, --outcome lexical, --node NAME
 ```
 
+The LoRA lab is Python, not npm — `lab/lora/` is a separate `uv` project (CPython 3.12, MLX) that
+`src/` never imports. See `lab/lora/README.md`:
+
+```bash
+cd lab/lora && uv sync                       # mlx, mlx-lm, httpx; 3.12 only (no MLX wheels on 3.14)
+uv run make_dataset.py --limit 20 --out /tmp/ds20        # a sample to read by eye
+uv run make_dataset.py                       # the full SFT build: ~1,200 Wanda calls, 45–60 min,
+                                             #   resumable via data/gen-cache.jsonl; needs the dev
+                                             #   server up with STAR_RETRIEVE_API=1 for RAFT distractors
+uv run make_dataset.py --assemble-only --raft-p 0.5      # re-cut from the cache, offline, seconds
+uv run retrieve.py "q" -k 5 [--rag fts]      # the app's hybrid search, or the offline BM25 fallback
+```
+
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
 `~/Desktop/Star.command` is a **symlink to `scripts/star-command.sh`** — a thin Finder wrapper
 around that same script, so edit it in the repo, never on the Desktop. The pipeline is smarter
@@ -296,6 +309,24 @@ the model resolves names without a tool round.
     thousandth of a threshold. Deleting it costs one ~85 s rebuild, and the result may differ slightly.
   - The build also writes `kg-resolution.json` beside the DB (the report and every near-threshold pair).
     `npm run lab:kg-merges` reads it.
+- **`/api/retrieve` is dev-only and gated.** `src/app/api/retrieve/route.ts` returns the app's real
+  hybrid search as JSON (each hit's matched *chunk text*, not a snippet) so the LoRA lab can build RAFT
+  contexts from the same retrieval the copilot uses. It **404s unless `STAR_RETRIEVE_API=1`**, is
+  deliberately absent from `docker-compose.yml`, and the container must never serve it. Run it as
+  `STAR_RETRIEVE_API=1 npm run dev`.
+- **OrbStack owns :3000 too**, not just :1234. `npm run dev` therefore lands on :3001 and a hard-coded
+  `localhost:3000` gets OrbStack's 404 — the same false symptom as the LM Studio port. `retrieve.py`
+  probes 3000–3003 (or `STAR_APP_URL`) instead of trusting the default.
+- **`lab/` is not part of the app.** Nothing in `src/` imports it, it is a separate `uv`/CPython-3.12
+  project (MLX has no 3.14 wheels), and its `data/`, `adapters/` and `export/` are gitignored and
+  regenerable. Its Wanda client (`lab/lora/llm.py`) is a deliberate Python twin of
+  `src/lib/llm/client.ts`, not a shared module — keep the retry/pool semantics in step by hand.
+- **The LoRA dataset's holdout is `eval/questions.jsonl`.** Every `expect.sessions` id (75, from 45
+  questions) is excluded from every split, from projects' "recent headlines", from RAFT distractor
+  contexts and from the tool examples; `make_dataset.py` asserts it over every line's `meta.refs`
+  before writing. Don't relax that — a tuned model that has seen the eval's answers measures nothing.
+  `PROMPT_VERSION` in `make_dataset.py` is the generation cache key, exactly as in `extract-graph.ts`:
+  bump it whenever the generation prompt or schema changes.
 
 ## Deployment (devserver)
 

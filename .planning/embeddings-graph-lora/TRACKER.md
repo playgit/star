@@ -20,7 +20,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 10 | Graph read API + node pages | ✅ | `src/lib/kg/queries.ts`, `/graph/[id]`, project chips, minimal `/graph`, `--kg-*` tokens, help | pages usable without JS | 2026-09-19 · all gate lines PASS · code only, not deployed (Session 11 deploys) · autopilot sonnet/high |
 | 11 | GraphView island + `/graph` | ✅ | `src/components/graph/{GraphView,cards,tokens}.tsx`, `src/app/graph/actions.ts`, `/graph` map, ego graphs on `/graph/[id]` + project pages, `docs/lab/06` "Reading the graph" | hover/drag/zoom; Docker build; works on box | 2026-09-19 · all gate lines PASS · 197n/798e overview, cards from server actions · deployed + `push:db` (the box's DB predated `kg_*`) · autopilot opus/max |
 | 12 | Graph copilot + GraphRAG + pipeline | ✅ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | 2026-09-20 · all gate lines PASS · `hybrid+graph` recall@10 −0.13 vs hybrid (documented, not fixed) · code + graph (8,982n/21,515e) deployed + `push:db` · autopilot sonnet/high |
-| 13 | LoRA I — lab scaffold + dataset | ⬜ | `lab/lora/` (uv, `llm.py`, `retrieve.py`, `make_dataset.py`), `/api/retrieve` (gated), `data/mix/*.jsonl`, `docs/lab/09` | samples read well; holdout assertion passes | ~35–50 min generation in background |
+| 13 | LoRA I — lab scaffold + dataset | ✅ | `lab/lora/` (uv 3.12, `llm.py`, `retrieve.py`, `make_dataset.py`), `src/app/api/retrieve/route.ts` (gated), `data/{plain,raft,mix}/*.jsonl`, `docs/lab/09` | samples read well; holdout assertion passes | 2026-09-20 · all gate lines PASS · 1,202 Wanda calls in 52 min, 0 retries → 10,653 examples · 0 holdout violations / 0 dead links / 0 privacy leaks in 20,241 lines · not deployed (route 404s in prod) · autopilot opus/max |
 | 14 | LoRA II — train + evaluate | ⬜ | LoRA configs, smoke + full adapter, `evaluate.py`, `results/results-<date>.md` | val loss falls; 4-arm results | 75–125 min training; unload LM Studio first |
 | 15 | LoRA III — ship + write-up | ⬜ | `export.sh`, LM Studio model, copilot on tuned model, `docs/lab/README.md` | `lms ls`; tools parse; write-up linked | |
 
@@ -40,7 +40,7 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   still fails the validator's all-pairs CVD gate — recorded in the S10 log and unchanged here — so
   this is the `CategoryBadge` precedent applied to a canvas, not a clean pass.)*
 - [x] Session 5: Kam validates/edits the drafted `eval/questions.jsonl` before the numbers are trusted. *(Validated 2026-09-18: Kam reviewed the 45-question table and accepted it as drafted.)*
-- [ ] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training.
+- [ ] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training. *(Wheels ✓ 2026-09-20: `uv sync` resolved CPython 3.12.12 with mlx 0.32.2 / mlx-metal 0.32.2 / mlx-lm 0.31.3 and `import mlx.core, mlx_lm` passes. The `lms unload -a` half is Session 14's.)*
 - [x] Session 11: `d3-force` becomes a runtime dependency — the mac lockfile preflight in `deploy.sh` must pass. *(Done 2026-09-19: `npm i d3-force` + `npm i -D @types/d3-force` on the Mac dropped 8 `@emnapi/*` entries again (23 → 31 after regenerating). The lockfile was regenerated in `node:22-slim` straight away and `npm ci --dry-run` passes there; the full `docker build` then ran clean locally before the deploy.)*
 - [ ] **There is no `star` project** (found in S3): `config/portfolio.json` `skipEntries` excludes this
   repo, so the DB has no Star row and no Star sessions. Sessions 8 (`--limit 25 --project star`),
@@ -1130,3 +1130,74 @@ Runtime: sonnet/high (autopilot attempt 1)
 - **A weighted `hybrid+graph` fusion** is the natural next experiment (docs/lab/08 Try 3) but wasn't
   attempted: the naive version's negative result was this session's deliverable, not a bug to chase
   away.
+
+### Session 13: LoRA I — lab scaffold + dataset (✅ 2026-09-20)
+
+Summary: `.planning/sessions/2026-09-20-lora-lab-dataset.md`. One commit. Autopilot session.
+Runtime: opus/max (autopilot attempt 1)
+
+**What landed**
+
+- **`lab/lora/`** — a self-contained `uv` project on CPython 3.12.12 (`requires-python
+  ">=3.12,<3.13"`, `.python-version`, its own `.gitignore` for `data/ adapters/ export/ .venv/`)
+  that nothing in `src/` imports. `uv sync` resolved mlx 0.32.2 / mlx-metal 0.32.2 / mlx-lm 0.31.3;
+  the MLX import check passes.
+- **`llm.py`** — the Python twin of `src/lib/llm/client.ts`: `post_json` with backoff on
+  408/409/429/5xx and both httpx timeout classes, `chat` with thinking off via
+  `chat_template_kwargs`, `chat_json` with strict `json_schema` plus enrich.ts's fenced-JSON parse
+  and one re-ask at 2× budget, an order-preserving `pool` with per-item error isolation, and
+  `load_local_env` (the Python `scripts/lib/env.ts`).
+- **`retrieve.py`** — one `Hit` list from two backends: the app's hybrid search over
+  `GET /api/retrieve`, or a stdlib-`sqlite3` BM25 fallback over `sessions_fts` (`--rag fts`).
+  Thread-safe, memoised, `health()`-probed once up front.
+- **`src/app/api/retrieve/route.ts`** — dev-only JSON over `search(q, "hybrid", {limit: k})`
+  returning each hit's matched **chunk text** (looked up by `provenance.chunk_id` — provenance
+  carries the id, not the text). 404 unless `STAR_RETRIEVE_API=1`; never in compose. Both halves
+  verified live.
+- **`make_dataset.py`** — records per session/project/knowledge doc (forks excluded), whole-session
+  holdout, seeded whole-record splits with a *held-out-adjacent* `test`, a cached generation phase,
+  then four example forms (`qa`, `paraphrase` ×6 templates, `raft` with oracle-by-overlap and real
+  hybrid-search distractors, `tool` from 13 real `TOOL_SCHEMAS` names).
+- **The full build, for real**: 1,202 records → 1,202 `qwen3.8-27b` calls at concurrency 8,
+  **52 min, 0 retries, 1.65 M tokens** → **10,653 examples** (`data/mix`: 9,797 / 456 / 400).
+  Across all 20,241 lines of all nine files: **0 holdout violations, 0 privacy leaks, 0 dead links
+  (14,636 emitted), 0 missing think-prefixes, 0 unparseable tool calls, oracle in 79%** against a
+  configured 80%.
+- **`docs/lab/09-lora.md`** with all six template sections (training/results marked Session 14),
+  plus the note-09 index row, the Python lab's command block and nine glossary terms in
+  `docs/lab/README.md`, and five new gotchas in `CLAUDE.md`.
+
+**Deviations from PLAN.md**
+
+- **The "≈ 30 M trainable params" figure in the plan is ~2× high.** Computed from
+  `mlx-community/Qwen3-4B-bf16`'s own `config.json` (hidden 2,560 · 36 layers · MLP 9,728 · 32 q /
+  8 kv heads of 128), rank 16 over 7 projections × the last 16 layers is **14,680,064 params —
+  0.37% of the 4.02 B base, ~29 MB at bf16**. 30 M is the right number for the *file*, not the
+  parameters. `PLAN.md` §3 and note 09 now carry the arithmetic; Session 14 should confirm against
+  mlx-lm's own trainable-parameter line.
+- **Generation took 52 min, not 35–50.** Steady 23–24 records/min at concurrency 8 over 1,202
+  records. Worth knowing before Session 14 budgets its 75–125 min training run.
+- **Three filters the plan didn't call for**, all added after reading the 20-record sample and the
+  first full build: markdown links stripped from *questions* (the generator put them in ~8% of
+  them, and real users don't type links); fork projects excluded as records; and examples dropped
+  when an answer links to a slug that doesn't exist (14 of 6,710 links in the first build — the
+  exact failure Session 14 measures as the hallucinated-link rate).
+- **Privacy is two-tier**, which the plan didn't specify: generated text is *dropped* on an
+  email / `user@host` / credential / `gitAuthors` local-part, while RAFT contexts (raw `chunks`
+  rows, 8% of which mention a `/Users/<name>/…` path) are *redacted* instead. 1,115 spans redacted,
+  1 example dropped, 0 leaks.
+- **Not deployed**, and deliberately so: the only app-visible change is a route that 404s in
+  production. No `push:db` — nothing in this session writes to `star.db`.
+
+**Found along the way**
+
+- **OrbStack owns :3000 as well as :1234.** `npm run dev` silently falls back to :3001 and a
+  hard-coded `localhost:3000` gets OrbStack's 404 — the same false symptom CLAUDE.md already
+  records for LM Studio. `retrieve.py` probes 3000–3003 (or `STAR_APP_URL`); CLAUDE.md now says so.
+- **Next 16 reuses a running dev server** rather than starting a second one on another port, so the
+  gated/ungated 404 check had to cycle the one server instead of running two.
+- **The generation cache is what made the session work.** Because every record is appended to
+  `data/gen-cache.jsonl` as it lands, the batch could be launched in the first ten minutes and the
+  dataset re-cut from cache (~90 s, `--assemble-only`) three times afterwards — so the shipped code
+  is the code that produced the shipped data, rather than the code as it stood when the batch
+  started.

@@ -21,7 +21,7 @@ wrote it.
 | 06 | [Knowledge graphs](06-knowledge-graphs.md) | nodes, edges, provenance, closed vocabulary, canonical keys, deterministic edges; LLM extraction with structured output, quote verification and drop rates; reading the graph: force layouts, what the marks encode, level of detail, server-rendered hover cards | Sessions 7, 8, 11 | ✓ |
 | 07 | [Entity resolution](07-entity-resolution.md) | seeds and canonical keys, union-find, the tech-map's variants vs members, blocking, embedding merges with a lexical and a co-occurrence guard, thresholds and what they trade, judging precision | Session 9 | ✓ |
 | 08 | [GraphRAG](08-graphrag.md) | 1-hop entity expansion from search hits, evidence-backed graph tools for the copilot, item-level RRF, why naive fusion hurts retrieval | Session 12 | ✓ |
-| 09 | LoRA | synthetic data, RAFT, MLX fine-tuning, four-arm eval | Sessions 13–14 | planned |
+| 09 | [LoRA](09-lora.md) | rank decomposition and the parameter count, paraphrase augmentation, RAFT contexts and `--raft-p`, the whole-session holdout, tool fidelity; training and the four-arm eval | Sessions 13–14 | dataset ✓, training planned |
 
 There is no note 04: Session 4 extends note 02, and Sessions 10, 11 and 14 add to the notes they
 build on. Session 15 closes this index with a comparison across every technique: what each one
@@ -62,6 +62,19 @@ npm run eval -- --systems hybrid,hybrid+graph --label graph
                      #   1-hop-entity-expanded candidate list — see note 08 for why it's worse, not better
 COPILOT_GRAPHRAG=1 npm run dev
                      # opt-in: round-0 graph-context prefetch folded into the copilot's system prompt (off by default)
+```
+
+The LoRA lab is Python (`lab/lora/`, a separate `uv` project on CPython 3.12 — MLX has no 3.14
+wheels — that `src/` never imports). Note 09; `lab/lora/README.md` has the rest:
+
+```bash
+cd lab/lora && uv sync
+uv run make_dataset.py --limit 20 --out /tmp/ds20   # 20 records, to read by eye before the real run
+uv run make_dataset.py                              # star.db → data/{plain,raft,mix}/{train,valid,test}.jsonl
+                     #   ~1,200 qwen3.8-27b calls on Wanda, 45-60 min, resumable via data/gen-cache.jsonl;
+                     #   RAFT distractors come from the app, so run STAR_RETRIEVE_API=1 npm run dev alongside
+uv run make_dataset.py --assemble-only --raft-p 0.5 # re-cut the dataset from the cache: offline, seconds
+uv run retrieve.py "query" -k 5 [--rag fts]         # the app's hybrid search, or an offline BM25 fallback
 ```
 
 Lab scripts that embed text call Wanda (`https://wanda-gpu-2.lat.internal.ru.com`), so they need the
@@ -300,3 +313,33 @@ Grows with every note.
   LLM-extracted relation) that justified it, via `kg_mentions`. Not every edge has one — a
   deterministic `tech`-sourced edge (Session 9's tech-map) has no quote, so a graph tool reporting
   it says it can't cite a date rather than inventing one.
+- **LoRA (low-rank adaptation)**: fine-tuning that freezes the model's weight matrix `W` and learns
+  a small correction beside it, `h = Wx + (B·A)x·(α/r)`. `B` starts at zero, so an untrained adapter
+  is exactly the base model. About 30 M trainable parameters for rank 16 over 7 projections × 16
+  layers of a 4B model — under 1% of it (note 09).
+- **Rank (`r`)**: the inner dimension of `B·A`, and the size of the adapter. A rank-16 update on a
+  `d_out × d_in` matrix costs `r(d_in + d_out)` parameters instead of `d_in · d_out`. `α/r`
+  (`scale`) decouples the learning rate from the choice of rank.
+- **Adapter**: the trained `A`/`B` matrices on their own — one `adapters.safetensors` of tens of MB
+  that is loaded *beside* an unmodified base model, or fused into it for export.
+- **SFT (supervised fine-tuning)**: training on `(prompt, wanted answer)` pairs, as against
+  pre-training on raw text or RLHF on preferences. Star's SFT data is `{"messages": [...]}` chat
+  lines, and `mask_prompt` makes the loss count only the assistant turn.
+- **RAFT (retrieval-augmented fine-tuning)**: training with a retrieved `Context:` block in the
+  prompt, where the *oracle* chunk is present only with probability `p` (Star: `--raft-p 0.8`). The
+  `1 − p` distractor-only examples are what stop the model collapsing when retrieval misses
+  (arXiv 2403.10131).
+- **Oracle chunk / distractor**: in a RAFT example, the chunk that actually contains the answer,
+  versus the plausible-but-wrong chunks around it. Star's distractors are the real top hits of a
+  hybrid search for that question, taken from *other* records — which makes them hard on purpose.
+- **Holdout / leakage**: items deliberately kept out of training so a later measurement means
+  something. Star holds out every session the eval's 45 questions expect (75 ids) — from every
+  split, from projects' headline lists, from RAFT contexts, from the tool examples. Leakage is any
+  route by which a held-out item's *text* reaches a training line; the assertion reads each line's
+  `meta.refs`, which lists them all.
+- **Paraphrase augmentation**: training on many restatements of the same fact so the gradient points
+  at the fact rather than at one surface form. Ovadia et al. (2312.05934) found it is most of what
+  closes fine-tuning's gap to RAG on factual recall — hence the `paraphrase` example form.
+- **Hallucinated-link rate**: the share of `/projects/…` and `/sessions/…` links a model emits whose
+  target isn't in the database. The number to watch when tuning teaches link *format* faster than it
+  teaches the actual inventory (Session 14).
