@@ -3,17 +3,22 @@
   "split": [
     "ExternalSystem:dev server",
     ["ExternalSystem:Claude API", "ExternalSystem:claude CLI"],
-    ["ExternalSystem:rise.pluto.internal", "ExternalSystem:RISE API"],
+    ["ExternalSystem:rise.pluto.example", "ExternalSystem:RISE API"],
     ["Technology:chrome.storage", "Technology:chrome.storage.session"],
     ["Concept:AI_DISABLE_THINKING flag", "Concept:enable_thinking:false"],
     ["Decision:nexusos/AI-generated primary_task", "Decision:nexusos/Use Fallback for primary_task"],
     ["Component:pptx-harness/POST /jobs/{id}/slides/{sid}/ask", "Component:pptx-harness/POST /jobs/{id}/slides/{sid}/replan"],
     ["Component:pptx-harness/get_slide_image", "Component:pptx-harness/slide detail endpoint"],
     ["Component:gx10-platform/gx10-llm", "Component:gx10-platform/llm-flashnext"],
-    ["Component:it-assets/dedup groups", "Component:it-assets/duplicate-groups endpoint"]
+    ["Component:it-assets/dedup groups", "Component:it-assets/duplicate-groups endpoint"],
+    ["Concept:thinking budget", "Concept:enable_thinking:false"],
+    ["Concept:thinking budget", "Concept:enable_thinking parameter"],
+    ["Concept:AI_DISABLE_THINKING flag", "Concept:enable_thinking parameter"],
+    ["Component:transmeet-server/build_meeting_meta", "Component:transmeet-server/meeting page"],
+    ["Component:marvin-base/litellm", "Component:marvin-base/litellm-ollama-shim"]
   ],
   "retype": {},
-  "ban": ["transmeet.kamstar.net"],
+  "ban": [],
   "forkOf": { "POCMatomo": "matomo", "matomo-tags": "matomo" },
   "seeds": { "ExternalSystem": ["wanda-gpu-2", "LM Studio", "OrbStack", "devserver", "Mattermost"] }
 }

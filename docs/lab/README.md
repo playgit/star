@@ -24,9 +24,12 @@ every technique side by side, what it cost and what the measurements say it boug
 | 08 | [GraphRAG](08-graphrag.md) | 1-hop entity expansion from search hits, evidence-backed graph tools for the copilot, item-level RRF, why naive fusion hurts retrieval | Session 12 | ✓ |
 | 09 | [LoRA](09-lora.md) | rank decomposition and the parameter count, paraphrase augmentation, RAFT contexts and `--raft-p`, the whole-session holdout, tool fidelity; the training config line by line, the val-loss curve, the four-arm eval and its LLM judge; fusing, the LM Studio export, and the copilot feel test | Sessions 13–15 | ✓ |
 
+| 10 | [Redaction](10-redaction.md) | suppression vs redaction vs pseudonymisation, deny-list vs allow-list and who pays for each mistake, the last label of a dotted token as the discriminator, pass ordering and idempotence; write-path seams, the pre-push guard, and the derived-data invalidation cascade (`text_hash` → vectors → UMAP → `kg_raw`) | `.planning/hostname-redaction` Sessions 2–3 | ✓ |
 There is no note 04: Session 4 extends note 02, and Sessions 10, 11, 14 and 15 add to the notes
-they build on. Every note carries all six template sections (audited in Session 15: 8 notes, 8
-Quiz sections with every answer folded, 8 Walk-me-through prompts naming only files that exist).
+they build on. Note 10 comes from a later roadmap (`.planning/hostname-redaction`) rather than from
+the fifteen-session one. Every note carries all six template sections (audited in Session 15: 8
+notes, 8 Quiz sections with every answer folded, 8 Walk-me-through prompts naming only files that
+exist; note 10 follows the same template).
 **The arc** below is Session 15's closing chapter — the comparison across every technique, what
 each one cost and what it bought.
 
@@ -198,6 +201,14 @@ npm run graph:build -- --report-merges [--report-type concept] [--threshold-conc
 npm run lab:kg-merges [-- --sample 20 --seed 7 | --outcome lexical | --node "LM Studio" | --type T]
                      # read the last build back: every embedding merge, a seeded sample to judge, the refusals
 npm run lab:kg-resolve   # the resolver's unit test on made-up sessions with a fake embedder (pure)
+npm run lab:redact   # the redaction rule: every survey false positive, each private suffix and its
+                     #   subdomain mode, the email ordering cases, the IP cases, and idempotence (pure)
+npm run redact:report   # the dry run over every text column and the on-disk sources: each rule with
+                     #   before/after prose, rows per column, and the `unclassified` domains to triage
+npm run redact:check    # the guard. Silent and 0 when clean; exits 1 on any surviving leak
+npm run redact -- --changed-sessions | --stale-enriched [--apply] | --sweep [--apply]
+                     # the worklists: sessions whose text would change (read this BEFORE the sweep),
+                     #   enrich-owned columns to invalidate, and rows re-ingesting cannot reach
 npm run lab:kg-norm [-- "Name" Type]   # normName / canonicalKey / verifyQuote / privacy / validator cases (pure)
 npm run graph:extract -- --dry-run --session ID   # the extraction prompt for one session (no network)
 npm run graph:extract -- --stats     # over every kg_raw row: quote-drop rate, downgrades, types, tokens (offline)
@@ -548,3 +559,22 @@ Complete as of Session 15 — every term the eight notes use, in the order the c
   failure mode the metric cannot see. Hybrid search over pure semantic search is Star's example —
   statistically indistinguishable on 45 questions, and the only arm that still answers when the
   embedding endpoint is unreachable. Worth shipping, not worth claiming as an accuracy gain.
+- **Suppression / redaction / pseudonymisation**: three different transformations. Suppression drops
+  the record; redaction blanks the span (`[redacted]`); pseudonymisation swaps it for a stable
+  stand-in that keeps the original's *shape* and *distinctness*. Star pseudonymises hostnames
+  (`tm.expertsplus.ai` → `tm.client-a.example`) because several sessions are *about* the difference
+  between two domains, which the other two transformations erase (note 10).
+- **Deny-list vs allow-list**: a deny-list rewrites only what is listed and fails *open* (an unknown
+  domain ships); an allow-list rewrites everything not known-safe and fails *closed* (technical
+  prose gets corrupted). Pick the direction whose mistakes land on whoever can detect them — Star
+  uses a deny-list plus an `unclassified` triage report.
+- **`.example` / RFC 2606**: the reserved TLD every pseudonym ends in, so a stand-in hostname can
+  never resolve to a real machine. It is also what makes `redactText` idempotent: `EXEMPT_DOMAINS`
+  classifies `.example` exempt, so the rule recognises its own output.
+- **Write-path seam**: the point where a rule is enforced on the way *into* the store, rather than
+  by a script someone must remember to run. Star has four (`scripts/ingest.ts` ×3,
+  `scripts/knowledge-sync.ts`), which is what makes a plain `npm run ingest` the sweep.
+- **Invalidation cascade**: the chain of derived layers a single text edit invalidates —
+  `sessions` → `chunks` (`text_hash`) → `vec_chunks` → `atlas_*` → `kg_raw` → `kg_*`. Some layers
+  reconcile themselves by hash; the atlas is always rebuilt whole, and the enrich-owned columns have
+  no hash at all, which is why `redact --stale-enriched` exists (note 10).

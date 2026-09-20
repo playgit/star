@@ -10,7 +10,10 @@
  * makes no network call. Bumping PROMPT_VERSION re-extracts every session.
  *
  * Usage: npm run graph:extract [-- --limit N] [--project SLUG] [--since YYYY-MM-DD] [--session ID]
- *          [--force] [--dry-run] [--stats] [--no-schema] [--url URL] [--model M] [--concurrency N]
+ *          [--sessions ID,ID,...] [--force] [--dry-run] [--stats] [--no-schema] [--url URL]
+ *          [--model M] [--concurrency N]
+ *   --sessions     a comma-separated id list — the targeted re-extraction after a text change
+ *                  (`npm run redact -- --changed-sessions`). Pairs with --force.
  *   --dry-run      print the prompt for one session (the first in the worklist) and exit; no network
  *   --force        re-extract the sessions in scope even when they have a current row
  *   --stats        report over every stored kg_raw row (drop rates, types, tokens) and exit; no network
@@ -58,7 +61,7 @@ const LOCAL_LIMIT = 25;
 
 // --- arguments --------------------------------------------------------------------------------
 const USAGE =
-  "Usage: npm run graph:extract [-- --limit N] [--project SLUG] [--since YYYY-MM-DD] [--session ID] [--force] [--dry-run] [--stats] [--no-schema] [--url URL] [--model M] [--concurrency N]";
+  "Usage: npm run graph:extract [-- --limit N] [--project SLUG] [--since YYYY-MM-DD] [--session ID] [--sessions ID,ID,...] [--force] [--dry-run] [--stats] [--no-schema] [--url URL] [--model M] [--concurrency N]";
 
 function fail(message: string): never {
   console.error(message);
@@ -71,6 +74,7 @@ function parseArgs(argv: string[]) {
     project: undefined as string | undefined,
     since: undefined as string | undefined,
     session: undefined as number | undefined,
+    sessions: undefined as number[] | undefined,
     force: false,
     dryRun: false,
     stats: false,
@@ -96,6 +100,21 @@ function parseArgs(argv: string[]) {
       opts.since = value(a, argv[++i]);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(opts.since)) fail(`--since needs a YYYY-MM-DD date, got "${opts.since}"`);
     } else if (a === "--session") opts.session = int(a, argv[++i]);
+    else if (a === "--sessions") {
+      // A whitespace-tolerant list, because the calling shell builds it:
+      //   --sessions "$(npm run --silent redact -- --changed-sessions | paste -sd, -)"
+      const raw = value(a, argv[++i]);
+      const ids = raw
+        .split(/[\s,]+/)
+        .filter(Boolean)
+        .map((x) => {
+          const n = Number(x);
+          if (!Number.isSafeInteger(n) || n < 1) fail(`--sessions takes positive integer ids, got "${x}"\n${USAGE}`);
+          return n;
+        });
+      if (!ids.length) fail(`--sessions needs at least one id\n${USAGE}`);
+      opts.sessions = [...new Set(ids)].sort((x, y) => x - y);
+    }
     else if (a === "--force") opts.force = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--stats") opts.stats = true;
@@ -109,6 +128,7 @@ function parseArgs(argv: string[]) {
     } else fail(`Unknown argument "${a}"\n${USAGE}`); // a typo must never start a 90-minute batch
   }
   if (opts.dryRun && opts.stats) fail("Pick one of --dry-run and --stats.");
+  if (opts.session !== undefined && opts.sessions) fail("Pick one of --session and --sessions.");
   return opts;
 }
 
@@ -346,6 +366,10 @@ function scope(): { where: string; params: (string | number)[] } {
   if (opts.session !== undefined) {
     where.push(`s.id = ?`);
     params.push(opts.session);
+  }
+  if (opts.sessions) {
+    where.push(`s.id IN (${opts.sessions.map(() => "?").join(",")})`);
+    params.push(...opts.sessions);
   }
   return { where: where.map((w) => ` AND ${w}`).join(""), params };
 }

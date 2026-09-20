@@ -53,7 +53,15 @@ npm run graph:build                  # rebuild the kg_* tables: ~85 s the first 
                                      #   into data/kg-embed-cache.sqlite), then ~2.5 s offline
 npm run graph:build -- --report-merges   # the merges and refusals nearest each threshold (knobs: docs/lab/07)
 
-# 6. Run the dashboard
+# 6. Hostname redaction: the rule, the report and the guard (pure + read-only unless told otherwise)
+npm run redact:report                # the dry run over every text column and the on-disk sources
+npm run redact:check                 # the guard: silent and 0 when clean, exit 1 on any surviving leak
+npm run redact -- --changed-sessions # sessions whose text the rule would change (read BEFORE re-ingesting)
+npm run redact -- --stale-enriched --apply   # NULL enriched_at where an enrich-owned column leaks
+npm run redact -- --sweep --apply    # rewrite the rows re-ingesting cannot reach (source deleted from disk)
+npm run lab:redact                   # the rule's test: false positives, each suffix mode, idempotence
+
+# 7. Run the dashboard
 npm run dev                          # http://localhost:3000
 
 # Search from the terminal: the /search engine with each hit's BM25 rank, vector rank and RRF score
@@ -146,6 +154,9 @@ If the numbers differ, run `ingest`.
    - parses every `.planning/sessions/YYYY-MM-DD-*.md` with `src/lib/parse-session.ts`
      (title, date, branch, commit, Summary/Changes/Decisions/Remaining Work sections,
      `path — description` change bullets), skipping `*.local.md`
+   - **redacts private hostnames, emails and IP literals** (`src/lib/redact.ts`) — between
+     `parseSession` and tech extraction, on the `--git-sessions` commit subjects and paths, and on
+     `describeFromMarkdown`'s result, so nothing downstream ever sees the real names
    - extracts normalized technology labels (`src/lib/tech.ts`) from text + changed file extensions
    - upserts into SQLite and rebuilds the FTS5 indexes
 2. **`scripts/enrich.ts`** calls LM Studio (4-way concurrent, resumable) to write:
@@ -165,7 +176,15 @@ If the numbers differ, run `ingest`.
    the same graph (`src/lib/kg/resolve.ts`: canonical keys, embedding merges with a lexical and a
    co-occurrence guard) — nodes, aliases, evidence-backed edges and mentions, all inside `kg_*`
    tables in `star.db`.
-6. **The app** reads the DB directly via server components (`src/lib/queries.ts`). Search goes
+6. **Redaction and the guard.** Internal hostnames, Kam's own domains and client domains are
+   pseudonymised into the RFC 2606 reserved `.example` TLD on the way *into* the DB
+   (`kampoc.gsq.internal` → `devserver.internal.example`, `tm.expertsplus.ai` →
+   `tm.client-a.example`), so distinct hosts stay distinct and every URL stays well-formed. The
+   `.planning/sessions/*.md` sources keep their real names and are never rewritten; the DB is the
+   artifact that ships, so re-ingesting *is* the sweep. `npm run redact:check` is the same scan read
+   as a guard, and `npm run sync` runs it immediately before `push:db` — a leak skips the push. Full
+   write-up: `docs/lab/10-redaction.md`.
+7. **The app** reads the DB directly via server components (`src/lib/queries.ts`). Search goes
    through `src/lib/search.ts`, which runs BM25 over `chunks_fts` and a KNN over `vec_chunks`, fuses
    them with reciprocal-rank fusion and groups the chunks back to their sessions, projects and
    knowledge docs. When semantic search is unavailable it falls back to keyword search with a notice.
@@ -227,3 +246,7 @@ read-only/WAL gotcha and the gateway step.
 - The single 2025-02-25 session (it-assets) is suspected to be a mistyped 2026-02-25; the overview
   graph shows the last 53 weeks so it doesn't stretch the axis. The data is kept as found.
 - 3 `*.local.md` credential files under nexusos sessions are deliberately not ingested.
+- Hostnames in the DB are **pseudonyms**, not the real names: anything ending `.example` is a
+  stand-in (`devserver.internal.example`, `wanda-gpu-2.internal.example`, `client-a.example` …).
+  Bare labels (`kampoc`, `wanda-gpu-2`, `evo`) are a recorded exception and survive as written.
+  The rule and its tables are `src/lib/redact.ts`.

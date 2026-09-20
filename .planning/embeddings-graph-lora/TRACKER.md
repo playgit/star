@@ -31,8 +31,10 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 > **Post-roadmap session, 2026-09-20.** Kam took every decision this list was waiting on, and the
 > small fixes landed (see the post-roadmap log at the end of this file). One item — hostnames as
 > entities — turned out to be much bigger than written here, and is now its own piece of work:
-> `.planning/hostname-redaction/PROMPT.md`. **Two approved items are paused behind it**, marked ⏸
-> below, because redaction changes the corpus they depend on.
+> `.planning/hostname-redaction/PROMPT.md`. Two approved items were paused behind it because
+> redaction changes the corpus they depend on. **Unpaused 2026-09-20** by that roadmap's Session 2,
+> which redacted the corpus and set the guard: both are now Session 3 of
+> `.planning/hostname-redaction` and are marked ▶ below.
 
 - [x] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — **all done as of S14** — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18, S8 ✓ 2026-09-19, S13 ✓ and S14 ✓ 2026-09-20 — S14's 180 judge calls ran with 0 retries. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
 - [x] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`, and so did S6's `npm i -D umap-js` and S11's `npm i d3-force`. *(Closed 2026-09-20: `npm run lockfile:fix` (`scripts/lockfile-fix.sh`) validates and regenerates the lockfile in `node:22-slim` on demand — the same two commands `deploy.sh`'s preflight uses, in the same image, but leaving the result unstaged so it commits with the dependency that caused it. Verified against the current lockfile: "linux-complete - nothing to do". CLAUDE.md now points at it.)*
@@ -58,8 +60,10 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   `[DONE]` (66 events: 1 tool_call, 1 tool_result, 62 tokens, 1 done). **Not reproduced end to end**:
   aborting a real request against `next dev` didn't throw on the unpatched route either, so Next's dev
   plumbing doesn't appear to call the stream's `cancel()` on a client disconnect.)*
-- [ ] ⏸ **Fusion could lean on the vectors** (found in S5). **Paused behind hostname redaction** — it
-  changes ~1,440 of 5,825 chunks, so measuring now would measure a corpus that's about to move.
+- [ ] ▶ **Fusion could lean on the vectors** (found in S5). **Unpaused 2026-09-20** — the corpus has
+  settled: hostname-redaction Session 2 re-embedded the 329 chunks the rule actually changed (the
+  ~1,440 estimate was the broad-regex one; the suffix rule touched far fewer). Runs in
+  `.planning/hostname-redaction` Session 3.
   - rrf-k 10 or weights 1,3 lifts hybrid recall@5 by ≈ 0.07 [+0.00, +0.14] and hit@10 to 0.98–1.00.
     The mechanism: q10's lone VEC #1 loses to chunks that are mediocre in both lists.
   - It was kept at k = 60: the evidence is borderline on 45 questions, the set is 25/45 paraphrase,
@@ -70,14 +74,18 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
     promised, so that arm is still owed. Either outcome closes this item — a documented "we measured,
     it's noise" is the deliverable too.
 - [~] **vec0 `chunk_size=256` is free storage** (S5, Kam's call — **approved 2026-09-20**).
+  - **Rebuild done 2026-09-20** by `.planning/hostname-redaction` Session 2's `embed -- --rebuild`:
+    the live `vec_chunks` DDL now carries `chunk_size=256` and the index measures **63.2 MB** in
+    `dbstat`, down from ~80 MB, with all 5,825 vectors kept. The *file* is still 122 MB: the freed
+    19 MB are 4,665 pages on the freelist, which only a `VACUUM` returns — and `.backup` (all
+    `push-db.sh` does) copies free pages too. Remaining, and deliberately not done here: a VACUUM
+    through a connection with sqlite-vec loaded (the `sqlite3` CLI has no vec0 module).
   - vec0 preallocates 8,192 slots for 5,825 vectors, so 256-slot blocks shrink the index 80 → 60 MB
     (`star.db` 125 → ~105 MB) with an identical KNN, because it is exact either way.
   - **Code landed**: `chunk_size=256` is in `createVecTable` (`src/lib/db.ts`), verified accepted by
     vec0 0.1.9 with a working KNN on a scratch table. `tableDims()`'s `/FLOAT\[(\d+)\]/i` is
     unaffected by the extra option.
-  - **Still owed**: `npm run embed -- --rebuild` (offline — same model and width, so every vector is
-    kept) and a `push:db`. `IF NOT EXISTS` means the live table keeps the old 1,024 blocks until then.
-    Folded into the hostname-redaction work, which re-embeds anyway.
+  - ~~**Still owed**: `npm run embed -- --rebuild` and a `push:db`.~~ Both landed 2026-09-20, above.
 - [ ] **"What is X?" questions crowd out** (S5, q41). `/search` for "what is Capacity Crunch" returns a
   dozen sls-2026 sessions ahead of the project card and its brief. **Kam's call, 2026-09-20:
   deferred** — stays open deliberately, not forgotten.
@@ -121,10 +129,11 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - **Still owed**: `npm run ingest` to rewrite `tech` on every row (the upsert sets `tech=@tech` on
     conflict, so one deterministic offline pass does it), then embed/atlas/graph/push. Folded into the
     hostname-redaction work.
-- [ ] ⏸ **Index Star itself** (found in S3 as "there is no `star` project"). **Kam's call, 2026-09-20:
-  yes, index it** — but **paused behind hostname redaction**, because Star's own 26 session logs are the
-  densest source of internal hostnames in the corpus, so indexing first would import exactly what the
-  redaction removes. `config/portfolio.json` `skipEntries` still lists `star`.
+- [ ] ▶ **Index Star itself** (found in S3 as "there is no `star` project"). **Kam's call, 2026-09-20:
+  yes, index it** — paused behind hostname redaction because Star's own session logs are the densest
+  source of internal hostnames in the corpus. **Unpaused 2026-09-20**: the four write-path seams are
+  in and `npm run redact:check` guards the push, so Star's logs now arrive redacted. Runs in
+  `.planning/hostname-redaction` Session 3. `config/portfolio.json` `skipEntries` still lists `star`.
   - The substitutes the roadmap used stay recorded and become redundant once this lands: S8 used
     marvin-base and nexusos; S9 let NexusOS top the degree list in Star's place; S10 used
     `findPath('nexusos', 'typescript')` and checked that `/graph?project=star&depth=2` degrades to
@@ -133,7 +142,8 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
     since `npm run knowledge:stale` will start nudging.
 - [ ] Study cadence (Kam, not a session task): after each of Sessions 1–6, do the new note's Predict → Try → Quiz before starting the next session; use its "Walk me through it" prompt in a fresh Claude session when something is fuzzy. See `PLAN.md` §4 "The learning layer".
 
-Legend for this list: `[x]` closed · `[~]` partly done, remainder named · `[ ]` open · ⏸ paused behind
+Legend for this list: `[x]` closed · `[~]` partly done, remainder named · `[ ]` open · ▶ unpaused,
+now owned by another roadmap · ⏸ paused behind
 another item · 🔴 redefined and now larger than first written.
 
 ## Session log

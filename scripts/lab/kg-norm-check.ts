@@ -7,6 +7,7 @@
  * Usage: npm run lab:kg-norm [-- "Some Name" [Type]]   (the extra args print one name's key)
  */
 import { canonicalKey, hasPersonalData, normName, validateExtraction, verifyQuote } from "../../src/lib/kg/norm";
+import { findLeaks } from "../../src/lib/redact";
 import type { NodeType } from "../../src/lib/kg/types";
 
 type Case = { label: string; ok: boolean; detail: string };
@@ -101,6 +102,18 @@ personal("the `@crunch/content` package", false); // npm scope
 personal("pinned short-deck@1.0.0 and chrome@stable", false); // versions
 personal("set HF_HUB_ENABLE_HF_TRANSFER for hf_transfer", false);
 
+// Private hostnames (.planning/hostname-redaction, seam 5). Defence in depth: ingest redacts
+// before the text reaches the DB, so with the seams in place none of these can reach the graph.
+personal("the container on kampoc.gsq.internal:3050", true);
+personal("embeddings from wanda-gpu-2.lat.internal.ru.com", true);
+personal("the staging alias tm.expertsplus.ai", true);
+personal("the service at 10.107.32.41:8000", true);
+personal("deployed to devserver.internal.example:3050", false); // the pseudonym is what we WANT stored
+personal("bound to 127.0.0.1:3000 and 0.0.0.0", false); // exempt IPs
+personal("pulled the image from github.com/kstar/star", false); // vendor: neutralised at ingest, not a drop
+personal("llama.cpp, window.confirm and chrome.storage.sync", false); // the survey's false positives
+personal("app.kubernetes.io/name and socket.io", false); // exempt dotted names
+
 // --- the extraction validator -----------------------------------------------------------------
 const vsource = {
   summary:
@@ -160,9 +173,44 @@ cases.push({
   detail: JSON.stringify(v.stats.droppedEntities),
 });
 cases.push({
-  label: "validator: nothing personal is stored (no @, no Kam)",
-  ok: !/@|kam/i.test(JSON.stringify(v)),
+  label: "validator: nothing personal is stored (no @, no Kam, no leak the rule knows)",
+  // The catch-all over everything kg_raw would hold. findLeaks is the same function the guard
+  // (`npm run redact:check`) runs, so this case and the gate can never disagree.
+  ok: !/@|kam/i.test(JSON.stringify(v)) && findLeaks(JSON.stringify(v)).length === 0,
   detail: `${JSON.stringify(v).length} chars, dropped list: ${v.dropped.map((d) => d.why).join(",")}`,
+});
+
+// --- the dropped[] record is stored, so it is redacted too ------------------------------------
+// A privacy drop is counted only, but every other reason keeps src/rel/dst/quote in kg_raw.json.
+// A private host in a quote is already caught as "privacy" above; what survives that is a VENDOR
+// domain, which is not personal data but is still neutralised. A "quote" drop is the risky one:
+// the quote failed verification, so it is text the stored session does not contain.
+const dsource = { summary: "Pushed the image and moved on." };
+const dropTest = validateExtraction(
+  {
+    entities: [{ name: "Registry", type: "ExternalSystem", description: "" }],
+    relations: [
+      { src: "Star", rel: "USES", dst: "Registry", quote: "Pushed the image to ghcr.io/kstar/star from github.com" },
+      { src: "Star", rel: "USES", dst: "Registry", quote: "Pushed it to kampoc.gsq.internal, a private box" },
+    ],
+  },
+  { source: dsource, project: { name: "Star", slug: "star" } }
+);
+const droppedJson = JSON.stringify(dropTest.dropped);
+cases.push({
+  label: "validator: a stored dropped[] quote is redacted (vendor domain neutralised)",
+  ok: droppedJson.includes("ghcr.example") && droppedJson.includes("github.example") && !droppedJson.includes("ghcr.io"),
+  detail: droppedJson.slice(0, 160),
+});
+cases.push({
+  label: "validator: a private host in a failed quote is a privacy drop, never stored",
+  ok: !droppedJson.includes("gsq.internal") && dropTest.stats.droppedRelations.privacy === 1,
+  detail: JSON.stringify(dropTest.stats.droppedRelations),
+});
+cases.push({
+  label: "validator: findLeaks finds nothing in the whole dropped[] record",
+  ok: findLeaks(droppedJson).length === 0,
+  detail: `${dropTest.dropped.length} dropped, ${findLeaks(droppedJson).length} leaks`,
 });
 let threwOnArray = false;
 try {

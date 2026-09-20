@@ -6,12 +6,22 @@
  *
  * Usage: npm run redact -- --report | --check | --changed-sessions | --stale-enriched
  *   --report            the dry run: every rule with before/after prose, per-column row counts,
- *                       the on-disk files, and the `unclassified` domains to triage
+ *                       the on-disk files, and the `unclassified` domains to triage. Ends with two
+ *                       machine lines, `leaks=<n>` and `unclassified=<n>` (the DB only), which
+ *                       scripts/sync-data.sh's advisory step parses — keep their format
  *   --check             the guard. Silent and 0 when clean; on any surviving leak in the DB it
  *                       prints the count and the first 10, and exits 1
+ *   --sweep             the rows re-ingesting cannot reach: a project deleted from disk, a
+ *                       git-derived session with no file. Lists them; with --apply, redacts them
+ *                       in place. Ingest-owned text only — never the enrich-owned columns
+ *                       (--stale-enriched owns those) and never chunks or kg_*, which embed and
+ *                       graph:build regenerate and whose hashes would desync
  *   --changed-sessions  session ids whose text would change, one per line
  *   --stale-enriched    `session <id>` / `project <id>` for rows whose enrich-owned columns
- *                       (headline, value_bullets, tagline, overview, category) hold a leak
+ *                       (headline, value_bullets, tagline, overview, category) hold a leak.
+ *                       With --apply, NULLs `enriched_at` on exactly those rows so the next
+ *                       `npm run enrich` redoes them and only them — the one write this script
+ *                       can make, and it touches no text.
  *   --ssh-targets       also treat dotless ssh targets (ks@evo) as leaks — off by default
  *   --samples N         before/after pairs per rule in the report (default 2)
  *   --no-files          report the DB only, skipping the on-disk scan
@@ -40,18 +50,18 @@ loadLocalEnv();
 
 // --- arguments --------------------------------------------------------------------------------
 const USAGE =
-  "Usage: npm run redact -- --report | --check | --changed-sessions | --stale-enriched [--ssh-targets] [--samples N] [--no-files]";
+  "Usage: npm run redact -- --report | --check | --changed-sessions | --stale-enriched | --sweep [--apply] [--ssh-targets] [--samples N] [--no-files]";
 
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
 }
 
-const MODES = ["report", "check", "changed-sessions", "stale-enriched"] as const;
+const MODES = ["report", "check", "changed-sessions", "stale-enriched", "sweep"] as const;
 type Mode = (typeof MODES)[number];
 
 function parseArgs(argv: string[]) {
-  const opts = { mode: undefined as Mode | undefined, sshTargets: false, samples: 2, files: true };
+  const opts = { mode: undefined as Mode | undefined, sshTargets: false, samples: 2, files: true, apply: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const m = MODES.find((x) => a === `--${x}`);
@@ -64,14 +74,18 @@ function parseArgs(argv: string[]) {
       const n = Number(argv[++i]);
       if (!Number.isSafeInteger(n) || n < 0) fail(`--samples needs a non-negative integer\n${USAGE}`);
       opts.samples = n;
-    } else if (a === "--apply") {
-      fail("--apply lands in Session 2 of .planning/hostname-redaction. This session writes nothing.");
-    } else if (a === "--help" || a === "-h") {
+    } else if (a === "--apply") opts.apply = true;
+    else if (a === "--help" || a === "-h") {
       console.log(USAGE);
       process.exit(0);
     } else fail(`Unknown argument "${a}"\n${USAGE}`); // a typo must never run the wrong mode
   }
   if (!opts.mode) fail(`Pick a mode.\n${USAGE}`);
+  // --apply is deliberately not a mode of its own: the only write this script makes is invalidating
+  // enrichments, and it must be impossible to ask for it without also asking which rows.
+  if (opts.apply && opts.mode !== "stale-enriched" && opts.mode !== "sweep") {
+    fail(`--apply only applies to --stale-enriched and --sweep.\n${USAGE}`);
+  }
   return opts as typeof opts & { mode: Mode };
 }
 
@@ -383,7 +397,12 @@ function report(db: Database.Database): void {
   console.log(`  sessions whose text changes    ${n(c.changedSessions.size)}   (npm run redact -- --changed-sessions)`);
   console.log(`  enrich-owned columns to redo   ${n(c.staleSessions.size)} sessions, ${n(c.staleProjects.size)} projects   (--stale-enriched)`);
   console.log(`  leaks npm run redact:check would report   ${n(dbLeaks)}   (DB only; the ${n(c.leaks.length - dbLeaks)} in source files are not a gate)`);
+
+  // The machine lines, last and unpunctuated, exactly like embed.ts --plan's `pending=<n>`:
+  // scripts/sync-data.sh's advisory step parses these, so keep the format.
   console.log("");
+  console.log(`leaks=${dbLeaks}`);
+  console.log(`unclassified=${c.unclassified.size}`);
 }
 
 // --- the other modes ------------------------------------------------------------------------------
@@ -407,8 +426,99 @@ function changedSessions(db: Database.Database): void {
 function staleEnriched(db: Database.Database): void {
   const c = new Collector();
   scanDb(db, c);
-  for (const id of [...c.staleSessions].sort((a, b) => a - b)) console.log(`session ${id}`);
-  for (const id of [...c.staleProjects].sort((a, b) => a - b)) console.log(`project ${id}`);
+  const sessions = [...c.staleSessions].sort((a, b) => a - b);
+  const projects = [...c.staleProjects].sort((a, b) => a - b);
+  for (const id of sessions) console.log(`session ${id}`);
+  for (const id of projects) console.log(`project ${id}`);
+  if (!opts.apply) return;
+
+  // The write. `enriched_at IS NULL` is the *only* thing scripts/enrich.ts looks at, so NULLing it
+  // on exactly these rows is how a re-enrich stays targeted. The enriched text itself is left in
+  // place: enrich overwrites it, and leaving it means a run that dies half way is still readable.
+  // CLAUDE.md's rule that enrich owns these columns is why ingest cannot do this.
+  if (!sessions.length && !projects.length) {
+    console.log("\n--apply: nothing stale — no rows changed.");
+    return;
+  }
+  const w = new Database(DB_PATH, { fileMustExist: true });
+  try {
+    const run = w.transaction(() => {
+      let n = 0;
+      const ids = (xs: number[]) => xs.map(() => "?").join(",");
+      if (sessions.length) n += w.prepare(`UPDATE sessions SET enriched_at = NULL WHERE id IN (${ids(sessions)})`).run(...sessions).changes;
+      if (projects.length) n += w.prepare(`UPDATE projects SET enriched_at = NULL WHERE id IN (${ids(projects)})`).run(...projects).changes;
+      return n;
+    });
+    const changed = run();
+    console.log(`\n--apply: NULLed enriched_at on ${n(changed)} row(s) — ${n(sessions.length)} session(s), ${n(projects.length)} project(s).`);
+    console.log("Run npm run enrich to redo exactly those.");
+  } finally {
+    w.close();
+  }
+}
+
+/**
+ * The columns the sweep may rewrite: the ones `scripts/ingest.ts` and `scripts/knowledge-sync.ts`
+ * own. Deliberately not `chunks` or `kg_*` (embed and graph:build rebuild those from these, and a
+ * text edit without a matching `text_hash` would desync the vectors) and not the enrich-owned
+ * columns (`--stale-enriched --apply` invalidates those so LM Studio redoes them properly).
+ */
+const SWEEPABLE: Record<string, string[]> = {
+  sessions: ["title", "summary", "decisions", "remaining_work", "resumption", "changes"],
+  projects: ["name", "description", "readme_excerpt"],
+  knowledge: ["title", "content"],
+};
+
+/**
+ * PLAN §2's claim is that "re-ingesting IS the sweep", and for every row with a source file it is.
+ * It is not for a row whose source is gone: `scripts/ingest.ts` walks the disk, so a project
+ * deleted from `~/_Dev` (matomo, matomo-tags) and a sticky git-derived session with no `.md` keep
+ * whatever text they were last written with, and no number of re-ingests will touch them. Those
+ * rows would hold the guard shut for ever. This is the instrument for exactly them.
+ *
+ * It is safe to run at any time: on a row the write path *does* reach, the seam has already
+ * produced this result, so the sweep is a no-op. Idempotent, by redactText's own idempotence.
+ */
+function sweep(db: Database.Database): void {
+  const found: { table: string; id: unknown; col: string; before: string; after: string }[] = [];
+  for (const [table, columns] of Object.entries(SWEEPABLE)) {
+    if (!hasTable(db, table)) continue;
+    const rows = db.prepare(`SELECT id AS __id, ${columns.join(", ")} FROM ${table}`).all() as Record<string, unknown>[];
+    for (const row of rows) {
+      for (const col of columns) {
+        const v = row[col];
+        if (typeof v !== "string" || !v) continue;
+        const after = redactText(v, redactOpts);
+        if (after !== v) found.push({ table, id: row.__id, col, before: v, after });
+      }
+    }
+  }
+  if (!found.length) {
+    console.log("sweep: nothing to rewrite — every ingest-owned column is already clean.");
+    return;
+  }
+  for (const f of found) {
+    const at = f.before.split("").findIndex((ch, i) => ch !== f.after[i]);
+    console.log(`  ${f.table}.${f.col}#${f.id}`);
+    console.log(`    before  ${excerpt(f.before, Math.max(0, at), 0)}`);
+    console.log(`    after   ${excerpt(f.after, Math.max(0, at), 0)}`);
+  }
+  console.log(`\n${n(found.length)} column value(s) in ${n(new Set(found.map((f) => `${f.table}#${f.id}`)).size)} row(s).`);
+  if (!opts.apply) {
+    console.log("Dry run — nothing written. Re-run with --apply to rewrite them.");
+    return;
+  }
+  const w = new Database(DB_PATH, { fileMustExist: true });
+  try {
+    const run = w.transaction(() => {
+      for (const f of found) w.prepare(`UPDATE ${f.table} SET ${f.col} = ? WHERE id = ?`).run(f.after, f.id);
+    });
+    run();
+    console.log(`--apply: rewrote ${n(found.length)} value(s).`);
+    console.log("Run npm run embed (chunks re-hash) and npm run graph:build after this.");
+  } finally {
+    w.close();
+  }
 }
 
 async function main(): Promise<void> {
@@ -419,6 +529,7 @@ async function main(): Promise<void> {
     if (opts.mode === "report") report(db);
     else if (opts.mode === "check") check(db);
     else if (opts.mode === "changed-sessions") changedSessions(db);
+    else if (opts.mode === "sweep") sweep(db);
     else staleEnriched(db);
   } finally {
     db.close();

@@ -86,6 +86,15 @@ knowledge/**/*.md        ─┘     (describeFromMarkdown)│    knowledge  ├�
                             scripts/redact.ts --check ──▶ hard gate in sync-data.sh before push:db
 ```
 
+**The one exception, found in Session 2.** Re-ingest is the sweep only for a row that still has a
+source file. A project deleted from `~/_Dev` after it was ingested (`matomo`, `matomo-tags`) is never
+revisited, and a sticky git-derived session has no `.md` at all. `npm run redact -- --sweep [--apply]`
+rewrites the ingest-owned text columns of exactly those rows in place — never the enrich-owned ones
+(`--stale-enriched --apply` invalidates those so the model redoes them properly) and never `chunks`
+or `kg_*`, where a text edit without a matching `text_hash` leaves a vector describing a string that
+no longer exists. On a row the write path does reach it is a no-op, because the seam already produced
+that result.
+
 **Why the ingest path and not the source files.** `scripts/ingest.ts` re-reads every
 `.planning/sessions/*.md` on every run and its upsert overwrites `summary`, `decisions`,
 `remaining_work`, `resumption`, `changes`, `title` and `tech` unconditionally
@@ -310,13 +319,19 @@ and make a leak unable to ship.
    after ingest. Renumber the step labels; Bash 3.2 rules.
 5. **The backfill**, in this order:
    ```
-   npm run ingest                                    # the sweep: ~120 session rows rewritten
+   # FIRST, before anything redacts them: --changed-sessions reports what the rule WOULD change,
+   # so after the sweep it correctly returns nothing. (Corrected in Session 2; the original recipe
+   # ran this line after the ingest, where it yields an empty list and re-extracts nothing.)
+   IDS="$(npm run --silent redact -- --changed-sessions | paste -sd, -)"
+
+   npm run ingest                                    # the sweep: ~166 session rows rewritten
+   npm run redact -- --sweep --apply                 # the rows re-ingesting cannot reach (no source file)
    npm run redact -- --stale-enriched --apply        # NULL enriched_at on the affected rows only
    npm run enrich                                    # re-enriches only those rows (LM Studio)
    npm run knowledge:sync
    npm run embed -- --rebuild                        # folds in the owed vec0 chunk_size=256 rebuild
    npm run atlas
-   npm run graph:extract -- --force --sessions "$(npm run --silent redact -- --changed-sessions | paste -sd, -)"
+   npm run graph:extract -- --force --sessions "$IDS"
    rm -f data/kg-embed-cache.sqlite                  # stores embedded node names verbatim
    npm run graph:build
    npm run redact:check                              # must pass
@@ -400,11 +415,13 @@ rule misses, add it to `PRIVATE_SUFFIXES` and say so in the tracker, but don't r
 
 **Modified**
 - `scripts/ingest.ts` (3 seams), `scripts/knowledge-sync.ts`, `scripts/extract-graph.ts`
-  (`--sessions`), `scripts/sync-data.sh` (the guard)
+  (`--sessions`), `scripts/redact.ts` (`--apply`, `--sweep`, the `leaks=`/`unclassified=` machine
+  lines), `scripts/sync-data.sh` (the guard, steps renumbered /7)
 - `src/lib/kg/norm.ts` (`hasPersonalData`, the `dropped[]` quote), `scripts/lab/kg-norm-check.ts`
 - `config/kg-overrides.json` (retire `ban`, re-point the `split`), `config/portfolio.json`
   (`skipEntries`, Session 3 only), `package.json`
-- `knowledge/projects/{transmeet,ai-hub,rise-mini,ma-crm,poc-server,pokeriment,adjaicent}.md`
+- `knowledge/projects/{transmeet,ai-hub,rise-mini,ma-crm,poc-server,pokeriment,adjaicent,marvin-base}.md`
+  (the 8th, `marvin-base`, holds only the vendor hit in `nvidia.com/gpu`)
 - `CLAUDE.md`, `README.md`, `docs/lab/README.md`,
   `.planning/embeddings-graph-lora/TRACKER.md` (unpause the two ⏸ items)
 

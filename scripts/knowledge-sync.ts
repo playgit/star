@@ -8,6 +8,7 @@ import fs from "fs";
 import path from "path";
 import matter from "gray-matter";
 import { getDb, rebuildKnowledgeFts } from "../src/lib/db";
+import { redactText } from "../src/lib/redact";
 
 const KNOWLEDGE_DIR = path.join(process.cwd(), "knowledge");
 const KINDS = new Set(["overview", "project-brief", "theme", "faq"]);
@@ -61,12 +62,15 @@ function loadFile(file: string): KnowledgeFile | null {
   }
   // slug from path: projects/nexusos.md -> project-nexusos, themes/x.md -> theme-x
   const base = rel.replace(/\.md$/, "").split(path.sep).join("-");
+  // Seam 4 of 4 (.planning/hostname-redaction PLAN §2). The seven affected briefs are also fixed
+  // at source, but /build-knowledge regenerates them from the DB — so this is the guard that keeps
+  // the next regeneration clean without a second human pass.
   return {
     slug: base,
     kind,
-    title,
+    title: redactText(title),
     project_slug: data.project ? String(data.project) : null,
-    content: content.trim(),
+    content: redactText(content.trim()),
     sessions_through: isoDate(data.sessions_through),
     generated_at: isoDate(data.generated),
   };

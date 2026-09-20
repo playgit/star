@@ -7,7 +7,8 @@ import fs from "fs";
 import path from "path";
 import { execFileSync } from "child_process";
 import { getDb, rebuildFts } from "../src/lib/db";
-import { parseSession } from "../src/lib/parse-session";
+import { parseSession, type ParsedSession } from "../src/lib/parse-session";
+import { redactText } from "../src/lib/redact";
 import { extractTech, techFromManifest } from "../src/lib/tech";
 
 // Opt-in: for git projects with no /wrapup session log, synthesize one session per
@@ -73,6 +74,27 @@ function readFirst(dir: string, names: string[]): string | null {
   return null;
 }
 
+/**
+ * Seam 1 of 4 (.planning/hostname-redaction PLAN §2). Every field of a parsed session that reaches
+ * the DB, redacted. Applied between `parseSession` and `extractTech` so tech extraction sees the
+ * same text the DB will hold — `src/lib/parse-session.ts` is frozen, so redaction goes around it.
+ *
+ * `changes[].path` is included: a changed path can be a hostname-shaped config file
+ * (`caddy/kampoc.gsq.internal.conf`), and it is the string `sessions.changes` JSON stores.
+ */
+function redactParsed<T extends ParsedSession>(p: T): T {
+  const r = (s: string | null) => (s == null ? s : redactText(s));
+  return {
+    ...p,
+    title: redactText(p.title),
+    summary: r(p.summary),
+    decisions: r(p.decisions),
+    remainingWork: r(p.remainingWork),
+    resumption: r(p.resumption),
+    changes: p.changes.map((c) => ({ ...c, path: redactText(c.path), description: redactText(c.description) })),
+  };
+}
+
 /** First H1 + first substantive paragraph of a markdown doc. */
 function describeFromMarkdown(md: string): { name: string | null; excerpt: string | null } {
   const lines = md.split("\n");
@@ -103,7 +125,10 @@ function describeFromMarkdown(md: string): { name: string | null; excerpt: strin
     if (paraLines.join(" ").length > 400) break;
   }
   const excerpt = paraLines.length ? paraLines.join(" ").slice(0, 600) : null;
-  return { name, excerpt };
+  // Seam 3 of 4: redact the assembled result, not the loop above. That filter only *skips lines*,
+  // and only while !inPara — so a hostname inside the paragraph it does keep passes straight
+  // through it. README.md and CLAUDE.md are full of them (Star's own especially).
+  return { name: name === null ? null : redactText(name), excerpt: excerpt === null ? null : redactText(excerpt) };
 }
 
 interface GitDaySession {
@@ -163,11 +188,13 @@ function sessionsFromGitLog(projPath: string, slug: string): GitDaySession[] {
   }
 
   return [...byDay.entries()].map(([date, day]) => {
-    const subjects = [...new Set(day.subjects)];
+    // Seam 2 of 4: commit subjects become `title`/`summary` and changed paths become
+    // `changes[].path`, so both are redacted here — before `extractTech` and before the upsert.
+    const subjects = [...new Set(day.subjects)].map((s) => redactText(s));
     const summary =
       `${day.subjects.length} commit${day.subjects.length === 1 ? "" : "s"} on ${date}:\n` +
       subjects.slice(0, 30).map((s) => `- ${s}`).join("\n");
-    const files = [...day.files].slice(0, 20);
+    const files = [...day.files].slice(0, 20).map((f) => redactText(f));
     return {
       filePath: `git://${slug}/${date}`,
       date,
@@ -239,7 +266,9 @@ for (const root of config.roots) {
         const filePath = path.join(sessionsDir, f);
         try {
           const content = fs.readFileSync(filePath, "utf8");
-          const p = parseSession(f, content);
+          // Seam 1 of 4: redact between parseSession (frozen) and extractTech, so tech extraction
+          // reads the same text the DB stores. With this in place a plain re-ingest IS the sweep.
+          const p = redactParsed(parseSession(f, content));
           const tech = extractTech(
             [p.summary ?? "", p.decisions ?? "", p.changes.map((c) => c.description).join("\n")].join("\n"),
             p.changes.map((c) => c.path)

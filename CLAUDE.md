@@ -52,6 +52,16 @@ npm run lab:mrl    # learning lab: Matryoshka truncation 1024/512/256/128 — re
 npm run lab:kg-norm # graph name keys, verifyQuote, the privacy screen, validateExtraction (pure, no DB)
 npm run lab:kg-resolve # the resolver on made-up sessions with a fake embedder (pure, no DB)
 npm run lab:kg-merges  # read the last graph:build back: every merge, --sample 20, --outcome lexical, --node NAME
+npm run lab:redact # the redaction rule: survey false positives, each private suffix + subdomain mode,
+                   #   the email ordering cases, the IP cases, idempotence (pure, no DB)
+
+npm run redact:report  # the dry run over every text column + the on-disk sources: each rule with before/after
+                   #   prose, rows per column, the `unclassified` domains to triage. Ends with the machine
+                   #   lines `leaks=<n>` / `unclassified=<n>` (DB only) that sync-data.sh parses
+npm run redact:check   # THE GUARD. Silent and exit 0 when clean; exits 1 on any surviving leak in the DB
+npm run redact -- --changed-sessions   # sessions whose text the rule would change — READ IT BEFORE the sweep
+npm run redact -- --stale-enriched [--apply]  # enrich-owned columns holding a leak; --apply NULLs enriched_at
+npm run redact -- --sweep [--apply]    # the rows re-ingesting cannot reach (a project deleted from disk)
 ```
 
 The LoRA lab is Python, not npm — `lab/lora/` is a separate `uv` project (CPython 3.12, MLX) that
@@ -93,7 +103,7 @@ The default stays Wanda's 27B. Full write-up: `docs/lab/09-lora.md` § Shipping 
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
 `~/Desktop/Star.command` is a **symlink to `scripts/star-command.sh`** — a thin Finder wrapper
 around that same script, so edit it in the repo, never on the Desktop. The pipeline is smarter
-than the raw chain in five ways worth knowing:
+than the raw chain in six ways worth knowing:
 
 - **It only starts LM Studio when there is something to enrich.** ingest runs first, then it
   counts `enriched_at IS NULL` rows across sessions+projects; zero means the 26B model is never
@@ -156,7 +166,14 @@ handful of session ids, no LLM call. `search_sessions` always attaches it as `gr
 `COPILOT_GRAPHRAG=1` (off by default) additionally prefetches it from a round-0 hybrid search and
 folds it into the system prompt — off by default because the eval shows the same naive,
 equal-weight fusion this is built on *hurts* ranked retrieval (`hybrid+graph` in
-`scripts/eval-retrieval.ts`), so spending a search on every turn isn't free. The session parser is
+`scripts/eval-retrieval.ts`), so spending a search on every turn isn't free.
+**Hostname redaction** (`src/lib/redact.ts`, note `docs/lab/10`) sits in the write path, not in a cleanup
+script: `redactText` (emails → hosts → IPs) runs at four seams — three in `scripts/ingest.ts` (between
+`parseSession` and `extractTech`; the `--git-sessions` commit subjects and paths; the result of
+`describeFromMarkdown`) and one in `scripts/knowledge-sync.ts` — so **a plain `npm run ingest` IS the sweep**
+and the `.md` sources keep their real hostnames. `findLeaks` is the same scan read as a guard
+(`npm run redact:check`), wired into `sync-data.sh` as a hard gate immediately before `push:db`. The session
+parser is
 `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`; scan roots / fork list / sibling
 groups / LLM endpoint live in `config/portfolio.json`.
 
@@ -223,6 +240,22 @@ the model resolves names without a tool round.
   Check disk↔DB drift by comparing the on-disk session-file count (`*.md`, excluding `*.local.md`)
   against `SELECT COUNT(*) FROM sessions`. `npm run sync` enforces the order and reports that
   drift on every run, which is why it is the preferred entry point over running the steps by hand.
+- **Redaction is in the write path, so `npm run ingest` is the sweep — except for rows with no
+  source.** Ingest walks the disk, so a project deleted from `~/_Dev` (matomo, matomo-tags) and a
+  sticky git-derived session with no `.md` are never revisited and keep whatever text they last had.
+  `npm run redact -- --sweep [--apply]` is the instrument for exactly those: it rewrites ingest-owned
+  text columns in place, never the enrich-owned ones (`--stale-enriched --apply` NULLs `enriched_at`
+  so the model redoes those properly) and never `chunks` / `kg_*`, where editing text without
+  recomputing `text_hash` would leave a vector describing a string that no longer exists.
+- **`redact -- --changed-sessions` is a PRE-sweep measurement.** It lists the sessions whose text the
+  rule *would* change; run it after `npm run ingest` has already redacted them and it correctly
+  returns nothing. Capture it before the sweep (or from a `.backup` snapshot via `STAR_DB_PATH`) when
+  you need it to drive `graph:extract --sessions`.
+- **A `kg_raw` quote must stay verbatim, so redacting text invalidates it.** A quote that held a
+  hostname is no longer a substring of the stored session, and it must not be patched — rewriting a
+  stored quote manufactures evidence. Re-extract those sessions instead:
+  `npm run graph:extract -- --force --sessions "<ids>"`. Bumping `PROMPT_VERSION` would work too and
+  costs 2¼ h re-extracting the sessions whose text never changed.
 - **`embed` comes last: ingest → enrich → knowledge:sync → embed.** `embed` chunks what is *in
   the DB*, so a new `.md` needs `ingest` first. Run it before `enrich` and a new session's card is
   embedded from its summary's opening, then re-embedded once enrich writes the headline: one wasted

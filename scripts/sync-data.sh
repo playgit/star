@@ -7,7 +7,8 @@
 #   4 embed           chunk + embed via Wanda     — SKIPPED when nothing is pending
 #     atlas           re-map the portfolio (UMAP + k-means + labels) — only after embed ran
 #   5 graph           extract entities + build kg_* tables — SKIPPED when nothing is pending/stale
-#   6 push:db         rsync the enriched star.db to the devserver + reload
+#   6 redact:check    the privacy guard — a private hostname here STOPS the push
+#   7 push:db         rsync the enriched star.db to the devserver + reload
 #
 # Two entry points, one implementation: `npm run sync` from a terminal, or
 # double-click ~/Desktop/Star.command (-> scripts/star-command.sh, which just
@@ -25,6 +26,11 @@
 # the same way; when Wanda doesn't answer we warn, leave the work pending and push
 # anyway. Search and the graph on the box keep working; the new text is just
 # keyword-only (or graph-less) until the next sync.
+#
+# Step 6 is the one gate that is NOT allowed to degrade. Every write path redacts
+# (.planning/hostname-redaction PLAN §2), so a leak in the DB means a seam was
+# bypassed or the rule met a shape it doesn't know — and the DB is the artifact
+# that leaves the laptop. It reports, skips the push, and exits 1.
 #
 # Usage: npm run sync           (or: bash scripts/sync-data.sh)
 #   STAR_UNLOAD=1   always unload afterwards, no prompt  (for cron/CI)
@@ -56,6 +62,9 @@ EMBED_RAN=0
 EMBED_BEHIND=""
 # Step 5: set when graph:build's embedding-merge count moved, so the closing nudge can say so.
 MERGES_CHANGED=""
+# Step 6: set when the redaction guard refused the push, so the run still tears LM Studio
+# down and then exits non-zero at the very end.
+PUSH_BLOCKED=0
 
 # Count on-disk session files (canonical location: each project's
 # .planning/sessions/). *.local.md are credentials and never ingested.
@@ -97,22 +106,42 @@ plan_pending() { printf '%s\n' "$1" | sed -n 's/^pending=//p' | tail -1; }
 
 # --- 1. Ingest ------------------------------------------------------------------
 echo "> Sessions before ingest:  $(disk_count) *.md on disk | $(db_count) rows in DB (DB >= disk: git-derived have no file)"
-echo "> [1/6] Ingesting session files ..."
+echo "> [1/7] Ingesting session files ..."
 npm run --silent ingest
 echo "> Sessions after ingest:   $(disk_count) *.md on disk | $(db_count) rows in DB"
+
+# Advisory only — the hard gate is step 6. This is the early warning, so a new client
+# domain surfaces next to the ingest that introduced it rather than 20 minutes later.
+# --report ends with machine lines `leaks=<n>` / `unclassified=<n>` (DB only); keep them in step.
+if REDACT_OUT="$(npm run --silent redact -- --report --no-files --samples 0 2>&1)"; then
+  REDACT_LEAKS="$(printf '%s\n' "${REDACT_OUT}" | sed -n 's/^leaks=//p' | tail -1)"
+  REDACT_UNKNOWN="$(printf '%s\n' "${REDACT_OUT}" | sed -n 's/^unclassified=//p' | tail -1)"
+  REDACT_LEAKS="${REDACT_LEAKS:-0}"
+  REDACT_UNKNOWN="${REDACT_UNKNOWN:-0}"
+  if [ "${REDACT_LEAKS}" -ne 0 ]; then
+    echo "> WARN redaction: ${REDACT_LEAKS} private hostname(s)/email(s)/IP(s) in the DB - step 6 will refuse the push." >&2
+    echo "       Read them with: npm run redact:report" >&2
+  fi
+  if [ "${REDACT_UNKNOWN}" -ne 0 ]; then
+    echo "> ${REDACT_UNKNOWN} unclassified domain(s) - untouched, but worth a look: npm run redact:report" >&2
+  fi
+else
+  echo "> WARN redact --report failed - the step 6 guard still runs:" >&2
+  printf '%s\n' "${REDACT_OUT}" | tail -3 >&2
+fi
 echo
 
 # --- 2. Enrich (only if ingest left something to enrich) ------------------------
 PENDING="$(pending_count)"
 if [ "${PENDING}" -eq 0 ]; then
-  echo "> [2/6] Nothing to enrich - skipping LM Studio entirely."
+  echo "> [2/7] Nothing to enrich - skipping LM Studio entirely."
   # `lms ps` prints "No models are currently loaded." when empty — on STDERR, and
   # containing the word "loaded" — so merge the streams and match the negative.
   if command -v lms >/dev/null 2>&1 && ! lms ps 2>&1 | grep -qi 'no models'; then
     echo "        (a model is still resident from an earlier run - 'lms unload -a' frees the RAM)"
   fi
 else
-  echo "> [2/6] ${PENDING} row(s) need enriching - bringing LM Studio up ..."
+  echo "> [2/7] ${PENDING} row(s) need enriching - bringing LM Studio up ..."
 
   # Must be :1235 — OrbStack owns :1234 and answers with 404s that look like a
   # broken LM Studio.
@@ -158,7 +187,7 @@ echo
 # --- 3. Knowledge base ----------------------------------------------------------
 # Cheap and idempotent; without it an edited knowledge/**/*.md never reaches the
 # shipped DB. The docs themselves are written by Claude via /build-knowledge.
-echo "> [3/6] Syncing knowledge docs ..."
+echo "> [3/7] Syncing knowledge docs ..."
 npm run --silent knowledge:sync
 echo
 
@@ -174,9 +203,9 @@ if PLAN_OUT="$(npm run --silent embed -- --plan 2>&1)"; then
   PENDING_EMBED="${PENDING_EMBED:-0}"
   EMBED_BASE="$(printf '%s\n' "${PLAN_OUT}" | sed -n 's/^endpoint=//p' | tail -1)"
   if [ "${PENDING_EMBED}" -eq 0 ]; then
-    echo "> [4/6] Nothing to embed - skipping Wanda."
+    echo "> [4/7] Nothing to embed - skipping Wanda."
   else
-    echo "> [4/6] ${PENDING_EMBED} chunk(s) need embedding - checking Wanda ..."
+    echo "> [4/7] ${PENDING_EMBED} chunk(s) need embedding - checking Wanda ..."
     EMBED_KEY="$(embed_key)"
     if [ -z "${EMBED_KEY}" ]; then
       echo "X No key for the embeddings endpoint: set COPILOT_API_KEY (or EMBED_API_KEY) in .env.local." >&2
@@ -207,7 +236,7 @@ if PLAN_OUT="$(npm run --silent embed -- --plan 2>&1)"; then
 else
   # A refusal (model/dims mismatch, sqlite-vec missing) must not block the push:
   # the vectors already in the DB are untouched and still match each other.
-  echo "> [4/6] WARN embed --plan failed - skipping embeddings; pushing anyway:" >&2
+  echo "> [4/7] WARN embed --plan failed - skipping embeddings; pushing anyway:" >&2
   printf '%s\n' "${PLAN_OUT}" | sed 's/^/        /' >&2
   EMBED_BEHIND="embed --plan failed (see the warning above)"
 fi
@@ -220,7 +249,7 @@ fi
 # the previous map ships.
 ATLAS_POINTS="$(sqlite3 "${LOCAL_DB}" "SELECT COUNT(*) FROM atlas_points;" 2>/dev/null || echo 0)"
 if [ "${EMBED_RAN}" -eq 1 ] || [ "${ATLAS_POINTS:-0}" -eq 0 ]; then
-  echo "> [4/6] Re-mapping the atlas ..."
+  echo "> [4/7] Re-mapping the atlas ..."
   if ! npm run --silent atlas; then
     echo "  WARN atlas failed (above) - pushing the previous map." >&2
   fi
@@ -294,9 +323,9 @@ fi
 
 EXTRACT_RAN=0
 if [ "${GRAPH_PENDING}" -eq 0 ]; then
-  echo "> [5/6] Nothing to extract - skipping graph extraction."
+  echo "> [5/7] Nothing to extract - skipping graph extraction."
 elif [ "${WANDA_UP}" -eq 1 ]; then
-  echo "> [5/6] ${GRAPH_PENDING} session(s) need extracting - running graph:extract ..."
+  echo "> [5/7] ${GRAPH_PENDING} session(s) need extracting - running graph:extract ..."
   if npm run --silent graph:extract; then
     EXTRACT_RAN=1
   else
@@ -328,11 +357,33 @@ else
 fi
 echo
 
-# --- 6. Push to devserver --------------------------------------------------------
-echo "> [6/6] Pushing DB to devserver ..."
-npm run --silent push:db
+# --- 6. The redaction guard ------------------------------------------------------
+# The last place a private hostname can be stopped: after this the DB is on the box.
+# Unlike steps 4 and 5 this one never degrades - it is silent and 0 when clean.
+echo "> [6/7] Checking the DB for private hostnames ..."
+if npm run --silent redact:check; then
+  echo "  OK - no private hostnames, emails or IP literals in ${LOCAL_DB}"
+else
+  PUSH_BLOCKED=1
+  echo "X [6/7] PUSH SKIPPED - the DB holds data the redaction rule says must not ship." >&2
+  echo "        Nothing was sent to the devserver; the box still serves the last clean DB." >&2
+  echo "        Every write path redacts, so this means a seam was bypassed or the rule met a" >&2
+  echo "        shape it does not know. Read it, then re-run:" >&2
+  echo "          npm run redact:report      # what it is and which rule should have caught it" >&2
+  echo "          npm run ingest             # re-ingesting IS the sweep - usually enough" >&2
+  echo "        A genuinely new domain wants a table entry in src/lib/redact.ts." >&2
+fi
 echo
-echo "OK Sync complete. Live at https://kampoc.gsq.internal:3050"
+
+# --- 7. Push to devserver --------------------------------------------------------
+if [ "${PUSH_BLOCKED}" -eq 0 ]; then
+  echo "> [7/7] Pushing DB to devserver ..."
+  npm run --silent push:db
+  echo
+  echo "OK Sync complete. Live at https://kampoc.gsq.internal:3050"
+else
+  echo "> [7/7] Skipped - see the guard above."
+fi
 
 # --- Nudge: chunks left without vectors? ----------------------------------------
 if [ -n "${EMBED_BEHIND}" ]; then
@@ -397,6 +448,17 @@ if [ "${WE_TOUCHED_LMS}" -eq 1 ] || [ -n "${STAR_UNLOAD:-}" ]; then
       fi
       echo "OK LM Studio RAM released."
       ;;
-    *) [ "${WE_TOUCHED_LMS}" -eq 1 ] && echo "> Leaving ${MODEL:-the model} loaded. Free it later with: lms unload -a" ;;
+    # `|| true`: under `set -e` a false `[ ]` at the end of a branch would exit 1, and now that
+    # the exit code means "the guard blocked the push", a teardown must not fake one.
+    *) { [ "${WE_TOUCHED_LMS}" -eq 1 ] && echo "> Leaving ${MODEL:-the model} loaded. Free it later with: lms unload -a"; } || true ;;
   esac
+fi
+
+# --- Exit code -------------------------------------------------------------------
+# Deferred to here on purpose: a blocked push is still a run that should leave the
+# machine as it found it, so the teardown above always gets to happen first.
+if [ "${PUSH_BLOCKED}" -ne 0 ]; then
+  echo
+  echo "X Sync incomplete: the redaction guard blocked the push (step 6)." >&2
+  exit 1
 fi

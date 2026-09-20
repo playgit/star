@@ -20,6 +20,7 @@ import {
   type StoredExtraction,
   type VerifiedRelation,
 } from "./types";
+import { findLeaks, redactText } from "../redact";
 
 /**
  * The comparable form of an entity name: two surfaces that normalise to the same string are
@@ -170,9 +171,19 @@ const USER_AT_HOST_RE = /[a-z0-9._%+-]@(?!\d)(?!(?:latest|stable|next|beta|alpha
 const SECRET_RE =
   /\b(?:sk-[A-Za-z0-9_-]{12,}|eyJ[A-Za-z0-9_-]{15,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|hf_(?=[a-z0-9]*[A-Z])[A-Za-z0-9]{6,})/;
 
-/** Does `s` carry an email, a `user@host` or a credential-shaped token? */
+/**
+ * Does `s` carry an email, a `user@host`, a credential-shaped token — or a private hostname?
+ *
+ * The host check is defence in depth (.planning/hostname-redaction PLAN §3): `scripts/ingest.ts`
+ * redacts before the text ever reaches the DB, and `scripts/extract-graph.ts` quotes that stored
+ * text, so with the seams in place this should never fire. It is here because the alternative
+ * failure is silent — a model that invents `kampoc.gsq.internal` in an entity *name* would
+ * otherwise be trusted. Only `private` counts: a vendor domain is neutralised at ingest, not a
+ * reason to throw away an entity.
+ */
 export function hasPersonalData(s: string): boolean {
-  return EMAIL_RE.test(s) || USER_AT_HOST_RE.test(s) || SECRET_RE.test(s);
+  if (EMAIL_RE.test(s) || USER_AT_HOST_RE.test(s) || SECRET_RE.test(s)) return true;
+  return findLeaks(s).some((l) => l.cls === "private");
 }
 
 /** Lowercase words, apostrophes split off ("Kam's" gives "kam" and "s"). */
@@ -275,7 +286,20 @@ export function validateExtraction(reply: unknown, ctx: ValidationContext): Stor
   const dropped: DroppedRelation[] = [];
   const dropR = (why: RelationDropReason, r?: Omit<DroppedRelation, "why">) => {
     droppedRelations[why] = (droppedRelations[why] ?? 0) + 1;
-    if (r && why !== "privacy") dropped.push({ ...r, quote: r.quote.slice(0, 300), why });
+    // A privacy drop is counted only; every other reason keeps the relation for debugging, and
+    // that record is *stored* in kg_raw.json. A "quote" drop is a quote the model got wrong —
+    // which is exactly the case where it is not a substring of the redacted source, so it can
+    // carry text the source no longer holds. Redact what gets stored.
+    if (r && why !== "privacy") {
+      dropped.push({
+        ...r,
+        src: redactText(r.src),
+        rel: redactText(r.rel),
+        dst: redactText(r.dst),
+        quote: redactText(r.quote.slice(0, 300)),
+        why,
+      });
+    }
   };
 
   const isBanned = (name: string, type?: EntityType) => {
