@@ -13,7 +13,7 @@
     ["Component:it-assets/dedup groups", "Component:it-assets/duplicate-groups endpoint"]
   ],
   "retype": {},
-  "ban": [],
+  "ban": ["transmeet.kamstar.net"],
   "forkOf": { "POCMatomo": "matomo", "matomo-tags": "matomo" },
   "seeds": { "ExternalSystem": ["wanda-gpu-2", "LM Studio", "OrbStack", "devserver", "Mattermost"] }
 }

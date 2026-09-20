@@ -96,6 +96,10 @@ export function hasVecIndex(conn: Database.Database = getDb()): boolean {
  * better-sqlite3 binds a JS number as REAL, which vec0 rejects for these columns. Metadata
  * can't be NULL either, so a knowledge doc about no single project has project_id 0 here
  * (chunks.project_id keeps the NULL).
+ *
+ * chunk_size=256 is storage, not accuracy: vec0 preallocates whole blocks per partition, so the
+ * default 1024 rounded 5.8k vectors up to 8 blocks (80 MB). At 256 the same vectors fit ~60 MB and
+ * the KNN is unchanged - it is exact either way (measured in Session 5, npm run lab:quant).
  */
 export function createVecTable(conn: Database.Database, dims: number): void {
   if (!Number.isInteger(dims) || dims <= 0) throw new Error(`invalid vector width: ${dims}`);
@@ -104,7 +108,8 @@ export function createVecTable(conn: Database.Database, dims: number): void {
     embedding FLOAT[${dims}] distance_metric=cosine,
     kind TEXT PARTITION KEY,
     project_id INTEGER, is_card INTEGER, ref_id INTEGER,
-    +section TEXT
+    +section TEXT,
+    chunk_size=256
   )`);
 }
 

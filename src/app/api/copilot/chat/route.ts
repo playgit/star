@@ -130,11 +130,20 @@ export async function POST(req: Request) {
   const abort = new AbortController();
   req.signal.addEventListener("abort", () => abort.abort());
 
+  // Once the client presses Stop the controller is already closed, so a late write — the final
+  // [DONE] in the finally below, or a heartbeat in flight — throws "Invalid state". cancel() and the
+  // catch inside enqueue both set this, so every write goes quiet instead of rejecting the IIFE.
+  let closed = false;
+
   const stream = new ReadableStream({
     start(controller) {
-      let closed = false;
       const enqueue = (s: string) => {
-        if (!closed) controller.enqueue(encoder.encode(s));
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(s));
+        } catch {
+          closed = true;
+        }
       };
       const send = (event: unknown) => enqueue(`data: ${JSON.stringify(event)}\n\n`);
       const heartbeat = setInterval(() => enqueue(`: ping\n\n`), 10000);
@@ -242,6 +251,7 @@ export async function POST(req: Request) {
       })();
     },
     cancel() {
+      closed = true;
       abort.abort();
     },
   });

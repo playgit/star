@@ -28,8 +28,14 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 ## Open items / blockers
 
+> **Post-roadmap session, 2026-09-20.** Kam took every decision this list was waiting on, and the
+> small fixes landed (see the post-roadmap log at the end of this file). One item — hostnames as
+> entities — turned out to be much bigger than written here, and is now its own piece of work:
+> `.planning/hostname-redaction/PROMPT.md`. **Two approved items are paused behind it**, marked ⏸
+> below, because redaction changes the corpus they depend on.
+
 - [x] VPN/LAN access to Wanda is required for sessions 1 (lab:cosine), 2, 5, 8, 9, 13, 14 — **all done as of S14** — check `curl -sk https://wanda-gpu-2.lat.internal.ru.com/v1/models -H "Authorization: Bearer $COPILOT_API_KEY"` before starting. *(S1 ✓, S2 ✓ 2026-09-18, S8 ✓ 2026-09-19, S13 ✓ and S14 ✓ 2026-09-20 — S14's 180 judge calls ran with 0 retries. `npm run lab:cosine` is now the quicker check: it tests the key, the CA and the model name in one go. Off the VPN, `npm run sync` now warns and pushes anyway; `npm run embed` fails fast with `ENOTFOUND` and a VPN hint.)*
-- [ ] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`, and so did S6's `npm i -D umap-js` (regenerated in `node:22-slim` before committing). **Session 11 (`d3-force`)**: regenerate the lockfile in `node:22-slim` right after installing (see the Session 1 log).
+- [x] Any `npm i` on the Mac can prune linux-only lockfile entries: S1's `npm i sqlite-vec` dropped `@emnapi/*`, and so did S6's `npm i -D umap-js` and S11's `npm i d3-force`. *(Closed 2026-09-20: `npm run lockfile:fix` (`scripts/lockfile-fix.sh`) validates and regenerates the lockfile in `node:22-slim` on demand — the same two commands `deploy.sh`'s preflight uses, in the same image, but leaving the result unstaged so it commits with the dependency that caused it. Verified against the current lockfile: "linux-complete - nothing to do". CLAUDE.md now points at it.)*
 - [x] **Session 10/11: `--kg-*` hues on a force graph** (found in S6). A force layout interleaves node
   types like a scatter, and the dataviz gates hold for three hues all-pairs. Plan a secondary
   encoding (shape or size per type, labels, the legend) or colour only a few types. The atlas's map
@@ -40,69 +46,95 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   still fails the validator's all-pairs CVD gate — recorded in the S10 log and unchanged here — so
   this is the `CategoryBadge` precedent applied to a canvas, not a clean pass.)*
 - [x] Session 5: Kam validates/edits the drafted `eval/questions.jsonl` before the numbers are trusted. *(Validated 2026-09-18: Kam reviewed the 45-question table and accepted it as drafted.)*
-- [ ] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training. *(Wheels ✓ 2026-09-20: `uv sync` resolved CPython 3.12.12 with mlx 0.32.2 / mlx-metal 0.32.2 / mlx-lm 0.31.3 and `import mlx.core, mlx_lm` passes. The `lms unload -a` half is Session 14's.)*
+- [x] Session 13/14: confirm MLX wheels for the uv-managed CPython 3.12 install on this macOS; `lms unload -a` before training. *(Both halves done 2026-09-20: `uv sync` resolved CPython 3.12.12 with mlx 0.32.2 / mlx-metal 0.32.2 / mlx-lm 0.31.3 and `import mlx.core, mlx_lm` passes; S14 trained with the model unloaded, peaking at 16.6 GB.)*
 - [x] Session 11: `d3-force` becomes a runtime dependency — the mac lockfile preflight in `deploy.sh` must pass. *(Done 2026-09-19: `npm i d3-force` + `npm i -D @types/d3-force` on the Mac dropped 8 `@emnapi/*` entries again (23 → 31 after regenerating). The lockfile was regenerated in `node:22-slim` straight away and `npm ci --dry-run` passes there; the full `docker build` then ran clean locally before the deploy.)*
-- [ ] **There is no `star` project** (found in S3): `config/portfolio.json` `skipEntries` excludes this
-  repo, so the DB has no Star row and no Star sessions. Sessions 8 (`--limit 25 --project star`),
-  9 (the expected hubs), 10 (`findPath('star','wanda-gpu-2')`, `/graph?project=star&depth=2`) and
-  12 ("How is Star connected to LM Studio?") name it.
-  - **Default:** each of those sessions substitutes a comparable, well-documented project
-    (`nexusos`, `marvin-base`, `transmeet`) and records which one in its log. *(S8 used marvin-base
-    and nexusos; `--project star` now says why there is no such project. S9: NexusOS tops the degree
-    list in star's place and its "AI Copilot" stands in for the copilot. LM Studio ranks only 48th
-    with projects aside (11 edges), because Star's own sessions, where it is central, aren't indexed.
-    S10: `findPath('nexusos', 'typescript')` stands in for the pair named above, and
-    `/graph?project=star&depth=2` was also checked directly — it degrades to "0 nodes · 0 edges"
-    and the "no nodes match" message rather than erroring, so the literal gate example is harmless
-    too.)*
-  - **Kam's call:** index Star instead, by removing `star` from `skipEntries` and running
-    `npm run sync`. That changes the dashboard's own data, which is a product decision rather than
-    a session's.
-- [ ] **Copilot SSE route: a write after a client Stop throws** (pre-existing, found in S4, not
-  fixed because the route is frozen).
-  - After `cancel()`, `controller.enqueue` throws `TypeError: Invalid state: Controller is already
-    closed` (verified in Node 25). The route's `finally` still sends `data: [DONE]`, so it throws
-    and the stream IIFE rejects unhandled. The 10 s heartbeat can hit the same throw before
-    `clearInterval`.
-  - **Kam's call:** approve a one-line guard in `enqueue`
-    (`try { controller.enqueue(…) } catch { closed = true; }`). It changes no event while the stream
-    is open, and any session can land it.
-- [ ] **Fusion could lean on the vectors** (found in S5). This is a candidate, not a decision.
+- [x] **Copilot SSE route: a write after a client Stop throws** (pre-existing, found in S4).
+  *(Fixed 2026-09-20, with Kam's approval. `closed` is hoisted out of `start(controller)` so `cancel()`
+  can set it, and `controller.enqueue` is wrapped in a try/catch that sets it too — `controller.close()`
+  already had its own. No event changes while the stream is open, so the frozen SSE protocol is
+  untouched. Verified: the throw is real in Node 25 at the stream level (`enqueue` after `cancel()`,
+  after `close()`, and the route's own `[DONE]`-then-`close()` shape all give
+  `TypeError: Invalid state: Controller is already closed`), and a normal stream still ends with
+  `[DONE]` (66 events: 1 tool_call, 1 tool_result, 62 tokens, 1 done). **Not reproduced end to end**:
+  aborting a real request against `next dev` didn't throw on the unpatched route either, so Next's dev
+  plumbing doesn't appear to call the stream's `cancel()` on a client disconnect.)*
+- [ ] ⏸ **Fusion could lean on the vectors** (found in S5). **Paused behind hostname redaction** — it
+  changes ~1,440 of 5,825 chunks, so measuring now would measure a corpus that's about to move.
   - rrf-k 10 or weights 1,3 lifts hybrid recall@5 by ≈ 0.07 [+0.00, +0.14] and hit@10 to 0.98–1.00.
     The mechanism: q10's lone VEC #1 loses to chunks that are mediocre in both lists.
   - It was kept at k = 60: the evidence is borderline on 45 questions, the set is 25/45 paraphrase,
     and note 02's worked numbers assume k = 60.
-  - **Session 12** re-tests it with hybrid+graph (`npm run eval -- --rrf-k 10 --compare …`). Growing
-    the question set would sharpen the call.
-- [ ] **vec0 `chunk_size=256` is free storage** (S5, Kam's call).
-  - vec0 preallocates 8,192 slots for 5,767 vectors, so 256-slot blocks shrink the index 80 → 60 MB
-    (`star.db` 105 → 85 MB) with an identical KNN, because it is exact either way.
-  - It needs `chunk_size=256` in `createVecTable`, then `npm run embed -- --rebuild` (keeps every
-    vector, no network) and `push:db`.
+  - **Kam's call, 2026-09-20: measure, and adopt only if it's clear.** The agreed rule, fixed in
+    advance: adopt only if recall@5's paired interval excludes 0 *and* recall@10 and MRR don't
+    regress, for both `hybrid` and `hybrid+graph`. Session 12 never ran the `hybrid+graph` re-test it
+    promised, so that arm is still owed. Either outcome closes this item — a documented "we measured,
+    it's noise" is the deliverable too.
+- [~] **vec0 `chunk_size=256` is free storage** (S5, Kam's call — **approved 2026-09-20**).
+  - vec0 preallocates 8,192 slots for 5,825 vectors, so 256-slot blocks shrink the index 80 → 60 MB
+    (`star.db` 125 → ~105 MB) with an identical KNN, because it is exact either way.
+  - **Code landed**: `chunk_size=256` is in `createVecTable` (`src/lib/db.ts`), verified accepted by
+    vec0 0.1.9 with a working KNN on a scratch table. `tableDims()`'s `/FLOAT\[(\d+)\]/i` is
+    unaffected by the extra option.
+  - **Still owed**: `npm run embed -- --rebuild` (offline — same model and width, so every vector is
+    kept) and a `push:db`. `IF NOT EXISTS` means the live table keeps the old 1,024 blocks until then.
+    Folded into the hostname-redaction work, which re-embeds anyway.
 - [ ] **"What is X?" questions crowd out** (S5, q41). `/search` for "what is Capacity Crunch" returns a
-  dozen sls-2026 sessions ahead of the project card and its brief.
+  dozen sls-2026 sessions ahead of the project card and its brief. **Kam's call, 2026-09-20:
+  deferred** — stays open deliberately, not forgotten.
   - The copilot is unaffected: it has the catalog and `get_project_brief`.
   - Fixes to consider later: a kind quota for project/knowledge cards, or a boost when a query names a
     project.
-- [ ] **Hostnames on Kam's domain become graph entities** (found in S8, Kam's call, low priority).
-  - `transmeet.kamstar.net` and similar hostnames are extracted as Component or ExternalSystem
-    entities. They are public service aliases, not people. The privacy screen drops names containing
-    a `gitAuthors` local-part (`kam`, `kstar`, `kamst`, `kamstar1`), and `kamstar` isn't one.
-  - Nothing is needed to keep them. To drop them, add the names (or `ExternalSystem:<name>`) to `ban`
-    in `config/kg-overrides.json`. Since Session 9, resolution applies `ban` to the stored kg-v1 rows
-    too, so the next `npm run graph:build` drops them without re-extracting.
-- [ ] **Merge review after big syncs** (found in S9). The resolver alone is ~86% precise on this
+- [ ] 🔴 **No hostnames anywhere in queryable data** (raised in S8 as a low-priority "Kam's call" about
+  `transmeet.kamstar.net`; **redefined by Kam on 2026-09-20 into a much larger requirement**).
+  - **The requirement**: Star must hold no hostnames at all in data that can be queried — internal
+    infrastructure (`kampoc.gsq.internal`, `wanda-gpu-2.lat.internal.ru.com`, `git.internal.ru.com`,
+    `rise.pluto.internal`), Kam's own domains, and client domains (`tm.expertsplus.ai`,
+    `chat.corp-apps.com`, `join.corp-it.net`) alike — on the same principle that keeps Person entities
+    out. This covers session text, embeddings and the graph, plus a guard so the next ingest can't
+    reintroduce them.
+  - **Scoped out on 2026-09-20** into `.planning/hostname-redaction/PROMPT.md`, with the survey that
+    makes it tractable: 752/1,128 sessions, 1,440/5,825 chunks, 281/1,128 `kg_raw` rows, 215 `kg_nodes`,
+    14/44 knowledge docs, 1,623 distinct candidate strings. The central difficulty is false positives —
+    a shape-based regex also matches `llama.cpp`, `window.confirm`, `chrome.storage.sync`,
+    `schema.prisma`, `gx10-meet.service` — so the rule has to be suffix-driven with a dry-run I approve.
+  - **Stopgap in place**: `ban` in `config/kg-overrides.json` holds `transmeet.kamstar.net`, which drops
+    the two nodes named exactly that on the next `graph:build`. It does not touch session text, and it
+    cannot touch the `Decision:` and `Session:` nodes whose *titles* contain the hostname.
+- [~] **Merge review after big syncs** (found in S9). The resolver alone is ~86% precise on this
   corpus: the co-occurrence guard, the lexical guard and the thresholds leave sibling errors ("Create
   Node modal" / "Edit Node modal"), which only reading catches. Nine such pairs are `split` overrides
-  today. After a sync that adds many sessions, run `npm run graph:build -- --report-merges` (or
-  `npm run lab:kg-merges`) and add `split` pairs. Session 12's sync gate could print a line when the
-  number of embedding merges changes.
-- [ ] **Technology names off the labels** (found in S9, Kam's call). The resolver adds 328 Technology
-  nodes that aren't `TECH_LABELS` (Playwright 97 sessions, vLLM 47, LiteLLM 31, Traefik 23, Prisma 22,
-  Caddy 18, k3s 16). `build-graph`'s report lists them as KEYWORD_TECH candidates. Adding labels changes
-  ingest's tech chips (`tech.ts` is frozen except for new exports), so that's a product decision, not
-  a session's.
+  today. *(Automated half done 2026-09-20: `npm run sync` now counts `kg_aliases WHERE how LIKE
+  'embed:%'` either side of `graph:build` — the same stand-in `build-graph.ts` itself uses, since there
+  is no merge count in `meta` — and nudges when it moves, pointing at `--report-merges`. Currently 56.
+  The human half stays open by nature: judging a merge means reading it.)*
+- [~] **Technology names off the labels** (found in S9, Kam's call). The resolver adds 328 Technology
+  nodes that aren't `TECH_LABELS`. **Kam's call, 2026-09-20: add the identities, leave the categories
+  alone.**
+  - **Code landed**: `KEYWORD_TECH` gains vLLM, LiteLLM, Prisma and k3s (`TECH_LABELS` 69 → 73, since it
+    is derived from that list). Verified against the corpus: they fire on 69 / 58 / 26 / 23 sessions.
+  - **Deliberately not promoted**: Playwright, Traefik and Caddy stay inside the `Testing` and
+    `Reverse Proxy` rows. `extractTech` collects *every* matching row, so promoting them without editing
+    those rows would double-chip ~97 and ~41 sessions, and editing them would silently remove a chip
+    from pages already read. Verified: `Testing` still 175, `Reverse Proxy` still 62, 0 stray chips.
+  - **A recorded exception to the freeze**: PLAN.md says `src/lib/tech.ts` may only *add exports*, and
+    this edits `KEYWORD_TECH`. Taken knowingly, on Kam's decision.
+  - **Still owed**: `npm run ingest` to rewrite `tech` on every row (the upsert sets `tech=@tech` on
+    conflict, so one deterministic offline pass does it), then embed/atlas/graph/push. Folded into the
+    hostname-redaction work.
+- [ ] ⏸ **Index Star itself** (found in S3 as "there is no `star` project"). **Kam's call, 2026-09-20:
+  yes, index it** — but **paused behind hostname redaction**, because Star's own 26 session logs are the
+  densest source of internal hostnames in the corpus, so indexing first would import exactly what the
+  redaction removes. `config/portfolio.json` `skipEntries` still lists `star`.
+  - The substitutes the roadmap used stay recorded and become redundant once this lands: S8 used
+    marvin-base and nexusos; S9 let NexusOS top the degree list in Star's place; S10 used
+    `findPath('nexusos', 'typescript')` and checked that `/graph?project=star&depth=2` degrades to
+    "0 nodes · 0 edges" rather than erroring.
+  - Also then owed: a `knowledge/` brief for the new project (`/build-knowledge` → `knowledge:push`),
+    since `npm run knowledge:stale` will start nudging.
 - [ ] Study cadence (Kam, not a session task): after each of Sessions 1–6, do the new note's Predict → Try → Quiz before starting the next session; use its "Walk me through it" prompt in a fresh Claude session when something is fuzzy. See `PLAN.md` §4 "The learning layer".
+
+Legend for this list: `[x]` closed · `[~]` partly done, remainder named · `[ ]` open · ⏸ paused behind
+another item · 🔴 redefined and now larger than first written.
 
 ## Session log
 
@@ -1369,3 +1401,90 @@ attempt 1). **The roadmap is complete: 15 of 15 ✅.**
 - The six experiments in `docs/lab/README.md` § *Open questions* — chief among them a **multi-turn
   tool dataset**, which is the concrete fix for the failure this session found.
 - `/archive-roadmap` retires `.planning/embeddings-graph-lora/` into `.planning/archive/`.
+
+### Post-roadmap: open-item cleanup (2026-09-20)
+
+Not a numbered session — the roadmap stayed 15/15. Kam asked for the dashboard running locally to
+test, then to work through the open-items list. Interactive run on Opus 5 (1M context).
+
+**State confirmed before touching anything** (read-only): 1,128 sessions (1,061 on-disk `/wrapup`
+files, every one still present, + 67 git-derived), **no disk↔DB drift**, 0 unenriched, 5,825 chunks
+all embedded, 1,286 atlas points (= every card), 8,982 kg nodes / 21,515 edges, `kg_raw` complete at
+`kg-v1`. Wanda answered 200; LM Studio was up on :1235 with nothing loaded. `npm run dev` lands on
+**:3001** (OrbStack owns :3000) and every route returned 200 — note there is no `/sessions` index,
+that list lives on `/`.
+
+**Decisions Kam took** (these were what the list was blocked on): index Star — yes; SSE guard —
+approved; `chunk_size=256` — approved; merge nudge — yes; lockfile helper — yes; fusion knobs —
+measure, adopt only if clear; tech labels — identities only; "what is X" crowd-out — deferred;
+hostnames — see below.
+
+**What landed** (one commit; `tsc` and `lint` clean)
+
+- **SSE Stop guard** (`src/app/api/copilot/chat/route.ts`): `closed` hoisted so `cancel()` can set
+  it, and `enqueue` wrapped in try/catch.
+- **`chunk_size=256`** in `createVecTable` (`src/lib/db.ts`) — code only; the `--rebuild` that
+  applies it is still owed.
+- **Four tech identities** (`src/lib/tech.ts`): vLLM, LiteLLM, Prisma, k3s.
+- **Hostname stopgap**: `ban: ["transmeet.kamstar.net"]` in `config/kg-overrides.json`.
+- **Merge nudge** (`scripts/sync-data.sh`): `embed_merges()` counts
+  `kg_aliases WHERE how LIKE 'embed:%'` either side of `graph:build` and nudges when it moves.
+- **`npm run lockfile:fix`** (`scripts/lockfile-fix.sh`) + the CLAUDE.md pointer.
+
+**The pivot: hostnames are a whole piece of work, not an open item**
+
+S8 logged `transmeet.kamstar.net` as a low-priority "nothing is needed to keep them". Kam's actual
+requirement is the opposite and much wider: **no hostnames at all in queryable data**, on the same
+principle that keeps Person entities out — internal infrastructure, his own domains and client
+domains alike — plus an ingest guard so they can't come back. Scoped into
+`.planning/hostname-redaction/PROMPT.md` with the survey that makes it tractable.
+
+**The survey** (every text-bearing table, deliberately broad dotted-name regex): 752/1,128 sessions,
+1,440/5,825 chunks, 281/1,128 `kg_raw` rows, 215/8,982 `kg_nodes`, 14/44 knowledge docs, 10/114
+projects — 1,623 distinct candidate strings. Most frequent:
+`wanda-gpu-2.lat.internal.ru.com` (174), `tm.expertsplus.ai` (165), `kampoc.gsq.internal` (116),
+`transmeet.kamstar.net` (81).
+
+**Findings for that work**
+
+- **False positives are the whole problem.** A shape-based regex also matches `llama.cpp` (100),
+  `window.confirm` (46), `audioContext.destination` (39), `chrome.storage.sync` (22),
+  `schema.prisma` (22), `gx10-meet.service` (52, a systemd unit), `template.potx`, `env.production`.
+  The rule has to be **suffix-driven**, with a dry-run report approved before any write.
+- **A DB-only scrub is self-undoing.** `scripts/ingest.ts` re-reads every source `.md` and its upsert
+  overwrites `summary`/`decisions`/`tech`/… on conflict, so the guard belongs in the ingest path
+  (between `parseSession` at :242 and `upsertSession.run` at :321, which keeps `parse-session.ts`
+  frozen). Then a plain re-ingest *is* the sweep.
+- **`kg_raw` holds verbatim quotes**, so redacting stored rows breaks the quote invariant unless the
+  source text is redacted identically; the alternative is a `PROMPT_VERSION` bump at ~2¼ h.
+- **The enriched columns may contain hostnames too**, and they are not re-derivable from redacted
+  source without an LM Studio pass.
+
+**Paused behind it** (both approved, deliberately not started): indexing Star — its own 26 logs are
+the densest source of internal hostnames in the corpus; and the fusion measurement — redaction moves
+~25% of the chunks.
+
+**Also still owed**, folded into that work because it re-embeds anyway: `embed -- --rebuild` for
+`chunk_size=256`, and `npm run ingest` for the four new tech labels. **Nothing was deployed or
+pushed** — the DB is untouched.
+
+**Verification beyond the gate**
+
+- vec0 0.1.9 accepts `chunk_size=256` in that DDL position, with a working KNN (scratch table).
+- The SSE throw is real in Node 25 at the stream level — `enqueue` after `cancel()`, after `close()`,
+  and the route's own `[DONE]`-then-`close()` shape all give `TypeError: Invalid state`. A normal
+  stream still ends `[DONE]` (66 events). **Not reproduced end to end**: aborting a real request
+  against `next dev` didn't throw on the *unpatched* route either, so dev's plumbing doesn't appear
+  to call `cancel()` on a client disconnect. Recorded rather than claimed as a before/after.
+- Tech labels fire on 69 / 58 / 26 / 23 sessions; `Testing` still 175, `Reverse Proxy` still 62,
+  **0 stray Playwright chips**.
+- `embed_merges()` reads 56 today and returns empty on a missing DB; `bash -n` clean.
+- `npm run lockfile:fix` reported the current lockfile linux-complete.
+- `matchesRef` is exact on `normName`, so the `ban` entry hits only the two nodes named exactly
+  that — not `Decision:Decommission transmeet.kamstar.net` nor the two `Session:` titles.
+
+**A scoping call worth knowing about.** The ban was deliberately narrowed to Kam's own domain and
+*not* applied to `kampoc.gsq.internal`, `wanda-gpu-2.lat.internal.ru.com`, `git.internal.ru.com` or
+`rise.pluto.internal`, because `wanda-gpu-2` and `devserver` are deliberate `seeds` and banning them
+would delete real portfolio structure. Kam then said he wants all of them gone — which is what
+turned this into its own piece of work rather than a one-line override.

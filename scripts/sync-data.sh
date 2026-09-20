@@ -54,6 +54,8 @@ ENRICH_RAN=0
 # fresh vectors hang off it); EMBED_BEHIND says why chunks were left without vectors.
 EMBED_RAN=0
 EMBED_BEHIND=""
+# Step 5: set when graph:build's embedding-merge count moved, so the closing nudge can say so.
+MERGES_CHANGED=""
 
 # Count on-disk session files (canonical location: each project's
 # .planning/sessions/). *.local.md are credentials and never ingested.
@@ -249,6 +251,14 @@ meta_value() {
   [ -f "${LOCAL_DB}" ] || { echo ""; return; }
   sqlite3 "${LOCAL_DB}" "SELECT datetime(value) FROM meta WHERE key = '$1';" 2>/dev/null || echo ""
 }
+# How many aliases joined their node by embedding similarity. There is no merge count in meta, so
+# this is the stable stand-in build-graph.ts itself uses; it is the one resolution step no rule
+# decides, so a change in it is the signal to go and read the merges.
+embed_merges() {
+  [ -f "${LOCAL_DB}" ] || { echo ""; return; }
+  sqlite3 "${LOCAL_DB}" "SELECT COUNT(*) FROM kg_aliases WHERE how LIKE 'embed:%';" 2>/dev/null || echo ""
+}
+
 # extract-graph.ts's key: COPILOT_API_KEY only (no EMBED_API_KEY fallback), real env before
 # .env.local — same resolution embed_key() uses, minus the embeddings-only alias.
 kg_key() {
@@ -298,6 +308,7 @@ fi
 
 if [ "${GRAPH_STALE}" -eq 1 ] || [ "${EXTRACT_RAN}" -eq 1 ]; then
   echo "> Building the graph ..."
+  MERGES_BEFORE="$(embed_merges)"
   if [ "${WANDA_UP}" -eq 1 ]; then
     if ! npm run --silent graph:build; then
       echo "  WARN graph:build failed (above) - the previous graph ships." >&2
@@ -307,6 +318,10 @@ if [ "${GRAPH_STALE}" -eq 1 ] || [ "${EXTRACT_RAN}" -eq 1 ]; then
     if ! npm run --silent graph:build -- --no-embed-merge; then
       echo "  WARN graph:build failed (above) - the previous graph ships." >&2
     fi
+  fi
+  MERGES_AFTER="$(embed_merges)"
+  if [ -n "${MERGES_BEFORE}" ] && [ -n "${MERGES_AFTER}" ] && [ "${MERGES_BEFORE}" != "${MERGES_AFTER}" ]; then
+    MERGES_CHANGED="${MERGES_BEFORE} -> ${MERGES_AFTER}"
   fi
 else
   echo "> Graph is up to date - skipping graph:build."
@@ -325,6 +340,18 @@ if [ -n "${EMBED_BEHIND}" ]; then
   echo "!  Embeddings are behind: ${EMBED_BEHIND}."
   echo "   Semantic search on the box won't see that text yet. Fix the cause above (usually: get on"
   echo "   the VPN), then re-run: npm run sync"
+fi
+
+# --- Nudge: did entity resolution merge differently? ----------------------------
+# Advisory only — judging a merge means reading it, which is a person's job. The resolver alone
+# is ~86% precise here, and what it gets wrong are siblings ("Create Node modal" / "Edit Node
+# modal") that only reading catches.
+if [ -n "${MERGES_CHANGED}" ]; then
+  echo
+  echo "!  Embedding merges changed (${MERGES_CHANGED})."
+  echo "   Those are entity resolution's own judgement calls. Read them, and add any wrong pair to"
+  echo "   \"split\" in config/kg-overrides.json:"
+  echo "     npm run graph:build -- --report-merges     (or: npm run lab:kg-merges)"
 fi
 
 # --- Nudge: are the briefs behind the data? -------------------------------------

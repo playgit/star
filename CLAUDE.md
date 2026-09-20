@@ -377,8 +377,10 @@ Gotchas (hard-won — do not rediscover):
   upgrades to npm 11 before `npm ci` (npm 10 in node:22-slim mishandles bundled optional
   deps) — keep that too, and keep `IMAGE` in deploy.sh in sync with the Dockerfile base.
   Any `npm i` on the Mac can trigger it: on 2026-09-18 `npm i sqlite-vec` dropped the
-  `@emnapi/*` entries. After adding a dependency, regenerate the lockfile in `node:22-slim`
-  with the same two commands the preflight uses.
+  `@emnapi/*` entries, and `npm i -D umap-js` and `npm i d3-force` each did it again.
+  **After any `npm i`, run `npm run lockfile:fix`** (`scripts/lockfile-fix.sh` — the same
+  validate-and-regenerate the deploy preflight does, in the same image, but on demand and
+  leaving the result unstaged so it commits with the dependency that caused it).
 - **Read-only serve**: the container sets `STAR_READONLY=1`, so `getDb()` opens
   `{ readonly: true, fileMustExist: true }` — no WAL/schema-init. `push-db.sh` MUST rewrite the
   snapshot to `journal_mode=DELETE`: a WAL-mode file on a `:ro` mount throws `SQLITE_CANTOPEN`

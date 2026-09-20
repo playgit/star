@@ -24,6 +24,7 @@
     "push:db": "bash scripts/push-db.sh",
     "sync": "bash scripts/sync-data.sh",
     "deploy": "bash scripts/deploy.sh",
+    "lockfile:fix": "bash scripts/lockfile-fix.sh",
     "lab:cosine": "tsx scripts/lab/cosine-by-hand.ts",
     "lab:chunks": "tsx scripts/lab/chunk-stats.ts",
     "lab:quant": "tsx scripts/lab/quantization.ts",
