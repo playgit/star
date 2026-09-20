@@ -22,7 +22,7 @@ Plan: `PLAN.md` (authoritative). Prompts: `prompts/session-N.md`. Session logs g
 | 12 | Graph copilot + GraphRAG + pipeline | ✅ | graph tools, prompt tier, `graphrag.ts`, `eval` hybrid+graph, `sync-data.sh` graph gate, `docs/lab/08`, CLAUDE/README | 5 graph questions; sync skips at 0 pending | 2026-09-20 · all gate lines PASS · `hybrid+graph` recall@10 −0.13 vs hybrid (documented, not fixed) · code + graph (8,982n/21,515e) deployed + `push:db` · autopilot sonnet/high |
 | 13 | LoRA I — lab scaffold + dataset | ✅ | `lab/lora/` (uv 3.12, `llm.py`, `retrieve.py`, `make_dataset.py`), `src/app/api/retrieve/route.ts` (gated), `data/{plain,raft,mix}/*.jsonl`, `docs/lab/09` | samples read well; holdout assertion passes | 2026-09-20 · all gate lines PASS · 1,202 Wanda calls in 52 min, 0 retries → 10,653 examples · 0 holdout violations / 0 dead links / 0 privacy leaks in 20,241 lines · not deployed (route 404s in prod) · autopilot opus/max |
 | 14 | LoRA II — train + evaluate | ✅ | `config/lora-qwen3-{4b,1.7b-smoke}.yaml`, `evaluate.py` (4 arms + judge + `--rescore`), `adapters/qwen3-4b` (gitignored), `results/results-2026-09-20.{md,json}`, note 09 completed | val loss falls; 4-arm results | 2026-09-20 · all gate lines PASS · 125 min training, val 5.444 → 1.235 @1000 → 1.288 @1500 · RAG 0.733 vs closed 0.089; tool fidelity 0 % → 100 %; halluc. links 51 % → 9 % · not deployed · autopilot opus/max |
-| 15 | LoRA III — ship + write-up | ⬜ | `export.sh`, LM Studio model, copilot on tuned model, `docs/lab/README.md` | `lms ls`; tools parse; write-up linked | |
+| 15 | LoRA III — ship + write-up | ✅ | `lab/lora/export.sh`, `star/star-copilot-4b` in LM Studio, `docs/lab/README.md` "The arc" + completed glossary + whole-course prompt, note 09 "Shipping it", README/CLAUDE, `.dockerignore` | `lms ls`; tool calls parse in the copilot; six-section audit; PLAN §7 | 2026-09-20 · all gate lines PASS · tuned model measured and **deliberately not shipped** (loops on tool calls) · code `fdea289` deployed + `push:db` · autopilot opus/high |
 
 Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
@@ -1266,3 +1266,106 @@ Runtime: opus/max (autopilot attempt 1)
   temperature 0. Reported as "no difference"; the `plain`-vs-`raft` ablation is the way to settle it.
 - **`--rescore` was written before it was needed and immediately paid for itself** — the citation
   column was added to a finished run without spending another 25 GPU-minutes.
+
+
+### Session 15: LoRA III — ship + write-up (✅ 2026-09-20)
+
+Summary: `.planning/sessions/2026-09-20-lora-ship-writeup.md`. Runtime: opus/high (autopilot
+attempt 1). **The roadmap is complete: 15 of 15 ✅.**
+
+**What landed**
+
+- **`lab/lora/export.sh`** — `mlx_lm.fuse` the adapter into its base → `export/<name>/` → copy to
+  `~/.lmstudio/models/star/<name>/` → print the `lms load` and `COPILOT_*` lines. The base is read
+  out of `adapter_config.json` rather than passed in, and `--dequantize` is added only when that
+  base's `config.json` carries a `quantization` block. Fused `adapters/qwen3-4b` →
+  `star-copilot-4b` (7.5 GB) in about a minute; installed the untouched `Qwen3-4B-bf16` beside it
+  as `qwen3-4b-base` so the A/B isolates the adapter rather than model size or endpoint.
+- **The feel test** — the same five questions (project summary, "similar to", a graph connection,
+  a first-appearance timeline, list-with-links) through `POST /api/copilot/chat` against three
+  models, links scored against `star.db`:
+
+  | arm | median s | tool events | links | invented | raw `<tool_call>` in the answer | median words |
+  |---|---|---|---|---|---|---|
+  | `star-copilot-4b` (fused LoRA) | 8.8 | 18 | 2 | 1 | 3 of 5 | 9 |
+  | `qwen3-4b-base` (same base, untuned) | 27.0 | 7 | 22 | 0 | 0 | 129 |
+  | `qwen3.8-27b` (Wanda, the default) | 35.0 | 20 | 70 | 0 | 0 | 159 |
+
+- **`docs/lab/README.md` § The arc** — the closing chapter: the five-row retrieval table
+  (`keyword-doc` → `keyword-chunk` → `semantic` → `hybrid` → `hybrid+graph`), the four-arm
+  generation table, "the bill" (build cost, recurring cost, MB of `star.db` by `dbstat`, new deps,
+  what it bought, per layer), five surprises, six open experiments, and the whole-course
+  "Walk me through everything" prompt. Glossary completed with fusing, tool fidelity, feel test,
+  closed-book, and robustness-win-vs-ranking-win.
+- **Note 09** gained `### Shipping it`, a new Try (the tuned/base copilot A/B), two Quiz items, and
+  an updated walkthrough prompt. **README.md** gained a Learning lab section and the two `/graph`
+  pages it was missing; **CLAUDE.md** gained the lab's train/eval/export commands and the
+  `COPILOT_MODEL` swap recipe.
+- **`.dockerignore`** now excludes `lab` and `eval`. The build stage is `COPY . .`, so this deploy
+  would otherwise have been the first to ship the Python lab into the image.
+
+**Gate (all PASS)**
+
+1. `npx tsc --noEmit`, `npm run lint`, `npm run build` clean; Docker build passed the sqlite-vec
+   smoke line on deploy.
+2. `npm run sync` no-change: ingest → "Nothing to enrich" → knowledge:sync → "Nothing to embed" →
+   "Nothing to extract" → graph rebuilt (2.6 s) → push. 1 m 55 s, **not** the plan's < 1 min —
+   PLAN §7 corrected with the three reasons.
+3. Knowledge round-trip: one section appended to `knowledge/faq.md` → `knowledge:sync` →
+   `embed --plan` printed `pending=1` → one vector embedded → `search_knowledge` returned that
+   exact section as its top hit. Reverted and re-synced; back to 5,825 chunks.
+4. On the box: `/`, `/projects`, `/sessions/[id]`, `/tech`, `/atlas`, `/graph`, `/graph/36` and
+   `/search` in all three modes all 200, with `VEC #n` provenance badges in the hybrid results;
+   `docker logs star-web-1` has 0 sqlite-vec warnings. An unreachable `EMBED_URL` returns the
+   keyword notice and 3 hits rather than throwing (run locally — see the summary for why not on
+   the box). Note: the first request after `push:db` 502s while the container restarts.
+5. `npm run eval`: hybrid recall@10 **0.88** vs keyword-doc **0.44**, MRR 0.83 vs 0.42; no question
+   moved against `eval/results/2026-09-18.json`.
+6. Copilot smoke on the box: **10 of 10** answered, every one with tool activity rows (1–4 tool
+   calls each) and 55 links between them, 5–57 s per turn, **0** "Invalid Server Actions".
+7. Six-section audit of all eight notes: **no gaps** — 8/8 have What & why · Predict · Try · Quiz ·
+   Read · Walk me through it, every Quiz answer is in a `<details>` block (58 questions, 58
+   answers), and every file path named in a walkthrough prompt exists.
+
+**Decisions**
+
+- Fused the **final** adapter (iter 1500), not the better-val `0001000` checkpoint, so the shipped
+  model is the one Session 14's table measured.
+- **No GGUF.** LM Studio runs MLX natively; `--export-gguf` is Llama-family only. The llama.cpp
+  route is documented in both READMEs, not walked.
+- **The tuned model is installed and not shipped.** `config/portfolio.json` still points the
+  copilot at Wanda's `qwen3.8-27b`. The gate asked whether tool calls parse — they do — not whether
+  the model is better, and it isn't.
+- **Did not touch the `sync` graph-staleness gate** (below). Changing pipeline gating on the
+  roadmap's last session is outside this session's boundaries.
+
+**Found along the way**
+
+- **The adapter learned to reach for tools and never learned to stop.** On 3 of 5 questions it
+  called the same tool until `MAX_TOOL_ROUNDS` ran out; the route's final round then forces
+  synthesis with an **empty tool list**, so the model's next textual tool call had no parser to
+  catch it and `<tool_call>{…}</tool_call>` became the user-visible answer. Session 14's "tool
+  fidelity 0% → 100%" is the same fact from the flattering side. The cause is in the data: every
+  tool example in `make_dataset.py` is single-turn, so nothing ever showed the model a tool
+  *result* followed by an answer.
+- **The offline eval could not have caught it.** Four arms, 45 questions, six metrics, and the
+  failure that made the model unshippable took five questions through the real copilot to find.
+- **`lms load` wants the model *key*, not the path.** `lms ls --json` reports
+  `path: star/star-copilot-4b` with `modelKey: star-copilot-4b`; `lms load star/star-copilot-4b`
+  fails with "No model found that matches model key".
+- **macOS bash 3.2 fails an empty array expansion under `set -u`** (`DEQUANT[@]: unbound
+  variable`), which is why `export.sh` builds that flag as a string.
+- **`graph:build` always runs inside `npm run sync`.** Every `ingest` writes `meta.last_ingest`,
+  which is then newer than `meta.kg_built_at`, so `GRAPH_STALE=1` on every run and the skip branch
+  is unreachable. Idempotent and 2.6 s, so it is a wart, not a bug — logged as an open item and in
+  PLAN §7.
+- **`.dockerignore` had not kept up with `lab/`.** Sessions 13 and 14 were never deployed, so this
+  is the first deploy where `COPY . .` would have pulled the Python lab into the build context.
+
+**Open items carried past the roadmap**
+
+- 9 of 33 project briefs are stale — `/build-knowledge` then `npm run knowledge:push`.
+- The `sync` graph-staleness gate above.
+- The six experiments in `docs/lab/README.md` § *Open questions* — chief among them a **multi-turn
+  tool dataset**, which is the concrete fix for the failure this session found.
+- `/archive-roadmap` retires `.planning/embeddings-graph-lora/` into `.planning/archive/`.
