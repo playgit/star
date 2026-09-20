@@ -19,6 +19,9 @@
     "graph:extract": "tsx scripts/extract-graph.ts",
     "graph:build": "tsx scripts/build-graph.ts",
     "graph": "npm run graph:extract && npm run graph:build",
+    "redact": "tsx scripts/redact.ts",
+    "redact:report": "tsx scripts/redact.ts --report",
+    "redact:check": "tsx scripts/redact.ts --check",
     "search": "tsx scripts/search.ts",
     "eval": "tsx scripts/eval-retrieval.ts",
     "push:db": "bash scripts/push-db.sh",
@@ -30,6 +33,7 @@
     "lab:quant": "tsx scripts/lab/quantization.ts",
     "lab:mrl": "tsx scripts/lab/mrl-truncation.ts",
     "lab:kg-norm": "tsx scripts/lab/kg-norm-check.ts",
+    "lab:redact": "tsx scripts/lab/redact-check.ts",
     "lab:kg-merges": "tsx scripts/lab/kg-merges.ts",
     "lab:kg-resolve": "tsx scripts/lab/kg-resolve-check.ts"
   },
