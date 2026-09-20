@@ -26,8 +26,8 @@
  * STAR_DB_PATH points the eval at a scratch copy of the DB, for example one re-embedded with
  * EMBED_SECTIONS or narrowed with EMBED_DIMS + `embed --rebuild` (the note shows how).
  *
- * Usage: npm run eval [-- --systems keyword-doc,keyword-chunk,semantic,hybrid] [--k 10] [--rrf-k 60]
- *                        [--weights 1,1] [--depth 60] [--strategy card|centroid] [--label name]
+ * Usage: npm run eval [-- --systems keyword-doc,keyword-chunk,semantic,hybrid] [--k 10] [--rrf-k 10]
+ *                        [--weights 1,3] [--depth 60] [--strategy card|centroid] [--label name]
  *                        [--compare eval/results/<file>.json] [--questions file] [--only q01,q02]
  *                        [--no-save] [--verbose]
  * Writes eval/results/<date>[-label].json with every question's ranked lists and scores.
@@ -50,7 +50,7 @@ import {
 } from "./lib/eval-set";
 import { getDb, hasVecIndex, vecAvailable } from "../src/lib/db";
 import { searchSessions } from "../src/lib/queries";
-import { DEFAULT_DEPTH, RRF_K, search, similarItems, type SearchMode, type UnifiedHit } from "../src/lib/search";
+import { DEFAULT_DEPTH, DEFAULT_WEIGHTS, RRF_K, search, similarItems, type SearchMode, type UnifiedHit } from "../src/lib/search";
 import { SESSION_SECTIONS } from "../src/lib/chunking";
 import { getEmbedConfig } from "../src/lib/llm/config";
 import { truncateAndNormalise } from "../src/lib/llm/embed";
@@ -66,7 +66,7 @@ type Scope = (typeof SCOPES)[number];
 const STRATEGIES = ["card", "centroid"] as const;
 type Strategy = (typeof STRATEGIES)[number];
 
-const USAGE = `Usage: npm run eval [-- --systems ${SYSTEMS.join(",")}] [--k 10] [--rrf-k 60] [--weights 1,1]
+const USAGE = `Usage: npm run eval [-- --systems ${SYSTEMS.join(",")}] [--k 10] [--rrf-k ${RRF_K}] [--weights ${DEFAULT_WEIGHTS.bm25},${DEFAULT_WEIGHTS.vec}]
                        [--depth 60] [--strategy card|centroid] [--label name] [--compare eval/results/<file>.json]
                        [--questions ${QUESTIONS_FILE}] [--only q01,q02] [--no-save] [--verbose]`;
 
@@ -80,7 +80,8 @@ function parseArgs(argv: string[]) {
     systems: [...SYSTEMS] as System[],
     k: 10,
     rrfK: RRF_K,
-    weights: [1, 1] as [number, number],
+    // the app's shipped defaults, so a plain `npm run eval` measures what /search and the copilot run
+    weights: [DEFAULT_WEIGHTS.bm25, DEFAULT_WEIGHTS.vec] as [number, number],
     depth: DEFAULT_DEPTH,
     strategies: [...STRATEGIES] as Strategy[],
     label: "",

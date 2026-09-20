@@ -24,8 +24,25 @@ export type HitKind = ChunkKind;
 export const SEARCH_MODES: readonly SearchMode[] = ["hybrid", "semantic", "keyword"];
 export const HIT_KINDS: readonly HitKind[] = ["session", "project", "knowledge"];
 
-/** RRF's k (Cormack et al. 2009). It damps the top ranks: 1/61 for first place against 1/62 for second. */
-export const RRF_K = 60;
+/**
+ * RRF's k (Cormack et al. 2009). It damps the top ranks: at k = 60, first place is worth 1/61
+ * against second's 1/62 — nearly the same, so a chunk that is mediocre in *both* lists outscores
+ * one that is first in a single list. k = 10 sharpens that: 1/11 against 1/12.
+ *
+ * Was 60 until 2026-09-20. `.planning/hostname-redaction` Session 3 measured k = 10 together with
+ * `DEFAULT_WEIGHTS` against the 45-question set and adopted both under the rule fixed in advance
+ * (`.planning/embeddings-graph-lora/TRACKER.md`): hybrid recall@5 +0.13 [+0.05, +0.22],
+ * hybrid+graph +0.09 [+0.01, +0.17], with no regression in recall@10 or MRR on either. Each knob
+ * *alone* failed that rule — see `eval/results/2026-09-20-rrf10-w13.json`.
+ */
+export const RRF_K = 10;
+/**
+ * Per-list RRF weights: the vector leg counts 3× the BM25 leg (w/(k + rank)). Adopted with
+ * RRF_K = 10 in the same measurement. BM25 still decides ties the vectors can't see (an exact
+ * identifier, a commit hash) and is still the whole answer when Wanda is unreachable — one list
+ * fused with itself is unaffected by its weight.
+ */
+export const DEFAULT_WEIGHTS: Record<"bm25" | "vec", number> = { bm25: 1, vec: 3 };
 /** How many chunks each leg (BM25, vector) contributes before fusion. A different 60 from RRF_K. */
 export const DEFAULT_DEPTH = 60;
 export const DEFAULT_LIMIT = 20;
@@ -76,8 +93,8 @@ export interface SearchOpts {
   project?: string; // a project slug; knowledge docs about no single project drop out
   depth?: number; // chunks per leg before fusion (default 60)
   limit?: number; // parents returned (default 20)
-  rrfK?: number; // RRF's k (default 60); the lab and the eval turn this knob
-  weights?: Partial<Record<"bm25" | "vec", number>>; // per-list RRF weights (default 1 each); the eval's --weights
+  rrfK?: number; // RRF's k (default RRF_K = 10); the lab and the eval turn this knob
+  weights?: Partial<Record<"bm25" | "vec", number>>; // per-list RRF weights (default DEFAULT_WEIGHTS); the eval's --weights
   queryVector?: Float32Array; // a precomputed query embedding (the eval's cache): no embedding call is made
   signal?: AbortSignal; // aborts the query embedding
 }
@@ -495,7 +512,7 @@ export async function search(q: string, mode: SearchMode = "hybrid", opts: Searc
     return done("keyword", groupToParents(rrfFuse({ bm25 }), limit, { terms }), notice);
   }
   if (mode === "semantic") return done("semantic", groupToParents(rrfFuse({ vec }), limit, { terms }));
-  const fused = rrfFuse({ bm25: bm25!, vec }, opts.rrfK ?? RRF_K, opts.weights);
+  const fused = rrfFuse({ bm25: bm25!, vec }, opts.rrfK ?? RRF_K, opts.weights ?? DEFAULT_WEIGHTS);
   return done("hybrid", groupToParents(fused, limit, { terms, fused: true }));
 }
 

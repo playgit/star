@@ -45,8 +45,9 @@ has five more. This is the tape.
 ### Retrieval, measured
 
 All five rows are the same 45 hand-validated questions (`eval/questions.jsonl`, sha `4bdb7251e2`),
-k = 10, over the same 5,767-chunk index. `npm run eval` reproduces rows 1–4 offline; row 5 needs
-`--systems hybrid,hybrid+graph`.
+k = 10, over the same 5,767-chunk index, **fused at RRF k = 60 with equal weights — the default as
+it stood in Session 15**. Reproduce them with `npm run eval -- --rrf-k 60 --weights 1,1`; the table
+after this one is today's shipped engine.
 
 | system | hit@5 | hit@10 | recall@5 | recall@10 | MRR | ms/query | note |
 |---|---|---|---|---|---|---|---|
@@ -70,6 +71,50 @@ Two readings that matter more than the ranking:
   identifier (`vec_chunks`, `ENOBUFS`, a commit hash) that no embedding places well. "Not
   measurably better, and strictly more robust" is a real reason to ship something, as long as you
   say it out loud rather than claiming a win the numbers don't show.
+
+#### Re-measured 2026-09-20, after redaction — and the fusion knob finally turned
+
+`.planning/hostname-redaction` Session 3 re-ran the same 45 questions on the settled corpus: 5,985
+chunks, because redaction re-embedded 329 of them and Star's own 29 session logs entered the index.
+It also spent the decision Session 5 had deferred and Session 12 never re-tested. `RRF_K` is now
+**10** and `DEFAULT_WEIGHTS` **bm25 1 : vec 3** (`src/lib/search.ts`), and
+`scripts/eval-retrieval.ts` imports both, so `npm run eval` with no flags is this table:
+
+| system | hit@5 | hit@10 | recall@5 | recall@10 | MRR | ms/query |
+|---|---|---|---|---|---|---|
+| `keyword-doc` | 0.53 | 0.56 | 0.37 | 0.43 | 0.415 | 4.9 |
+| `keyword-chunk` | 0.78 | 0.84 | 0.59 | 0.69 | 0.583 | 6.8 |
+| `semantic` | 0.96 | 0.96 | 0.82 | 0.88 | **0.854** | 17.2 |
+| `hybrid` — **shipped**, k = 10, weights 1:3 | **0.96** | **0.98** | **0.82** | **0.90** | 0.845 | 23.1 |
+| `hybrid+graph` | 0.91 | 0.96 | 0.73 | 0.85 | 0.657 | 25.7 |
+
+**The rule was fixed before the measurement**, which is the only reason the result can be trusted:
+adopt only if recall@5's paired interval excludes 0 *and* neither recall@10 nor MRR regresses, on
+`hybrid` **and** `hybrid+graph`. Against the same corpus at k = 60 / 1:1:
+
+| change | hybrid recall@5 | hybrid+graph recall@5 | verdict |
+|---|---|---|---|
+| `--rrf-k 10` alone | +0.11 [+0.04, +0.18] | · [−0.04, +0.06] | **fails** — one leg can't tell |
+| `--weights 1,3` alone | +0.10 [+0.04, +0.17] | +0.02 [−0.07, +0.12] | **fails** — same leg |
+| **both together** | **+0.13 [+0.05, +0.22]** | **+0.09 [+0.01, +0.17]** | **adopt** (recall@10 +0.02 / +0.14, MRR +0.02 / +0.09) |
+
+Three things worth taking from that. **A pre-agreed rule turns a tempting number into a decision**:
+each knob on its own produces a headline as good as the pair's on `hybrid`, and the rule is what
+refuses it. **The two knobs do the same thing from different ends** — k = 10 sharpens the top of
+each list, the 1:3 weight tilts the fusion toward the leg that was already carrying it — and
+neither alone lifts the one system with a noisy third list. And **the gap to `semantic` is still
+not a win**: hybrid's recall@10 edge is +0.022, 95% CI [0.000, +0.056], an interval that *touches*
+zero. The honest sentence above is unchanged — hybrid ships because it degrades gracefully and
+finds exact identifiers, not because 45 questions can separate it.
+
+Redaction itself moved retrieval by almost nothing, which was the hoped-for answer: hybrid
+recall@5 −0.03 [−0.07, +0.00], recall@10 · [−0.02, +0.01], MRR · [−0.01, +0.00]. That delta covers
+both halves of this roadmap: Session 2 re-embedded the **329** chunks whose text the rule changed,
+and Session 3 added Star's own **155** chunks (29 sessions, 1 project), taking the index 5,767 →
+5,985. The two questions that name the GPU server by hostname — q04 (*"the 25
+GbE link on wanda-gpu-2"*) and q34 (*"the wanda GPU server"*) — did not move at all: rr 1.00 and
+recall@10 1.00 before and after, because both use the **bare label**, which PLAN §3 deliberately
+left alone. A rule that had redacted bare labels too would have cost exactly those questions.
 
 ### Generation, measured
 
@@ -99,7 +144,8 @@ still points the copilot at Wanda's 27B.
 ### The bill
 
 What each layer actually cost, on this laptop, for this corpus (1,128 sessions, 114 projects,
-44 knowledge docs). "DB" is that layer's share of `data/star.db`, measured with `dbstat`.
+44 knowledge docs at the time of writing; 1,158 / 115 / 44 since Star indexed itself on
+2026-09-20). "DB" is that layer's share of `data/star.db`, measured with `dbstat`.
 
 | layer | build cost | recurring cost | DB | new deps | what it bought |
 |---|---|---|---|---|---|
@@ -110,9 +156,11 @@ What each layer actually cost, on this laptop, for this corpus (1,128 sessions, 
 | **The atlas** (03) | ~4 s + one LLM naming pass per rebuild | rebuilt only when vectors changed | 0.1 MB | `umap-js` | one page that shows the shape of six years of work |
 | **The graph** (06–08) | **131 min** of Wanda for 1,128 extractions + 85 s for the first resolve | new sessions only; resolve is 2.5 s offline after | 10.2 MB (`kg_*`, of which `kg_raw` is 4.5 MB) | `d3-force` | `/graph`, three copilot tools, evidence-backed answers to "how is X connected to Y" — and **−0.13 recall@10** when naively fused into ranking |
 | **LoRA** (09) | 52 min dataset (1,202 Wanda calls, 1.65 M tokens) + **125 min** training + ~1 min fuse | retraining, whenever the corpus moves | 0 | a whole separate Python project: `uv`, CPython 3.12, `mlx`, `mlx-lm` — plus 7.5 GB per fused model on disk | tool-call format and terseness, no knowledge, and a model that is now unshipped |
+| **Redaction** (10) | a day for the rule + a day to wire and backfill | ~0 — it is in the write path, so `npm run ingest` is the sweep; the guard is 1.2 s | 0 | — | the corpus can be shown to anyone: 1,496 leaks → 0, a pre-push gate that exits 1, and Star's own 29 logs finally in the index |
 
 `data/star.db` went from 12 MB to 119 MB across the roadmap, and **80 of those megabytes are one
-table**: vec0 preallocates 1,024 vector slots per partition, at 2,560 dims that is ~10 MB a block,
+table** (65.7 MB today: the redaction rebuild set vec0's `chunk_size` to 256, which cost nothing
+and returned ~15 MB of preallocation): vec0 preallocates 1,024 vector slots per partition, at 2,560 dims that is ~10 MB a block,
 and eight blocks are allocated for 5,825 vectors. `npm run lab:quant` shows int8 would hold 99.8%
 of the float top-10 at a quarter of that; `lab:mrl` shows 1,024 dims would hold most of it too.
 Neither was adopted, because 119 MB rsyncs to the devserver in seconds and accuracy that is free
@@ -124,7 +172,10 @@ there so it can be re-made when the corpus is 10× bigger.
 1. **Chunking beat embeddings.** The largest single jump in the whole roadmap came from splitting
    documents, not from adding a model (row 1 → row 2 above).
 2. **Hybrid's win is a robustness win, not a ranking win.** The bootstrap interval crosses zero
-   against pure semantic search. Nobody who ships "hybrid search" says this out loud.
+   against pure semantic search. Nobody who ships "hybrid search" says this out loud. *(Still true
+   after the 2026-09-20 re-tune: better-fused hybrid closes the recall@5 gap and edges recall@10 by
+   +0.022, but at 95% CI [0.000, +0.056] the interval still touches zero. Tuning fusion moved the
+   number and not the verdict.)*
 3. **Graph context makes ranked retrieval worse.** Equal-weight RRF between a good ranked list and
    a topically-related candidate list dilutes the good list. The graph is genuinely valuable — for
    *connection* questions, answered by tools with evidence — and genuinely harmful as a naive
@@ -148,9 +199,10 @@ Each of these is a session's worth of work, and each has a lab script or a knob 
 - **A multi-turn tool dataset.** The single concrete fix for the failure above: training lines that
   contain a tool *result* and the synthesis after it, not just the call. `make_dataset.py`'s tool
   examples already know the schemas; they stop one message too early.
-- **Weight the RRF legs.** `search()` takes `weights` per list, and it has never been tuned —
-  `npm run eval -- --weights 2,1` and `1,2` are two commands and would settle whether BM25 is
-  earning its place in the fusion or only its place in the fallback.
+- ~~**Weight the RRF legs.**~~ **Done, 2026-09-20** (see *Re-measured* above). It was two commands,
+  and the answer was the one the note feared: BM25 earns its place in the *fallback*, not in the
+  ranking. Shipped at 1:3 with k = 10. What is still open is the question underneath it — whether a
+  set of 45 paraphrase-heavy questions can tell a fusion win from a vector win at all.
 - **A bigger eval set.** Every "no measurable difference" on this page is a statement about 45
   questions. 150 would move several of them, and `scripts/eval-retrieval.ts` needs no changes —
   only more hand-validated rows, which is the expensive part and the whole point.
@@ -354,7 +406,7 @@ Complete as of Session 15 — every term the eight notes use, in the order the c
   Each covers the other's blind spot: typos and paraphrase for keywords, exact identifiers for
   vectors.
 - **RRF (reciprocal-rank fusion)**: merging ranked lists by summing `1/(k + rank)` over the lists each
-  item appears in, with k = 60. It uses positions only, so lists whose scores can't be compared (BM25,
+  item appears in, with k = 10 since 2026-09-20 (k = 60 before). It uses positions only, so lists whose scores can't be compared (BM25,
   cosine) fuse without calibration. Agreement wins: #2 in both lists (2/62) beats #1 in one (1/61)
   (`rrfFuse`).
 - **Recall leg**: one retriever in a hybrid system, whose job is to *find candidates* (recall), not to

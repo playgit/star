@@ -60,7 +60,13 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   `[DONE]` (66 events: 1 tool_call, 1 tool_result, 62 tokens, 1 done). **Not reproduced end to end**:
   aborting a real request against `next dev` didn't throw on the unpatched route either, so Next's dev
   plumbing doesn't appear to call the stream's `cancel()` on a client disconnect.)*
-- [ ] ▶ **Fusion could lean on the vectors** (found in S5). **Unpaused 2026-09-20** — the corpus has
+- [x] ▶ **Fusion could lean on the vectors** (found in S5). **CLOSED 2026-09-20 — measured and
+  adopted** in `.planning/hostname-redaction` Session 3: `--rrf-k 10 --weights 1,3` *together* clear
+  the rule below (hybrid recall@5 +0.13 [+0.05, +0.22]; hybrid+graph +0.09 [+0.01, +0.17]; recall@10
+  +0.02 / +0.14; MRR +0.02 / +0.09), while each knob alone fails it on `hybrid+graph`. Shipped as
+  `RRF_K` / `DEFAULT_WEIGHTS` in `src/lib/search.ts`, with `scripts/eval-retrieval.ts` importing them.
+  Hybrid still doesn't beat `semantic` measurably (recall@10 +0.022, CI [0.000, +0.056]).
+  Files: `eval/results/2026-09-20-{star-indexed,rrf10-w13}.json`. **Unpaused 2026-09-20** — the corpus has
   settled: hostname-redaction Session 2 re-embedded the 329 chunks the rule actually changed (the
   ~1,440 estimate was the broad-regex one; the suffix rule touched far fewer). Runs in
   `.planning/hostname-redaction` Session 3.
@@ -129,7 +135,11 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - **Still owed**: `npm run ingest` to rewrite `tech` on every row (the upsert sets `tech=@tech` on
     conflict, so one deterministic offline pass does it), then embed/atlas/graph/push. Folded into the
     hostname-redaction work.
-- [ ] ▶ **Index Star itself** (found in S3 as "there is no `star` project"). **Kam's call, 2026-09-20:
+- [x] ▶ **Index Star itself** (found in S3 as "there is no `star` project"). **DONE 2026-09-20** in
+  `.planning/hostname-redaction` Session 3: `skipEntries` is now `[".obsidian"]`, Star is project 115
+  with 29 sessions / 155 chunks / 29 `kg_raw` rows, and all 8 of its hostname-bearing logs arrived
+  pseudonymised (`redact:check` still exits 0). The substitutes below stay as the record of how the
+  roadmap worked around its absence. **Kam's call, 2026-09-20:
   yes, index it** — paused behind hostname redaction because Star's own session logs are the densest
   source of internal hostnames in the corpus. **Unpaused 2026-09-20**: the four write-path seams are
   in and `npm run redact:check` guards the push, so Star's logs now arrive redacted. Runs in

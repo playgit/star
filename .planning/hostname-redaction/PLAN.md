@@ -420,6 +420,13 @@ rule misses, add it to `PRIVATE_SUFFIXES` and say so in the tracker, but don't r
 - `src/lib/kg/norm.ts` (`hasPersonalData`, the `dropped[]` quote), `scripts/lab/kg-norm-check.ts`
 - `config/kg-overrides.json` (retire `ban`, re-point the `split`), `config/portfolio.json`
   (`skipEntries`, Session 3 only), `package.json`
+- **Session 3, adopting the fusion result:** `src/lib/search.ts` (`RRF_K` 60 → 10, new
+  `DEFAULT_WEIGHTS` = bm25 1 : vec 3, applied in `search()`), `scripts/eval-retrieval.ts` (imports
+  both for its defaults, so `npm run eval` measures what ships), and the docs that quoted k = 60:
+  `CLAUDE.md`, `docs/lab/02-hybrid-search-and-rrf.md` and `docs/lab/05-eval-and-quantization.md`
+  (dated callouts; note 02's worked arithmetic deliberately kept at k = 60), `docs/lab/README.md`
+  ("The arc"), `docs/lab/10-redaction.md` (Try 6, Quiz 9). This was not in the plan's file map
+  because "adopt" was never spelled out as an edit — it can only mean changing the shipped default.
 - `knowledge/projects/{transmeet,ai-hub,rise-mini,ma-crm,poc-server,pokeriment,adjaicent,marvin-base}.md`
   (the 8th, `marvin-base`, holds only the vendor hit in `nvidia.com/gpu`)
 - `CLAUDE.md`, `README.md`, `docs/lab/README.md`,

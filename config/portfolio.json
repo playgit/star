@@ -4,7 +4,7 @@
     { "label": "_PRJ", "path": "/Users/kstar/_PRJ" }
   ],
   "sessionsGlob": ".planning/sessions",
-  "skipEntries": [".obsidian", "star"],
+  "skipEntries": [".obsidian"],
   "gitAuthors": [
     "kamst@kapa.group",
     "kstar@qtz.ltd",

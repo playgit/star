@@ -161,6 +161,18 @@ Fusion stays at k = 60, 1:1, depth 60. The pull towards the vectors is consisten
 but borderline. The set leans on paraphrases (25 of 45), which favours vectors, and note 02's worked
 numbers (1/61, 2/61) assume k = 60. Session 12's eval adds a graph list and re-tests fusion.
 
+> **Followed up 2026-09-20, and this time it was adopted** (`.planning/hostname-redaction` Session
+> 3). The borderline reading above is what a deferred decision looks like when it is honest: the
+> knob was left alone *and written down*, with a rule agreed in advance for when to revisit it —
+> adopt only if recall@5's paired interval excludes 0 **and** neither recall@10 nor MRR regresses,
+> on both `hybrid` and `hybrid+graph`. Re-measured on the settled corpus, `--rrf-k 10 --weights 1,3`
+> together clears every leg (hybrid recall@5 +0.13 [+0.05, +0.22]; hybrid+graph +0.09 [+0.01,
+> +0.17]) while each knob *alone* fails it — `--rrf-k 10` leaves hybrid+graph's recall@5 at
+> [−0.04, +0.06] and `--weights 1,3` at [−0.07, +0.12]. `RRF_K` and `DEFAULT_WEIGHTS` in
+> `src/lib/search.ts` now ship at 10 and 1:3, and `scripts/eval-retrieval.ts` imports them, so a
+> plain `npm run eval` measures what `/search` runs. The table above reproduces with
+> `--rrf-k 60 --weights 1,1`.
+
 ## Predict
 
 Answer these before running anything.

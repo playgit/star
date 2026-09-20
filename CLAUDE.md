@@ -141,10 +141,16 @@ tagline/overview/category per project) → `scripts/embed.ts` (chunks via `src/l
 hash-reconciles the `chunks` table, embeds pending chunks into `vec_chunks` via Wanda) →
 server components query via `src/lib/queries.ts`. Search is `src/lib/search.ts`: BM25 over
 `chunks_fts` (terms ORed) plus a KNN over `vec_chunks` (one per `kind` partition), fused with RRF
-(k = 60), grouped to parents by their best chunk. Every hit carries provenance (ranks, similarity,
-RRF score, section). It falls back to keyword search with a `notice` instead of ever throwing.
-`npm run eval` (`scripts/eval-retrieval.ts`, note `docs/lab/05`) is what tunes it: Session 5 kept
-k = 60, 1:1 weights, depth 60 and 2,560-d float32 vectors on the numbers (PLAN §3).
+(`RRF_K = 10`, `DEFAULT_WEIGHTS` = bm25 1 : vec 3), grouped to parents by their best chunk. Every hit
+carries provenance (ranks, similarity, RRF score, section). It falls back to keyword search with a
+`notice` instead of ever throwing.
+`npm run eval` (`scripts/eval-retrieval.ts`, note `docs/lab/05`) is what tunes it, and its defaults are
+imported from `search.ts`, so a plain `npm run eval` always measures what ships. Session 5 kept k = 60,
+1:1 weights, depth 60 and 2,560-d float32 vectors on the numbers (PLAN §3); **hostname-redaction Session
+3 moved fusion to k = 10 / 1:3** once the corpus had settled — hybrid recall@5 +0.13 [+0.05, +0.22] and
+hybrid+graph +0.09 [+0.01, +0.17], no regression in recall@10 or MRR, under a rule fixed before the
+measurement. Each knob *alone* failed that rule, so they are adopted as a pair; `--rrf-k 60 --weights 1,1`
+reproduces every result file written before 2026-09-20. Depth stayed 60.
 The atlas is `scripts/atlas.ts` (exact kNN over the card vectors → `umap-js` → k-means++ in
 `src/lib/atlas/kmeans.ts` → LLM names) writing `atlas_points` / `atlas_clusters`; `/atlas` reads them via
 `src/lib/atlas/queries.ts` and draws a canvas island (`src/components/atlas/AtlasMap.tsx`) whose colours

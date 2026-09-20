@@ -36,6 +36,15 @@ k = 60 robust, and it flattens the top: first place is worth 1/61 = 0.0164 and s
 `rrfFuse` takes named lists (`{ bm25, vec }`) and keeps each chunk's rank in each, which is what the
 badges show.
 
+> **The shipped default moved on 2026-09-20** (`.planning/hostname-redaction` Session 3):
+> `RRF_K = 10` and `DEFAULT_WEIGHTS` = bm25 1 : vec 3. k = 10 sharpens the top (1/11 against 1/12)
+> so a chunk that is first in one list is no longer overtaken by one that is mediocre in both, and
+> the 3× weight says out loud what the eval had been saying all along — the vector leg is the one
+> carrying the ranking. Measured: hybrid recall@5 +0.13 [+0.05, +0.22]. **Every worked number in
+> the rest of this note keeps k = 60**, because they are the classic setting and the arithmetic is
+> the point; scale them by 1/(10 + rank) to see today's engine. The measurement and the adoption
+> rule are in [note 10](10-redaction.md) and [the arc](README.md#the-arc-what-each-technique-cost-and-what-it-bought).
+
 **Chunks in, parents out.** Both legs rank chunks, but you want sessions. `groupToParents` scores
 each session, project or knowledge doc by its **best** chunk. It takes the max, not the sum, so a long
 session with many weak sections can't outrank a short one with one strong match. That best chunk also

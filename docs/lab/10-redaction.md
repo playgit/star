@@ -304,6 +304,30 @@ Answer before running anything.
    number how many of the 5,825 chunks a *single* edited session owns, and why the 166-session
    sweep moved only 329.
 
+6. **Ask what it cost the search.** This is the measurement the whole exercise is answerable to —
+   a redaction that quietly wrecked retrieval would be a bad trade, and the only way to know is the
+   yardstick that existed before the change:
+   ```bash
+   npm run eval -- --no-save --compare eval/results/2026-09-19-graph.json   # before redaction
+   npm run eval -- --rrf-k 60 --weights 1,1 --no-save \
+     --compare eval/results/2026-09-20-star-indexed.json                    # the fusion change alone
+   ```
+   **The measured answer (2026-09-20 — Session 2 re-embedded the 329 chunks the rule rewrote, and
+   Session 3 added Star's own 155; the index went 5,767 → 5,985):**
+
+   | | hybrid recall@5 | recall@10 | MRR |
+   |---|---|---|---|
+   | redaction + indexing Star | −0.03 [−0.07, +0.00] | · [−0.02, +0.01] | · [−0.01, +0.00] |
+   | then `--rrf-k 10 --weights 1,3` | +0.13 [+0.05, +0.22] | +0.02 [+0.00, +0.06] | +0.02 [−0.03, +0.08] |
+
+   Redaction moved retrieval by nothing anyone can measure; a fusion knob nobody had turned moved
+   it by four times as much in the other direction. Before you read that as "redaction is free",
+   ask the sharper question: **which questions *could* it have broken?** The set has two that name
+   the GPU server — q04 (`the 25 GbE link on wanda-gpu-2`) and q34 (`the wanda GPU server`). Both
+   scored rr 1.00 / recall@10 1.00 before *and* after, because both use the **bare label**, which
+   the rule deliberately leaves alone (PLAN §3). Now predict what those two questions would score
+   if bare labels were redacted too, then check yourself: `npm run search -- "wanda-gpu-2"`.
+
 ## Quiz
 
 <details>
@@ -379,6 +403,26 @@ silently corrupts prose for every future reader of a one-way transform, while a 
 the laptop's owner one classification decision that the `unclassified` report hands them
 automatically — so deny-list plus a triage report. Flip the asymmetry (say, exporting to a third
 party with no report and no second chance) and the answer flips with it.
+</details>
+
+<details>
+<summary>9. Redaction rewrote 329 chunks and their vectors. Why is "the eval barely moved" the <em>expected</em> result rather than a lucky one — and what would have had to be true for it to move a lot?</summary>
+
+Because the rule rewrites **identifiers**, and an embedding of a 400-word chunk is dominated by
+everything else in it. Swapping `kampoc.gsq.internal` for `devserver.internal.example` changes a few
+tokens of a passage whose subject — a deploy, a TLS route, a container restart — is untouched, so
+the vector moves a little and its neighbours almost never reorder. BM25 is the leg that *could*
+have suffered, because it matches the literal token; it didn't, because the questions were written
+in the language a person would use, not in FQDNs.
+
+It would have moved a lot in two cases. If the rule had **collapsed** distinct hosts onto one
+pseudonym, chunks about different machines would become mutual near-duplicates and q04-style
+questions would start returning the wrong server — which is exactly why `robo.ru.com` hashes
+instead of dropping site codes, and why `subdomains: keep` exists. And if it had redacted **bare
+labels** (`wanda-gpu-2`, `kampoc`), it would have deleted the literal string two of the 45
+questions are built on. That second one was a recorded decision, not luck: PLAN §3 chose to keep
+bare labels *because* the eval and `config/kg-overrides.json` depend on them, and this note's
+measurement is the receipt.
 </details>
 
 ## Read
