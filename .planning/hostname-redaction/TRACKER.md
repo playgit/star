@@ -8,7 +8,7 @@ Plan: `PLAN.md` (authoritative). Original brief: `PROMPT.md` (kept as the record
 
 | # | Session | Status | Key artifacts | Verification | Notes |
 |---|---|---|---|---|---|
-| 1 | The rule, the engine, the report | 🟡 | `src/lib/redact.ts`, `scripts/redact.ts` (`--report`/`--check`/`--changed-sessions`/`--stale-enriched`), `scripts/lab/redact-check.ts`, `package.json` | ✅ `lab:redact` 125/125 incl. idempotence; `unclassified` = **1** entry; watchlist all ✓; `data/star.db` md5 unchanged; tsc+lint clean | **Report produced, awaiting approval.** Code done; row goes ✅ only once Kam has approved the rule. Table decisions taken here: `pageassist.xyz` → private; `gx10.local`/`domain.local`/`svc.cluster.local` → exempt; four additions the report surfaced (`ru.com`, `cfargotunnel.com`, `tekn.group` private; 7 vendor + 5 exempt). One question for the gate: `robo.ru.com` `hash` vs `first` — see the session log. |
+| 1 | The rule, the engine, the report | ✅ | `src/lib/redact.ts`, `scripts/redact.ts` (`--report`/`--check`/`--changed-sessions`/`--stale-enriched`), `scripts/lab/redact-check.ts`, `package.json` | ✅ `lab:redact` 125/125 incl. idempotence; `unclassified` = **1** entry; watchlist all ✓; `data/star.db` md5 unchanged; tsc+lint clean | **Rule approved by Kam, 2026-09-20**, with no table edits asked for. Decisions taken here: `pageassist.xyz` → private; `gx10.local`/`domain.local`/`svc.cluster.local` → exempt; `robo.ru.com` **stays `hash`**; four additions the report surfaced (`ru.com`, `cfargotunnel.com`, `tekn.group` private; 7 vendor + 5 exempt). |
 | 2 | Wire the seams, backfill, set the guard | ⬜ | 3 seams in `ingest.ts`, `knowledge-sync.ts`, `norm.ts` (`hasPersonalData` + the `dropped[]` quote), `extract-graph.ts --sessions`, `sync-data.sh` guard, 7 `knowledge/projects/*.md`, `kg-overrides.json`, `docs/lab/10` | `redact:check` = 0; report shows zero private matches; re-ingest idempotent; `pending=0`; kg counts within ~2 %; a simulated leak **blocks** the push | The backfill is the expensive step: enrich (LM Studio) → `embed --rebuild` → atlas → ~120 targeted re-extractions on Wanda → `graph:build` → `push:db`. |
 | 3 | Index Star itself, then measure | ⬜ | `config/portfolio.json` `skipEntries`, eval results, `docs/lab/10` Try/Quiz, `docs/lab/README.md` "The arc" | `star` project present and redacted; `redact:check` still 0; eval recorded with paired intervals; q04/q34 movement reported | Spends the guard. Unpauses the two ⏸ items from the previous roadmap. |
 
@@ -16,14 +16,14 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 ## Open items / blockers
 
-- [ ] **Kam approves the Session 1 dry-run report** (`npm run redact:report`, 729 lines). The gate
-      between Sessions 1 and 2. Nothing is written to `data/star.db` or to `knowledge/` until this
-      is ticked, and any edits he makes to the rule tables get recorded in the Session 1 row.
-- [ ] **`robo.ru.com`: `hash` or `first`?** The one question the report raises. PLAN §2 says
-      `hash`, but it-assets sessions #77 and #78 are *about* the hostnames it hashes ("the shared
-      middle token `APPS01` inflated fuzzy scores"), so the prose keeps its grammar and loses its
-      evidence. `first` would give `lsw-apps01-latr.client-c.example` — token story kept, asset tag
-      kept. Kam's call at the gate; Session 2 records it.
+- [x] **Kam approved the Session 1 dry-run report, 2026-09-20.** He read
+      `npm run redact:report` and approved the rule as it stands, with **no edits to the tables**.
+      Session 2 is unblocked, and the tables it wires in are the ones in that report — changing one
+      now means re-reporting.
+- [x] **`robo.ru.com` stays `hash`** (Kam, 2026-09-20). Asked because it-assets sessions #77 and
+      #78 are *about* the hostnames it hashes ("the shared middle token `APPS01` inflated fuzzy
+      scores"), so those two lose their worked example. Accepted: the asset tags are the most
+      identifying strings in the corpus, and `hf9f8.client-c.example` keeps the hosts distinct.
 - [x] **The flagged domains were classified, 2026-09-20.** Kam: keep `kapa.group`, `vinu.group`,
       `tava.group`, `qtz.ltd` and `apipana.com` out — all now in `PRIVATE_SUFFIXES` (PLAN §2), along
       with `nexusos.local`. Reading their contexts settled the other three: `BeatAction.link` is
@@ -66,4 +66,5 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   rows, and `redact:check` reports 1,496 leaks against today's DB. Reading the report drove four
   table additions (`ru.com`, `cfargotunnel.com`, `tekn.group` private; 7 vendor, 5 exempt) and two
   narrowing engine fixes (a trailing `_` means code, not a host; a leading-zero octet is a serial).
-  **Stopped at the human gate without emitting Session 2's prompt**, as PLAN §4 requires.
+  Stopped at the human gate; **Kam read the report and approved the rule the same day, unchanged**,
+  and confirmed `robo.ru.com` keeps `hash`. Session 2 is unblocked.
