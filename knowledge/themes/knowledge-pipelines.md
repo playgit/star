@@ -1,7 +1,7 @@
 ---
 kind: theme
 title: Knowledge and document pipelines
-generated: 2026-09-11
+generated: 2026-09-21
 ---
 
 Several projects share one underlying job: take unstructured documents, understand them well enough to transform them, and produce something a person can use — without sending any of it to a third party.
@@ -12,6 +12,8 @@ Several projects share one underlying job: take unstructured documents, understa
 
 [auto-conf](/projects/auto-conf) handles the documentation case, syncing Markdown against on-prem Confluence in both directions, with its later features aimed squarely at LLM workflows: RAG-optimised Markdown output, metadata sidecars, and LLM-powered knowledge-graph extraction into SQLite.
 
-The copilot knowledge base behind this dashboard is the same pattern applied to the portfolio itself — full session histories synthesised into briefs, themes and an FAQ that a small on-prem model can retrieve but could not have written.
+[transmeet-server](/projects/transmeet-server) added a small, sharp instance in September: a pasted or uploaded transcript from Teams, Zoom, Meet, Otter or Fathom is parsed by running every format strategy and scoring each by how many lines it explains, then fed into the same rename-and-summary workflow as a recording.
+
+[Star](/projects/star), the dashboard behind this copilot, is the same pattern applied to the portfolio itself — hybrid keyword and vector search over chunked session summaries, a knowledge graph extracted per session with quoted evidence, and full histories synthesised into briefs, themes and an FAQ that a small on-prem model can retrieve but could not have written.
 
 A shared constraint runs through all of them: the small local models used at serve time are good at retrieval and bad at whole-corpus synthesis, so the synthesis is done once, offline, by a larger model and shipped as data.

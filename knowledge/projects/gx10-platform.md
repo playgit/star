@@ -2,62 +2,65 @@
 kind: project-brief
 title: gx10-platform
 project: gx10-platform
-sessions_through: 2026-08-30
-generated: 2026-09-11
+sessions_through: 2026-09-13
+generated: 2026-09-21
 ---
 
 ## What it is
 
 gx10-platform is the shared infrastructure layer for the gx10 box, a DGX Spark GB10 with 128 GB of
-unified memory: one Caddy in front on 80/443, one always-on LiteLLM gateway behind it, and a
-single-file Python CLI (`bin/gx10`) that turns GPU-heavy apps on and off without them contending for
-memory. gx10-meet and pptx-harness are *apps* that plug in through a manifest; this repo owns the
-front door, the gateway, the budget ledger, the
-app contract (`docs/CONTRACT.md`), the installer and systemd unit, and a browser control panel.
-It is not the marvin-base GPU platform work, and holds no app code of its own.
+unified memory. It provides one Caddy front door, one always-on LiteLLM gateway, a single-file
+Python CLI (`bin/gx10`) that turns GPU-heavy apps on and off within a memory budget, and a browser
+control panel. Apps (gx10-meet, pptx-harness, gx10-llm, gx10-atlas) plug in through a manifest and
+the normative contract in `docs/CONTRACT.md`; the platform holds no app code of its own.
 
 ## Evolution
 
-The work began as a roadmap scaffold over an approved plan, then ran seven sessions in order:
-repo skeleton plus the normative contract, the `gx10` CLI with a dry-run test suite, the installer
-and ops scripts with meet as the worked example, the gateway brought up side-by-side while gx10-meet
-still owned boot, gx10-meet reshaped into a platform app in git only, a planned-outage cutover, and
-the systemd handover with a reboot test and a park/unpark drill. A second roadmap followed: a
-Qwen3.8-27B spike, meet's model cutover, `gx10 status --json`, a control panel built local-first then
-wired onto the box behind basicauth, and a harness guide proved by scaffolding a throwaway app
-against it. The last two sessions moved the root URL to the panel dashboard and gave each app a
-path-scoped route.
+It began as a roadmap over an approved plan: contract and skeleton, the CLI with dry-run tests,
+installer and ops scripts, the gateway brought up beside gx10-meet, a planned-outage cutover and a
+systemd handover proved by a real reboot. A second roadmap added `gx10 status --json`, a control
+panel and a harness guide, then moved the root URL to the panel with path-scoped app routes.
+
+September brought two more roadmaps. atlas-bind introduced model aliases — `gx10 bind` /
+`unbind`, made normative in CONTRACT §5 — so meet asks for `meet-summariser` rather than a model
+name, and proved it by passing meet's byte-frozen gate unchanged against three different backends.
+The same roadmap closed the deploy-key gap (every repo now deploys by `git pull`), turned the panel
+into a read-only model library with "fits now" sentences, registered Atlas (a Rust, non-vLLM engine)
+as the fourth app after an eight-boot spike, and finished with `gx10 use`, switch-plus-bind in one
+command. longctx-bench then measured Atlas, Flash-Next and the 27B out to 256k context, found that
+concurrency is not a multiplier on Atlas and that vLLM preempts rather than fails when a request
+outgrows its pool, and shipped every app at 64k.
 
 ## Key decisions
 
 - **Python single-file CLI over shell**, because budget arithmetic, state and manifest parsing are
-  far more testable in pytest; the plan's "shellcheck clean" gate was narrowed to the shell scripts.
-- **rsync the repo to the box rather than git clone**, because the box's SSH key is a deploy key
-  scoped to gx10-meet and a second credential was out of scope. The cost: redeploy is re-rsync,
-  not `git pull` — still open as convention debt.
-- **`register` rolls back rather than validating first**, because a fragment must be on disk before
-  `caddy validate` can judge the assembled config; a failure restores the old bytes and writes no
-  state.
-- **The control panel is a face on the CLI**, shelling out through one choke point and never
-  building a compose argv or touching `state/apps.json`, so the hard rules stay enforced in one
-  place instead of being reimplemented untested.
-- **meet's `gpu_gb.llm` set to 55, not 70**, because `ceil(0.45 × 121)` is what the contract's own
-  rounding rule asks for; it handed 15 GiB back to the shared budget.
+  testable in pytest; shellcheck applies only to the shell scripts.
+- **Aliases as platform-owned state**, read with `.get` so an unbound box keeps no `aliases` key,
+  and a dangling alias warns and skips rather than failing the boot-path render — decoupling apps
+  from models without a state-version bump.
+- **The panel stays a face on the CLI**: the fit sentence is computed once in `bin/gx10` and
+  rendered verbatim, so the dashboard and the budget refusal cannot drift; a mutating bind/use in
+  the panel was deliberately not taken.
+- **Atlas at gmu 0.50 (`gpu_gb.llm: 61`) with `start_period: 180s`**, not the plan's 0.75 or the
+  vLLM-sized 600 s, because the spike measured a 0.41 floor and 40–43 s cold starts; a sixth gate
+  check sends a ~55K-token prompt because short checks go green on a box that cannot summarise a
+  meeting.
+- **Ship 64k everywhere, not the free 256k**, because no caller sends more than ~51K tokens and
+  meet's 180 s client timeout cannot use 128K+ (the 27B takes 314 s to first token at 256K).
 
 ## Current state
 
-Live on the box. `gx10-platform.service` owns boot and replayed state unaided through a real
-reboot; `gx10-meet.service` stays installed-but-disabled as the rollback path.
-`https://gx10/` lands on the control panel behind basicauth (fail-closed to 404 without a password
-file), with meet at `/meet/` and pptx-harness at `/pptx/`, no hostname baked in. Both roadmaps are
-complete, all gates green, with CLI, status, panel and contract test suites in place.
+Live on the box, with `gx10-platform.service` owning boot. Four apps are registered; meet's 27B is
+resident with `meet-summariser → qwen3.8-27b`, and all three models remain in the library,
+switchable with one `gx10 use`. Both September roadmaps are complete with gates green; platform
+pytest stands at 158, and `MODEL-BENCHMARKS.md` records every measurement with its evidence.
 
 ## Open threads
 
-- `gx10 boot` still runs `docker compose -f <app root>/…` per enabled app, so an app whose root
-  moved fails the boot there; the gateway half was fixed, this half wants a decision, not a patch.
-- Adding the box's SSH key as a deploy key, which would drop the rsync exception and restore the
-  normal `git pull --ff-only` deploy convention.
-- v2 `llm_variants` — per-app model switching, specified in the tracker and deliberately not built.
-- A stale illustrative line in `CONTRACT.md` §3.8 naming the pre-cutover model, plus a human read
-  of the harness guide's budget and refusal tables.
+- Hard rule 7 (`start_period: 600s`) is still wrong both ways — gx10-llm needs 655–872 s, Atlas
+  about 43 s — and wants a per-runtime, worst-case rule.
+- The `gx10 use` session falsified the claim that meet's pipeline is deterministic for its fixture,
+  which undercuts parts of the three-way backend comparison.
+- Named longctx-bench follow-ups: an NVFP4 run on Atlas, Flash-Next concurrency at the shipped
+  limit, and pptx's four models, left to FasterPPT to measure.
+- Both roadmaps await `/archive-roadmap`; v2 `llm_variants` remains specified and unbuilt.

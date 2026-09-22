@@ -1,16 +1,16 @@
 ---
 kind: faq
 title: Portfolio FAQ
-generated: 2026-09-11
+generated: 2026-09-21
 ---
 
 ## What is this portfolio, in one paragraph?
 
-It is the tracked software output of one person working AI-assisted: 1,045 recorded sessions across 186 active days, covering 102 non-fork projects, 64 of which have session histories. The work runs from December 2025 to September 2026 and spans enterprise applications, self-hosted AI infrastructure, meeting and speech tooling, document pipelines, and facilitation systems for leadership programmes. Every session ends with a written summary of what was done, decided and left open, and this dashboard is built on that record.
+It is the tracked software output of one person working AI-assisted: 1,158 recorded sessions across 195 active days, covering 106 non-fork projects, 66 of which have session histories. The work runs from December 2025 to September 2026 and spans enterprise applications, self-hosted AI infrastructure, meeting and speech tooling, document pipelines, and facilitation systems for leadership programmes. Every session ends with a written summary of what was done, decided and left open, and this dashboard is built on that record.
 
 ## What are the flagship projects?
 
-[NexusOS](/projects/nexusos) is the largest at 181 sessions — an enterprise operating-model platform modelling ~200 positions and ~4,700 contracts with a change-cascade analyser. [IT Asset Consolidator](/projects/it-assets) follows at 110, merging dozens of site asset spreadsheets into one reviewed dataset. [marvin-base](/projects/marvin-base) and [FasterPPT](/projects/pptx-harness) sit at 70 each — the GPU platform runbook and the local document-to-deck pipeline. [House Rules](/projects/pokeriment) at 67 and [Capacity Crunch](/projects/sls-2026) at 57 round out the top.
+[NexusOS](/projects/nexusos) is the largest at 181 sessions — an enterprise operating-model platform modelling ~200 positions and ~4,700 contracts with a change-cascade analyser. [IT Asset Consolidator](/projects/it-assets) follows at 110, merging dozens of site asset spreadsheets into one reviewed dataset. [Capacity Crunch](/projects/sls-2026) has grown to 96, a leadership-programme game plus an LLM-coached diagnosis room. [marvin-base](/projects/marvin-base) (71) and [FasterPPT](/projects/pptx-harness) (70) are the GPU platform runbook and the local document-to-deck pipeline, and [House Rules](/projects/pokeriment) at 67 rounds out the top six.
 
 ## What are the hardest problems that were solved?
 
@@ -18,7 +18,7 @@ The deepest diagnostic work is in [Sovereign Translate](/projects/sovereign-tran
 
 ## How is AI used in the workflow?
 
-Development is session-based: large builds are decomposed into roadmaps where each session fits one context window and ends at a verification gate, and every session writes a summary carrying its decisions and rationale. That practice is itself shipped as tooling in [cc-star-skills](/projects/cc-star-skills), including an autopilot loop that runs a roadmap's remaining sessions unattended. Separately, verification passes are run as adversarial audits — one used parallel agents doing function-by-function equivalence checks against a pre-refactor baseline and caught a wiring bug that had silently disabled a whole feature.
+Development is session-based: large builds are decomposed into roadmaps where each session fits one context window and ends at a verification gate, and every session writes a summary carrying its decisions and rationale. That practice is itself shipped as tooling in [cc-star-skills](/projects/cc-star-skills), including an autopilot loop that runs a roadmap's remaining sessions unattended and a calibration step that assigns each session its own model and effort. Several [gx10-platform](/projects/gx10-platform) benchmark sessions ran that way, unattended, on the GPU box. Separately, verification passes are run as adversarial audits — one used parallel agents doing function-by-function equivalence checks against a pre-refactor baseline and caught a wiring bug that had silently disabled a whole feature.
 
 ## What is the philosophy on self-hosted versus cloud AI?
 
@@ -26,7 +26,7 @@ Strongly self-hosted. Two GPU boxes, an LLM gateway, transcription, translation,
 
 ## What does the typical stack look like?
 
-Docker appears in 53 projects, Node.js in 46, TypeScript in 38, Python in 36 and React in 34. The two dominant application frames are FastAPI on the Python side and Next.js on the JavaScript side, with SQLite for single-replica services and PostgreSQL where multi-user integrity matters. Kubernetes (15 projects) shows up on the GPU cluster and for internal enterprise apps; Tailwind, Vite and shadcn/Radix carry most of the frontend work.
+Docker appears in 56 projects, Node.js in 48, TypeScript in 40, Python in 38 and React in 36. The two dominant application frames are FastAPI on the Python side and Next.js on the JavaScript side, with SQLite for single-replica services and PostgreSQL where multi-user integrity matters. Kubernetes (16 projects) shows up on the GPU cluster and for internal enterprise apps; Tailwind, Vite and shadcn/Radix carry most of the frontend work.
 
 ## How do projects get deployed?
 
@@ -38,11 +38,11 @@ Tests are treated as the gate on a session rather than a later chore. [Sovereign
 
 ## How fast does work ship?
 
-Very fast when the scope is bounded. [ma-crm](/projects/ma-crm) was a complete platform port in one day across five planned sessions; [AI Registry](/projects/ai-registry) was built in two days and seven gated sessions; [AI Gateway](/projects/ai-dmz) had PII obfuscation, de-obfuscation and streaming working within two days. The busiest months in the record are July 2026 (170 sessions) and August 2026 (182).
+Very fast when the scope is bounded. [ma-crm](/projects/ma-crm) was a complete platform port in one day across five planned sessions; [AI Registry](/projects/ai-registry) was built in two days and seven gated sessions; [AI Gateway](/projects/ai-dmz) had PII obfuscation, de-obfuscation and streaming working within two days. The pace has risen steadily: 179 sessions in July 2026, 183 in August, and 212 in the first twenty days of September.
 
 ## Is this breadth at the expense of depth?
 
-The record argues otherwise: the top six projects carry more than 500 sessions between them, and several have year-long histories with production deployments, migrations and multiple major versions. What breadth does reflect is a portfolio built around a small number of platforms — two GPU boxes and a gateway — with many applications plugging into them, so new projects start from an existing foundation rather than from scratch.
+The record argues otherwise: the top six projects carry nearly 600 sessions between them, and several have year-long histories with production deployments, migrations and multiple major versions. What breadth does reflect is a portfolio built around a small number of platforms — two GPU boxes and a gateway — with many applications plugging into them, so new projects start from an existing foundation rather than from scratch.
 
 ## What security and privacy work is in the portfolio?
 
@@ -50,7 +50,7 @@ The record argues otherwise: the top six projects carry more than 500 sessions b
 
 ## What is the session-tracking system itself?
 
-Star, this dashboard. It scans both source trees for `/wrapup` session files, parses them into SQLite with full-text search, enriches them with a locally hosted model, and serves a dark-first Next.js UI plus a copilot that reads this knowledge base. It deliberately excludes itself from the portfolio it reports on. The knowledge base is written on the laptop by a larger model because whole-history synthesis is beyond what the small on-prem serving model can do.
+[Star](/projects/star), this dashboard, scans both source trees for `/wrapup` session files, parses them into SQLite, enriches them with a locally hosted model, and serves a dark-first Next.js UI with hybrid keyword and vector search, a semantic atlas, a knowledge graph and a copilot that reads this knowledge base. Since September 2026 it redacts hostnames in its write path and indexes its own sessions too. The knowledge base is written on the laptop by a larger model because whole-history synthesis is beyond what the small on-prem serving model can do.
 
 ## Which projects have real users right now?
 
@@ -58,7 +58,11 @@ Star, this dashboard. It scans both source trees for `/wrapup` session files, pa
 
 ## What was being worked on most recently?
 
-August and September 2026 centre on [FasterPPT](/projects/pptx-harness) (70 sessions since mid-August), [Capacity Crunch](/projects/sls-2026), [Astrolabe](/projects/astrolabe-demo), continued [NexusOS](/projects/nexusos) work, and standing up the gx10 DGX Spark box through [gx10-platform](/projects/gx10-platform) and [gx10-meet](/projects/gx10-meet).
+September 2026 centres on [Star](/projects/star)'s retrieval course and redaction work, the gx10 box's model aliases and long-context benchmarks in [gx10-platform](/projects/gx10-platform), [Capacity Crunch](/projects/sls-2026)'s v4 rooms and YODA Day 1, [RISE Interactive](/projects/RISE-interactive)'s Build-versus-Run infrastructure roles, and paste-a-transcript in [transmeet-server](/projects/transmeet-server). Several releases are packed and waiting on a human step: TransMeet v3.21.0, [ADJAICENT](/projects/adjaicent) v1.0.8 and the transmeet-server production deploy.
+
+## How are claims about AI quality checked?
+
+By measurement, with the unflattering results kept. [Star](/projects/star) runs a hand-validated 45-question retrieval eval whose expected answers were found by SQL, never by the systems under test. It records that hybrid search could not be separated from semantic search, that graph expansion hurt ranking and that a LoRA fine-tune added no knowledge. [gx10-platform](/projects/gx10-platform) pre-registers its benchmark hypotheses, and it corrected its own earlier claim that the meeting pipeline was deterministic once a later run falsified it.
 
 ## What distinguishes this body of work overall?
 

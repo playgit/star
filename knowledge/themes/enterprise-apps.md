@@ -1,7 +1,7 @@
 ---
 kind: theme
 title: Enterprise applications
-generated: 2026-09-11
+generated: 2026-09-21
 ---
 
 Twenty-one non-fork projects are enterprise applications, and they share a shape: replace a spreadsheet, an inbox thread or an undocumented process with one system that holds the truth and records how it changed.

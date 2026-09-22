@@ -2,34 +2,65 @@
 kind: project-brief
 title: TransMeet
 project: transmeet
-sessions_through: 2026-08-20
-generated: 2026-09-11
+sessions_through: 2026-09-18
+generated: 2026-09-21
 ---
 
 ## What it is
 
-TransMeet is a Chrome MV3 extension that records meeting audio — browser tab plus microphone — from Cisco Meeting Server web meetings and uploads it to an internal GPU-hosted transcription service, which returns a diarized transcript and LLM summary as a Mattermost DM link. It is an internal tool for two on-prem CMS deployments. Today it is a thin record-and-upload client (v3.20.1) paired with a separate `transmeet-server` backend.
+TransMeet is a Chrome MV3 extension that records meeting audio (browser tab plus microphone)
+from Cisco Meeting Server web meetings. It uploads the recording to an internal GPU-hosted
+transcription service, which sends back a diarized transcript and an LLM summary as a
+Mattermost DM link. It is an internal tool for two on-prem CMS deployments. Today it is a thin
+record-and-upload client (v3.21.0) paired with a separate `transmeet-server` backend.
 
 ## Evolution
 
-The first session replaced `getDisplayMedia()` with `chrome.tabCapture` plus an offscreen document to remove Chrome's sharing banner. That opened months of work against Chrome's offscreen audio stack: an AudioContext that starts suspended, a graph that will not schedule without a path to `destination`, and the finding that offscreen documents cannot call `getUserMedia` for a microphone at all. The backend moved from a local Whisper server to a Parakeet diarization service with an async job API, then behind a Traefik ingress on a GPU box whose self-signed certificate broke service-worker fetches. A results page with a hand-rolled Markdown renderer and Qwen-backed summaries was built, then deleted: v3.0.0 moved transcript, diarization, summary, retention and results UI to `transmeet-server`, halving the service worker and leaving nothing meeting-related on the recording machine. The rest was productisation — a host-only gate that fought the Cisco Momentum DOM for a dozen sessions before being dropped, zip packaging and Chrome Web Store prep, background uploads from IndexedDB, and audio-health instrumentation after one user uploaded 38 silent recordings in two hours.
+The first session replaced `getDisplayMedia()` with `chrome.tabCapture` plus an offscreen
+document to get rid of Chrome's sharing banner. That led to months of work against Chrome's
+offscreen audio stack, including the finding that offscreen documents cannot call
+`getUserMedia` for a microphone at all. The backend moved from a local Whisper server to a
+Parakeet diarization service with an async job API, behind a GPU box whose self-signed
+certificate broke service-worker fetches. A results page with Qwen-backed summaries was built,
+then deleted: v3.0.0 moved transcript, summary, retention and results UI to `transmeet-server`.
+After that the work was productisation: a host-only gate that fought the Cisco Momentum DOM for
+a dozen sessions before being dropped, Web Store packaging, background uploads from IndexedDB,
+and audio-health checks after users uploaded dozens of silent or header-only recordings. In
+August v3.20.x found the root cause of false meeting-end detection, added a mic picker and fixed
+the bugs a pre-release review found. September's v3.21.0 added a "Record this tab anyway"
+button for non-meeting pages. It also limited the chat notice to real meeting pages, so a
+recording started on Mattermost can no longer type the notice into an open channel.
 
 ## Key decisions
 
-- **tabCapture plus an offscreen document over `getDisplayMedia()`** — the official MV3 path since Chrome 116, and the only way to avoid Chrome's "Sharing this tab" banner and picker on every recording.
-- **v3.0.0: the server owns everything except capture** — transcript, speaker mapping, summary, retention and results UI moved to `transmeet-server`, because keeping them client-side meant meeting content on the recording machine and a 1200-line service worker of polling and storage code.
-- **All backend HTTP routed through the offscreen document, not the service worker** — MV3 service workers do not inherit user-accepted self-signed certificate exceptions, so every fetch failed there.
-- **A public DNS alias (`tm.client-a.example`) A-recorded to an internal address** — chosen after the Web Store rejected broad `http://*/*` host permissions, and in preference to publishing the internal hostname or routing meeting audio over the public internet.
-- **Dropped the host-only recording gate entirely (v3.15.0)** — real participant rows read `Name | You` with no "Host" keyword, so genuine hosts were locked out behind an undocumented hotkey; the chat notice and popup disclaimer cover consent without a detection heuristic.
-- **Never withhold an upload on a local audio-health verdict** — a bytes-per-second threshold was removed once already for discarding legitimately quiet meetings; the client warns, the server decides.
+- **tabCapture plus an offscreen document over `getDisplayMedia()`**: the official MV3 path since
+  Chrome 116, and the only way to avoid the "Sharing this tab" banner and picker.
+- **v3.0.0: the server owns everything except capture**: keeping transcript, summary and
+  retention on the client meant meeting content on the recording machine and a 1200-line service
+  worker of polling and storage code.
+- **Dropped the host-only recording gate (v3.15.0)**: real participant rows carry no "Host"
+  keyword, so genuine hosts were locked out. The chat notice and popup disclaimer cover consent.
+- **Record-anyway reuses the Start path instead of adding a flag to `handleToggle`**: the button
+  calls the same `startRecordingFlow()`, which guarantees identical behaviour and keeps the stop
+  branch out of reach. Uncapturable-page errors live in the shared `applyStartResult` so a page
+  never gets two different messages.
 
 ## Current state
 
-Recording, background upload from IndexedDB with byte-level progress, stall detection and retry, audio-health warnings on a toolbar badge, and Mattermost delivery all work. 91 tests pass across five files, covering the service-worker state machine and the audio monitor. Distribution is internal load-unpacked zips from `npm run pack`; an unlisted Web Store listing has been prepared and submitted once. v3.20.1 is committed but unpublished.
+Recording, background upload with progress, stall detection and retry, audio-health warnings on
+the toolbar badge, false-meeting-end guards and Mattermost delivery all work. 145 tests pass
+across 8 files, though the popup wiring has no automated coverage because vitest has no DOM.
+v3.21.0 is packed as `releases/transmeet-v3.21.0.zip`. Its Web Store disclosures and privacy
+policy have been refreshed from their v3.11.0 baseline, but it has not been uploaded yet.
+Distribution is still load-unpacked zips plus an unlisted Web Store listing.
 
 ## Open threads
 
-- Browser verification of v3.20.x on a real CMS meeting is incomplete — badge and warning surviving popup close, tab-only analyser readings, mic picker end-to-end.
-- Web Store release is unfinished: packaging the current version, refreshing `CHROME_WEBSTORE_DISCLOSURES.md` (still describing v3.11.0), and resubmitting.
-- The `transmeet-server` change adding fail-fast no-audio classification and an 8 KiB ingest floor must deploy strictly after the extension rolls out, since it depends on v3.19+ clients.
-- A server-side ~60s ingest timeout producing 502s on large uploads is still open.
+- Kam's manual checklist on an unpacked v3.21.0 build is still to run. The must-pass is that
+  Record-anyway on Mattermost posts no notice. After that comes the unlisted Web Store upload,
+  updating the hosted privacy-policy gist and archiving the record-anyway roadmap.
+- The v3.20.x browser verification on a real CMS meeting was only partly done: the badge
+  surviving popup close, live tab-analyser readings and the mic picker end to end.
+- The `transmeet-server` change for fail-fast no-audio classification and an 8 KiB ingest floor
+  must deploy strictly after the extension rolls out. A server-side ~60 s ingest timeout that
+  gives 502s on large uploads is still open.

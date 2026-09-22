@@ -2,33 +2,69 @@
 kind: project-brief
 title: marvin-base
 project: marvin-base
-sessions_through: 2026-09-08
-generated: 2026-09-11
+sessions_through: 2026-09-14
+generated: 2026-09-21
 ---
 
 ## What it is
 
-marvin-base is the platform-configuration and operational-runbook repository for `wanda-gpu-2`, a single 4× NVIDIA L40S server (184 GB VRAM, no NVLink) running k3s. Every service on that box — meeting transcription and summarisation, Ukrainian→English translation and OCR, chat, speech-to-text, and several internal web apps — lives in its own repo but is deployed, routed, monitored and recovered from here. It serves staff over LAN/VPN behind one FQDN plus a public alias.
+marvin-base is the platform-configuration and operational-runbook repository for Wanda, a single
+4× NVIDIA L40S server (184 GB VRAM, no NVLink) running k3s. Every service on that box (meeting
+transcription and summarisation, Ukrainian→English translation and OCR, chat, speech-to-text,
+FasterPPT deck generation and several internal web apps) lives in its own repo but is deployed,
+routed, monitored and recovered from here. It serves staff over LAN/VPN behind one FQDN.
 
 ## Evolution
 
-It began in April 2026 as an empty repo: a shared multi-tenant box was cleaned up, the NVIDIA driver went 565→580, and parakeet-diarized (ASR + pyannote diarization) was stood up as the priority meeting workload. A summarisation model and a LiteLLM gateway followed, then an organisation-trusted TLS certificate replacing Traefik's self-signed default, plus a heavily iterated Chainlit chat UI. From late April the centre of gravity shifted to operations: a disk-pressure eviction storm forced image digest-pinning and a Docker data-root migration, a disaster-recovery audit produced runbooks and validation scripts, and a seven-wave observability initiative added Prometheus, Grafana dashboards, blackbox probes and Alertmanager→Mattermost delivery. Mid-2026 brought networking work — a dual-VRF asymmetric-routing fault pinned all client traffic to 1 GbE until connmark policy routing fixed it box-side. Through summer it became a general hosting platform: transmeet-server, it-assets, NexusOS, an OnlyOffice document workspace, Whisper STT, a landing page, a self-service API-key dashboard, and LiteLLM key auth with usage tracking. The chat brain was swapped Qwen3.5 → 3.6 → 3.8, with vision enabled. The history ends mid-way through a FasterPPT migration that landed embedding and rerank models — half of the long-deferred RAG phase.
+It began in April 2026 as an empty repo: the box was cleaned up and parakeet-diarized (ASR +
+pyannote) was stood up as the priority meeting workload. A summarisation model, a LiteLLM
+gateway, trusted TLS and a Chainlit chat UI followed. From late April the focus shifted to
+operations: a disk-pressure eviction storm forced image digest-pinning and a Docker data-root
+migration, a disaster-recovery audit produced runbooks and validation scripts, and an
+observability push added Prometheus, Grafana, blackbox probes and Alertmanager→Mattermost
+alerts. Mid-2026 brought a dual-VRF asymmetric-routing fix, then summer turned the box into a
+general hosting platform: transmeet-server, it-assets, NexusOS, OnlyOffice, Whisper STT, a
+landing page and self-service LiteLLM keys with usage tracking. The chat model moved
+Qwen3.5→3.6→3.8 with vision. In September a six-session migration moved FasterPPT onto the box:
+a VLM critic plus embed and rerank models on shared GPUs, the app pod, a contention test
+against TransMeet, then monitoring and docs. That half-landed the long-deferred RAG phase
+(Qdrant is still deferred). The latest session published a dated model-provenance snapshot on
+the landing page.
 
 ## Key decisions
 
-- **Single-card dense 27B over the planned 80B tensor-parallel pair** — GPUs 0+1 were already committed to translation, and on a no-NVLink box tensor parallelism pays a PCIe tax; output testing also preferred dense quality over the MoE alternative.
-- **Digest-pin container images and move Docker's data-root off `/`** — a rebuild filled the root LV, kubelet evicted the vLLM pods, and containerd's GC reaped `vllm-openai:latest`, leaving `imagePullPolicy: Never` deployments stuck on `ErrImageNeverPull`. Digest pins let kubelet refetch the identical bits.
-- **Connmark policy routing over destination routes for the 25 GbE return path** — the client base is org-wide, so a per-subnet route list is unmaintainable and would break management access; keying on the ingress interface works per connection.
-- **Env-var GPU UUID pinning for co-tenant pods** — all four device-plugin slots were exclusively allocated, so a `nvidia.example/gpu` request would pend forever, and time-slicing is node-wide and non-deterministic. UUID pinning is deterministic and touches no existing tenant.
-- **CLI and dashboard key management instead of LiteLLM's Admin UI, usage counted in tokens** — the Admin UI's `/ui` and `/health` paths collide with sovereign-translate's routes, and local models cost nothing, so pricing would be fiction.
+- **Single-card dense 27B over the planned 80B tensor-parallel pair.** GPUs 0+1 were already
+  committed to translation, tensor parallelism pays a PCIe tax without NVLink, and output tests
+  preferred dense quality.
+- **Digest-pin images and move Docker's data-root off `/`.** A full root LV led to evictions and
+  containerd GC deleting `:latest` images that `imagePullPolicy: Never` could not recover.
+  Pins let kubelet refetch identical bits. In September the cpu-moe pods were pinned to the
+  digest already running, so behaviour did not change.
+- **Connmark policy routing for the 25 GbE return path**, not per-subnet routes, because an
+  org-wide route list would be unmaintainable and break management access.
+- **Env-var GPU UUID pinning for co-tenant pods.** All device-plugin slots were already allocated
+  and time-slicing is non-deterministic. FasterPPT's three model pods use the same mechanism.
+- **Fix gateway defects at the gateway.** LiteLLM sends `encoding_format: null`, which vLLM
+  rejects, so `pptx-embed` defaults it to `float` in the LiteLLM config instead of making clients
+  change.
 
 ## Current state
 
-Live and in daily organisational use: roughly twenty pods across model serving, web apps and monitoring, a landing page indexing every surface, Grafana as the status home page, alerts as Mattermost DMs, a model-canary watchdog that self-heals a known corruption mode, a weekly containerd prune timer, and a 7-day retention policy. Disaster recovery is documented and script-validated, not rehearsed on hardware.
+Live and in daily use: roughly twenty pods across model serving, web apps and monitoring.
+Grafana is the status page, alerts arrive as Mattermost DMs, a model-canary watchdog self-heals
+a known corruption mode, and a weekly containerd prune caps disk growth. FasterPPT is live and
+monitored; its five test decks scored above the old host's baseline. The landing page and
+`llms.txt` now carry a model-provenance record (weights revision, engine version, precision, KV
+dtype) read from the running pods. Disaster recovery is documented and checked by scripts, but
+has never been rehearsed on hardware.
 
 ## Open threads
 
-- FasterPPT is deliberately unadvertised — no landing-page card or `llms.txt` entry until asked.
-- FasterPPT's golden quality baseline was abandoned mid-run and remains unmeasured; the manual PowerPoint verification pass is also outstanding.
-- k3s containerd still sits on the root LV; the weekly prune bounds growth but the structural risk stands.
-- `qwen3.6-35b-a3b` has streamed gibberish while the model-canary reported green; its prompt and thresholds need review.
+- FasterPPT is deliberately unadvertised (no landing card or `llms.txt` entry) until Kam asks.
+  Its 27B golden baseline and the manual PowerPoint pass are still outstanding.
+- `docs/model-provenance.md` is a snapshot. It has to be refreshed whenever weights or engine
+  digests change, and the speaches release number has not been recorded yet.
+- k3s containerd still sits on the root LV; the prune limits growth, not the risk.
+- `qwen3.6-35b-a3b` has streamed gibberish while the model-canary reported green, so its
+  prompt and thresholds need review.
+
