@@ -8,7 +8,7 @@ import fs from "fs";
 import path from "path";
 import matter from "gray-matter";
 import { getDb, rebuildKnowledgeFts } from "../src/lib/db";
-import { redactText } from "../src/lib/redact";
+import { redact, peopleRuleOrExit } from "./lib/redactor";
 
 const KNOWLEDGE_DIR = path.join(process.cwd(), "knowledge");
 const KINDS = new Set(["overview", "project-brief", "theme", "faq"]);
@@ -64,19 +64,21 @@ function loadFile(file: string): KnowledgeFile | null {
   const base = rel.replace(/\.md$/, "").split(path.sep).join("-");
   // Seam 4 of 4 (.planning/hostname-redaction PLAN §2). The seven affected briefs are also fixed
   // at source, but /build-knowledge regenerates them from the DB — so this is the guard that keeps
-  // the next regeneration clean without a second human pass.
+  // the next regeneration clean without a second human pass. All four stages, people included
+  // (.planning/name-redaction PLAN §2): the files are scrubbed by hand, this is the backstop.
   return {
     slug: base,
     kind,
-    title: redactText(title),
+    title: redact(title),
     project_slug: data.project ? String(data.project) : null,
-    content: redactText(content.trim()),
+    content: redact(content.trim()),
     sessions_through: isoDate(data.sessions_through),
     generated_at: isoDate(data.generated),
   };
 }
 
 function main() {
+  peopleRuleOrExit();
   if (!fs.existsSync(KNOWLEDGE_DIR)) {
     console.error(`No ${KNOWLEDGE_DIR} directory — nothing to sync.`);
     process.exit(1);

@@ -30,6 +30,7 @@ import fs from "fs";
 import path from "path";
 import { UMAP } from "umap-js";
 import { loadLocalEnv } from "./lib/env";
+import { peopleRuleOrExit, redact } from "./lib/redactor";
 import { getDb, hasVecIndex, vecAvailable } from "../src/lib/db";
 import { leadText, stripHeader, type ChunkKind } from "../src/lib/chunking";
 import { stripMarkdown } from "../src/lib/md-sections";
@@ -98,6 +99,7 @@ const KEEP_LABEL = 0.9; // a cluster keeps its old label when its members overla
 const fmt = (n: number) => n.toLocaleString("en-GB");
 const secs = (since: number) => `${((performance.now() - since) / 1000).toFixed(1)} s`;
 
+peopleRuleOrExit(); // before the DB opens: a missing list must touch nothing
 const db = getDb();
 const getMeta = (key: string) =>
   (db.prepare(`SELECT value FROM meta WHERE key = ?`).get(key) as { value: string } | undefined)?.value ?? null;
@@ -484,7 +486,9 @@ async function main() {
     return lines.join("\n");
   };
   const askLabel = async (c: number, taken: string[], src: LabelSourceConfig): Promise<Label | null> => {
-    const user = labelPrompt(c, taken);
+    // The seam's first half (.planning/name-redaction PLAN §2): the titles and leads are already
+    // clean in the DB, so this is defence in depth — LABEL_SYSTEM's "never name people" is a request.
+    const user = redact(labelPrompt(c, taken));
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const reply = await chatOnce(src.ep, LABEL_SYSTEM, user, src.maxTokens, {
@@ -588,8 +592,19 @@ async function main() {
   db.transaction(() => {
     db.exec(`DELETE FROM atlas_points; DELETE FROM atlas_clusters;`);
     points.forEach((p, i) => insPoint.run(p.chunkId, p.kind, p.refId, p.projectId, round(xy[i][0]), round(xy[i][1]), assignment[i]));
+    // The seam's second half: whatever the label came from — the model, a kept name from the last
+    // map, or the project-mix fallback — it is redacted on its way in.
     labels.forEach((l, c) =>
-      insCluster.run(c, l.label, l.description, round(centre2d[c][0]), round(centre2d[c][1]), members[c].length, l.model, generatedAt)
+      insCluster.run(
+        c,
+        redact(l.label),
+        l.description == null ? null : redact(l.description),
+        round(centre2d[c][0]),
+        round(centre2d[c][1]),
+        members[c].length,
+        l.model,
+        generatedAt
+      )
     );
     setMeta("atlas_level", opts.level);
     setMeta("atlas_generated_at", generatedAt);

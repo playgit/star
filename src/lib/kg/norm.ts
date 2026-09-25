@@ -21,6 +21,7 @@ import {
   type VerifiedRelation,
 } from "./types";
 import { findLeaks, redactText } from "../redact";
+import { findPeopleLeaks, type CompiledPeople } from "../redact-people";
 
 /**
  * The comparable form of an entity name: two surfaces that normalise to the same string are
@@ -180,9 +181,13 @@ const SECRET_RE =
  * failure is silent — a model that invents `kampoc.gsq.internal` in an entity *name* would
  * otherwise be trusted. Only `private` counts: a vendor domain is neutralised at ingest, not a
  * reason to throw away an entity.
+ *
+ * With `people` (the compiled list, .planning/name-redaction PLAN §2), a listed name or handle
+ * counts too — the same defence in depth for names. Without it, behaviour is unchanged.
  */
-export function hasPersonalData(s: string): boolean {
+export function hasPersonalData(s: string, people?: CompiledPeople): boolean {
   if (EMAIL_RE.test(s) || USER_AT_HOST_RE.test(s) || SECRET_RE.test(s)) return true;
+  if (people && findPeopleLeaks(s, people).length) return true;
   return findLeaks(s).some((l) => l.cls === "private");
 }
 
@@ -215,6 +220,11 @@ export interface ValidationContext {
   project: { name: string; slug: string };
   /** Words that are people (the git authors' email local-parts): a name containing one is dropped. */
   people?: readonly string[];
+  /**
+   * The compiled people list (scripts/lib/redactor.ts). A name, description or quote holding a
+   * listed name is treated as private, and the stored `dropped[]` records are redacted with it.
+   */
+  peopleRule?: CompiledPeople;
   /** `ban` in config/kg-overrides.json: names (or `Type:name`) never to store. */
   ban?: readonly string[];
 }
@@ -279,6 +289,8 @@ export function validateExtraction(reply: unknown, ctx: ValidationContext): Stor
   const rawRelations = (Array.isArray(obj.relations) ? obj.relations : []) as Record<string, unknown>[];
   const people = ctx.people ?? [];
   const ban = ctx.ban ?? [];
+  const rule = ctx.peopleRule;
+  const personal = (s: string) => hasPersonalData(s, rule);
 
   const droppedEntities: Partial<Record<EntityDropReason, number>> = {};
   const droppedRelations: Partial<Record<RelationDropReason, number>> = {};
@@ -293,10 +305,10 @@ export function validateExtraction(reply: unknown, ctx: ValidationContext): Stor
     if (r && why !== "privacy") {
       dropped.push({
         ...r,
-        src: redactText(r.src),
-        rel: redactText(r.rel),
-        dst: redactText(r.dst),
-        quote: redactText(r.quote.slice(0, 300)),
+        src: redactText(r.src, { people: rule }),
+        rel: redactText(r.rel, { people: rule }),
+        dst: redactText(r.dst, { people: rule }),
+        quote: redactText(r.quote, { people: rule }).slice(0, 300), // redact, then clip: a cut name would slip the rule
         why,
       });
     }
@@ -311,7 +323,7 @@ export function validateExtraction(reply: unknown, ctx: ValidationContext): Stor
     });
   };
   const isPrivateName = (name: string, type?: EntityType) =>
-    hasPersonalData(name) || plainWords(name).some((w) => people.includes(w)) || isBanned(name, type);
+    personal(name) || plainWords(name).some((w) => people.includes(w)) || isBanned(name, type);
 
   // 1–2. entities
   if (rawEntities.length > L.entities) droppedEntities.limit = rawEntities.length - L.entities;
@@ -335,7 +347,7 @@ export function validateExtraction(reply: unknown, ctx: ValidationContext): Stor
       continue;
     }
     let description = str(e?.description).slice(0, L.descriptionMax);
-    if (hasPersonalData(description) || plainWords(description).some((w) => people.includes(w))) description = "";
+    if (personal(description) || plainWords(description).some((w) => people.includes(w))) description = "";
     byKey.set(key, { name, type, description });
   }
 
@@ -354,7 +366,7 @@ export function validateExtraction(reply: unknown, ctx: ValidationContext): Stor
     const relText = str(r?.rel).slice(0, 40);
     const sKey = normName(src);
     const dKey = normName(dst);
-    if (privateKeys.has(sKey) || privateKeys.has(dKey) || isPrivateName(src) || isPrivateName(dst) || hasPersonalData(quote)) {
+    if (privateKeys.has(sKey) || privateKeys.has(dKey) || isPrivateName(src) || isPrivateName(dst) || personal(quote)) {
       dropR("privacy");
       continue;
     }

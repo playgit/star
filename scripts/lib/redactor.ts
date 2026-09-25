@@ -5,8 +5,8 @@
  * to them. Every write seam goes through here (.planning/name-redaction/PLAN.md §2), so no seam can
  * forget the people stage, and a missing list is a loud error rather than a silent no-op.
  *
- * Loading is lazy: importing this module never touches the disk, so a script that only needs the
- * hostname stages (`redact:check` until S3) keeps working without the list.
+ * Loading is lazy: importing this module never touches the disk. Every writer calls
+ * `peopleRuleOrExit()` first, so a missing list stops it before it reads or writes anything.
  *
  * Never import this from `src/`: the container never writes data, so it never needs the list.
  */
@@ -62,6 +62,20 @@ export function peopleRule(): CompiledPeople {
   }
   rule = compilePeople(list);
   return rule;
+}
+
+/**
+ * A writer's first line: the compiled rule, or — when the list is missing or refused — its message
+ * on stderr and exit 1, before anything is read or written. A stack trace would bury the lines that
+ * say how to restore the file.
+ */
+export function peopleRuleOrExit(): CompiledPeople {
+  try {
+    return peopleRule();
+  } catch (e) {
+    console.error(`✗ ${(e as Error).message}`);
+    process.exit(1);
+  }
 }
 
 /**

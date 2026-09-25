@@ -112,18 +112,35 @@ echo "> Sessions after ingest:   $(disk_count) *.md on disk | $(db_count) rows i
 
 # Advisory only — the hard gate is step 6. This is the early warning, so a new client
 # domain surfaces next to the ingest that introduced it rather than 20 minutes later.
-# --report ends with machine lines `leaks=<n>` / `unclassified=<n>` (DB only); keep them in step.
+# --report ends with machine lines `leaks=<n>` / `unclassified=<n>` (hostnames) then
+# `people_leaks=<n>` / `people_unclassified=<n>` (DB only); keep them in step. A listed name
+# blocks at step 6; an unclassified candidate only warns here (.planning/name-redaction PLAN §3).
 if REDACT_OUT="$(npm run --silent redact -- --report --no-files --samples 0 2>&1)"; then
   REDACT_LEAKS="$(printf '%s\n' "${REDACT_OUT}" | sed -n 's/^leaks=//p' | tail -1)"
   REDACT_UNKNOWN="$(printf '%s\n' "${REDACT_OUT}" | sed -n 's/^unclassified=//p' | tail -1)"
+  PEOPLE_LEAKS="$(printf '%s\n' "${REDACT_OUT}" | sed -n 's/^people_leaks=//p' | tail -1)"
+  PEOPLE_UNKNOWN="$(printf '%s\n' "${REDACT_OUT}" | sed -n 's/^people_unclassified=//p' | tail -1)"
   REDACT_LEAKS="${REDACT_LEAKS:-0}"
   REDACT_UNKNOWN="${REDACT_UNKNOWN:-0}"
+  PEOPLE_LEAKS="${PEOPLE_LEAKS:-0}"
+  PEOPLE_UNKNOWN="${PEOPLE_UNKNOWN:-0}"
   if [ "${REDACT_LEAKS}" -ne 0 ]; then
     echo "> WARN redaction: ${REDACT_LEAKS} private hostname(s)/email(s)/IP(s) in the DB - step 6 will refuse the push." >&2
     echo "       Read them with: npm run redact:report" >&2
   fi
   if [ "${REDACT_UNKNOWN}" -ne 0 ]; then
     echo "> ${REDACT_UNKNOWN} unclassified domain(s) - untouched, but worth a look: npm run redact:report" >&2
+  fi
+  if [ "${PEOPLE_LEAKS}" -ne 0 ]; then
+    echo "> WARN redaction: ${PEOPLE_LEAKS} listed name(s) in the DB - step 6 will refuse the push." >&2
+    echo "       Every seam redacts, so a seam was bypassed. See: npm run redact:report" >&2
+  fi
+  if [ "${PEOPLE_UNKNOWN}" -ne 0 ]; then
+    echo "> WARN ${PEOPLE_UNKNOWN} unclassified name-shaped candidate(s) - NOT redacted, and this sync still pushes." >&2
+    echo "       A new person's name is unclassified until it is in config/redact-people.local.json." >&2
+    echo "       Triage them (ids and counts on stdout, the words in the file):" >&2
+    echo "         npm run redact -- --report --no-files --wording data/people-survey/wording-report.md" >&2
+    echo "       then list a real person (role + slug), or add the word to notPerson." >&2
   fi
 else
   echo "> WARN redact --report failed - the step 6 guard still runs:" >&2
@@ -360,9 +377,9 @@ echo
 # --- 6. The redaction guard ------------------------------------------------------
 # The last place a private hostname can be stopped: after this the DB is on the box.
 # Unlike steps 4 and 5 this one never degrades - it is silent and 0 when clean.
-echo "> [6/7] Checking the DB for private hostnames ..."
+echo "> [6/7] Checking the DB for private hostnames and listed names ..."
 if npm run --silent redact:check; then
-  echo "  OK - no private hostnames, emails or IP literals in ${LOCAL_DB}"
+  echo "  OK - no private hostnames, emails, IP literals or listed names in ${LOCAL_DB} (FTS included)"
 else
   PUSH_BLOCKED=1
   echo "X [6/7] PUSH SKIPPED - the DB holds data the redaction rule says must not ship." >&2
@@ -372,6 +389,7 @@ else
   echo "          npm run redact:report      # what it is and which rule should have caught it" >&2
   echo "          npm run ingest             # re-ingesting IS the sweep - usually enough" >&2
   echo "        A genuinely new domain wants a table entry in src/lib/redact.ts." >&2
+  echo "        A listed name only in an FTS table: npm run redact -- --sweep --apply (rebuilds them)." >&2
 fi
 echo
 

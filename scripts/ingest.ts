@@ -8,7 +8,7 @@ import path from "path";
 import { execFileSync } from "child_process";
 import { getDb, rebuildFts } from "../src/lib/db";
 import { parseSession, type ParsedSession } from "../src/lib/parse-session";
-import { redactText } from "../src/lib/redact";
+import { redact, peopleRuleOrExit } from "./lib/redactor";
 import { extractTech, techFromManifest } from "../src/lib/tech";
 
 // Opt-in: for git projects with no /wrapup session log, synthesize one session per
@@ -36,6 +36,8 @@ for (const [group, members] of Object.entries(config.groups)) {
   for (const m of members) groupOf.set(m, group);
 }
 
+// The people list first: without it every seam below would throw mid-ingest (PLAN §2).
+peopleRuleOrExit();
 const db = getDb();
 
 const upsertProject = db.prepare(`
@@ -80,18 +82,21 @@ function readFirst(dir: string, names: string[]): string | null {
  * same text the DB will hold — `src/lib/parse-session.ts` is frozen, so redaction goes around it.
  *
  * `changes[].path` is included: a changed path can be a hostname-shaped config file
- * (`caddy/kampoc.gsq.internal.conf`), and it is the string `sessions.changes` JSON stores.
+ * (`caddy/kampoc.gsq.internal.conf`), and it is the string `sessions.changes` JSON stores. So is
+ * `branch`, which can carry a person's name (.planning/name-redaction PLAN §2). All four stages,
+ * people included, come from scripts/lib/redactor.ts.
  */
 function redactParsed<T extends ParsedSession>(p: T): T {
-  const r = (s: string | null) => (s == null ? s : redactText(s));
+  const r = (s: string | null) => (s == null ? s : redact(s));
   return {
     ...p,
-    title: redactText(p.title),
+    title: redact(p.title),
+    branch: r(p.branch),
     summary: r(p.summary),
     decisions: r(p.decisions),
     remainingWork: r(p.remainingWork),
     resumption: r(p.resumption),
-    changes: p.changes.map((c) => ({ ...c, path: redactText(c.path), description: redactText(c.description) })),
+    changes: p.changes.map((c) => ({ ...c, path: redact(c.path), description: redact(c.description) })),
   };
 }
 
@@ -128,7 +133,7 @@ function describeFromMarkdown(md: string): { name: string | null; excerpt: strin
   // Seam 3 of 4: redact the assembled result, not the loop above. That filter only *skips lines*,
   // and only while !inPara — so a hostname inside the paragraph it does keep passes straight
   // through it. README.md and CLAUDE.md are full of them (Star's own especially).
-  return { name: name === null ? null : redactText(name), excerpt: excerpt === null ? null : redactText(excerpt) };
+  return { name: name === null ? null : redact(name), excerpt: excerpt === null ? null : redact(excerpt) };
 }
 
 interface GitDaySession {
@@ -169,7 +174,8 @@ function sessionsFromGitLog(projPath: string, slug: string): GitDaySession[] {
   }
   let branch: string | null = null;
   try {
-    branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: projPath, encoding: "utf8" }).trim() || null;
+    const b = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: projPath, encoding: "utf8" }).trim();
+    branch = b ? redact(b) : null; // a branch can carry a person's name, like a commit subject
   } catch {
     /* detached/unborn HEAD */
   }
@@ -190,11 +196,11 @@ function sessionsFromGitLog(projPath: string, slug: string): GitDaySession[] {
   return [...byDay.entries()].map(([date, day]) => {
     // Seam 2 of 4: commit subjects become `title`/`summary` and changed paths become
     // `changes[].path`, so both are redacted here — before `extractTech` and before the upsert.
-    const subjects = [...new Set(day.subjects)].map((s) => redactText(s));
+    const subjects = [...new Set(day.subjects)].map((s) => redact(s));
     const summary =
       `${day.subjects.length} commit${day.subjects.length === 1 ? "" : "s"} on ${date}:\n` +
       subjects.slice(0, 30).map((s) => `- ${s}`).join("\n");
-    const files = [...day.files].slice(0, 20).map((f) => redactText(f));
+    const files = [...day.files].slice(0, 20).map((f) => redact(f));
     return {
       filePath: `git://${slug}/${date}`,
       date,

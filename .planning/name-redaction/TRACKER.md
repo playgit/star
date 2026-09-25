@@ -18,7 +18,7 @@
 |---|---|---|---|---|---|
 | 1 | Discovery survey | ✅ | `scripts/people-survey.ts`, `.gitignore`, `data/people-survey/report.md` (local), draft list (local) | tsc+lint clean; net 5 1,238/1,238 sessions; star.db md5 unchanged; gate 1 approved 2026-09-25 | List: 51 people, 11 personas, 3 public, 10 handles, 13 keep, 1,722 notPerson (incl. 42 exempt cited authors and the eponyms). No identifier rulings needed. Rewrite scope `knowledge/**` only |
 | 2 | The engine, the lab and the wording report | ✅ | `src/lib/redact-people.ts`, `scripts/lib/redactor.ts`, `scripts/lib/people-report.ts`, `lab:redact-people`, `scripts/redact.ts`, `scripts/push-db.sh`, `data/people-survey/wording-report.md` (local) | lab:redact-people 108/108, lab:redact 125/125, lab:kg-norm 49/49; tsc+lint clean; redact:check exit 0 (as before); star.db md5 unchanged; push-db guard blocks an injected hostname; hygiene 0; gate 2 approved 2026-09-25 | Wording approved as is. List amended: p13 +nickname, p15 +surname, p22/p51 +lowercase handle, notPerson +2. `people_leaks=427`, `people_unclassified=0` |
-| 3 | Seams, backfill, guard, push | ⬜ | seams in `ingest`/`knowledge-sync`/`enrich`/`atlas`/`extract-graph`/`norm`, guard, `sync-data.sh`, `kg-overrides.json`, `eval/results/*-pre-names.json` | | Needs LM Studio :1235 + Wanda (VPN) |
+| 3 | Seams, backfill, guard, push | ✅ | seams in `ingest`/`knowledge-sync`/`enrich`/`atlas`/`extract-graph`/`norm`, `peopleRuleOrExit`, guard (`TARGETS` + `IDENT_ALLOWLIST`, FTS probe, sweep→FTS rebuild), `sync-data.sh`, `push-db.sh`, `kg-overrides.json` (60 role bans), `eval/results/2026-09-25-pre-names.json` | tsc+lint clean; lab:redact 125/125, lab:redact-people 108/108, lab:kg-norm 61/61; guard tests 19/19 on scratch copies; `leaks=0`, `people_leaks=0`, `people_unclassified=4`; check exit 0; byte-grep 0 (5+-char names, see PLAN §3); ingest idempotent; `pending=0`; 14/14 graph self-checks, nodes +0.31%, edges +0.28%, 0 role nodes; push:db exit 0 | Backfill ~26 min, 20 of it graph:extract (80 sessions). New sessions kept landing during the run; Kam said not to chase them |
 | 4 | Knowledge at source, skills and the `/wrapup` release | ⬜ | `knowledge/**`, build-knowledge skill, planning 1.7.0, `.dockerignore`, `CLAUDE.md` | | Pushes cc-star-skills to `origin` + `GITLAB` |
 | 5 | History rewrite | ⬜ | rewritten history, internal remote, box clone, recreated GitHub repo | | **Interactive only**: Kam's yes per push and before the GitHub delete |
 | 6 | Proof on every surface, eval, docs | ⬜ | `data/people-survey/proof.md` (local), `eval/results/*-post-names.json`, `docs/lab/11-name-redaction.md` | | Eval rule fixed in PLAN §3 |
@@ -48,7 +48,9 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
       run and no `knowledge/` edits or commits. Stage explicit paths only, and never `git stash`.
 - [ ] **The box's checkout at `~/_Dev/star` may hold `119c1ce`** if a deploy pulled it. S5 step 7 cleans it.
 - [ ] **Nothing is pushed to `origin` before S5.** It was 8 commits behind local `main` on 2026-09-25.
-- [ ] **Environment for S1 and S3:** Wanda must be reachable (VPN). S3 also needs LM Studio on :1235.
+- [x] **Environment for S1 and S3:** Wanda must be reachable (VPN). S3 also needs LM Studio on :1235.
+- [ ] **`people_unclassified=4` after S3** (0 at gate 2): name-shaped candidates in sessions that landed during
+      and after S3. They warn only. S6 step 6 records them as an open item (count only), not a block.
 - [ ] **Known, unshipped exception:** the LoRA lab's `lab/lora/data`, adapters, `export/` and the fused
       `star-copilot-4b` were built from unredacted data. Revisit before any of it is published or
       shipped; never point `COPILOT_MODEL` at the fused model.
@@ -56,8 +58,8 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - The internal GitHub Enterprise keeps old SHAs until a site admin runs gc.
   - GH Archive and the events API keep old commit messages.
   - Every other clone of Star must re-clone.
-- [ ] **The hostname roadmap's owed VACUUM** (`.planning/hostname-redaction/TRACKER.md`) is closed by S3's
-      VACUUM. Tick it there when S3 lands.
+- [x] **The hostname roadmap's owed VACUUM** (`.planning/hostname-redaction/TRACKER.md`) is closed by S3's
+      VACUUM (freelist 0). Ticked there on 2026-09-25.
 
 ## Session log
 
@@ -123,4 +125,56 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - The list's `_comment` and `data/people-survey/triage.json` note the gate-2 amendments.
   - A pre-gate-2 copy is at `data/people-survey/redact-people.pre-gate2.json`.
   - `--people-files` reports names inside emails in files about to be committed. The DB path leaves those to stage 1 (`[email]`).
+
+### Session 3 — Seams, backfill, guard, push (2026-09-25) ✅
+
+- **Environment:** Wanda answered 200. The LM Studio server was stopped, so it was started on :1235
+  (`lms server start --port 1235`, as `sync-data.sh` does). The model was loaded for enrich and unloaded afterwards.
+- **Snapshot** `data/people-survey/pre-backfill.db` (1,238 sessions): 9,852 nodes, 23,768 edges, max degree 1,096.
+  The baseline eval `eval/results/2026-09-25-pre-names.json` ran on it, offline.
+- **Seams**, all through `scripts/lib/redactor.ts`:
+  - The new `peopleRuleOrExit()` is called by every writer **before `getDb()`**, so a missing list touches nothing.
+  - ingest ×3, plus `branch` in `redactParsed` and on the git path.
+  - `knowledge-sync`.
+  - enrich: outputs are redacted, then clipped.
+  - atlas: prompt in, label and description out.
+  - extract-graph: every prompt field and the quote source are redacted before clipping; the rule goes to the validator.
+  - `norm.ts`: `hasPersonalData(s, people?)` and `ValidationContext.peopleRule`. `dropped[]` is now redacted, then clipped.
+  - `lab:kg-norm`: 49 → 61 cases, fictional names.
+- **Guard** (`scripts/redact.ts`):
+  - `TARGETS` gains the atlas columns, `branch` and 16 identifier columns. The other 31 are `IDENT_ALLOWLIST`, and
+    `--check` fails on an unplaced text column.
+  - A per-name FTS5 MATCH probe covers all 5 FTS tables, `kg_nodes_fts` included.
+  - The sweep covers `branch` and rebuilds the three FTS tables it can stale.
+  - `--changed-sessions` (now including `kg_raw` leaks) and `--stale-enriched` use the people rule. A listed name is
+    printed as its id.
+  - Every DB mode needs the list. `push-db.sh` refuses up front without it.
+  - `sync-data.sh` step 1 WARNs on `people_leaks` and on `people_unclassified` (with triage steps) and still pushes.
+- **`kg-overrides.json`:** 60 role forms banned (bare, "another", plural; `normName` strips articles). 0 existing nodes
+  matched.
+- **Re-extract list:** 80 sessions, all from session text, 0 `kg_raw`-only.
+- **Backfill timings:**
+  - ingest 1 s; sweep 1 s (1 knowledge row); stale-enriched 2 s (0 rows)
+  - enrich 122 s (6 new sessions + 1 project)
+  - knowledge:sync 0 s; embed 6 s (152 chunks); atlas --relabel 15 s (13 clusters)
+  - graph:extract 20.4 min (80 sessions, 0 failed; privacy drops 3 relations, 2 entities), then 72 s for 5 new sessions
+  - graph:build 116 s from an empty embed cache (8,524 texts)
+  - VACUUM 246 → 0 free pages
+- **Merges:** 61 embedding merges, as before. 3 are new and all read as correct. The 3 gone are near-threshold
+  re-embedding flips. No splits were added.
+- **Final graph:** 9,883 nodes (+0.31%), 23,834 edges (+0.28%), max degree 1,106 on the same node, 0 role-string
+  nodes. Sessions went 1,238 → 1,244 as new work landed.
+- **Guard tests** (scratch copies, stubbed ssh/rsync), 19/19:
+  - An injected name fails the check and push-db (the stubs were never called), and no output holds the name.
+  - A stale-FTS-only name fails the probe, and `rebuildFts` clears it.
+  - An unlisted name raises `people_unclassified` 3 → 5 while the check stays 0.
+  - With the list renamed: ingest, check, push-db, knowledge:sync, enrich, atlas and graph:extract each exit 1 naming
+    the file, and the DB is byte-identical.
+- **Deviations** (PLAN §3):
+  - The byte-grep is word-bounded, and passes at 0 for names of 5+ characters. The remaining short-name hits are
+    all attributed to vec0 blocks, FTS segment fragments, index pages or page-split word fragments.
+  - The FTS probe checks a hit against its source row.
+  - `--changed-sessions` includes `kg_raw`.
+  - The session count moved during the run, because Kam is working in parallel. The late `runsheet` session went
+    through enrich, embed, extract and build, but atlas was not re-run for it.
 

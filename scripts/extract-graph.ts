@@ -24,6 +24,7 @@
 import fs from "fs";
 import path from "path";
 import { loadLocalEnv } from "./lib/env";
+import { peopleRule, peopleRuleOrExit, redact } from "./lib/redactor";
 import { getDb } from "../src/lib/db";
 import { chatComplete, parseJsonReply, pool, tidyError, type Endpoint } from "../src/lib/llm/client";
 import { EXTRACTION_LIMITS, normName, validateExtraction } from "../src/lib/kg/norm";
@@ -133,6 +134,7 @@ function parseArgs(argv: string[]) {
 }
 
 const opts = parseArgs(process.argv.slice(2));
+if (!opts.stats) peopleRuleOrExit(); // before the DB opens; --stats only reads kg_raw
 const db = getDb();
 const fmt = (n: number) => n.toLocaleString("en-GB");
 const pct = (a: number, b: number) => (b ? `${((100 * a) / b).toFixed(1)}%` : "–");
@@ -298,7 +300,10 @@ interface Input {
  * to any section that was cut, in order.
  */
 function assembleInput(s: SessionRow): Input {
-  const full = Object.fromEntries(BUDGETS.map(([f]) => [f, (s[f] ?? "").trim()])) as Record<Field, string>;
+  // The seam (.planning/name-redaction PLAN §2): every field is redacted before it is clipped, sent
+  // and used as the quote source, so a stored quote is a verbatim substring of the redacted text.
+  // The DB is already clean, so this is defence in depth and a no-op on clean text.
+  const full = Object.fromEntries(BUDGETS.map(([f]) => [f, redact((s[f] ?? "").trim())])) as Record<Field, string>;
   const out = {} as Record<Field, string>;
   let carry = 0;
   for (const [f, budget] of BUDGETS) {
@@ -313,9 +318,9 @@ function assembleInput(s: SessionRow): Input {
       out[f] = grown;
     }
   }
-  const headline = (s.headline ?? "").trim();
+  const headline = redact((s.headline ?? "").trim());
   return {
-    source: { title: (s.title ?? "").trim(), headline, ...out },
+    source: { title: redact((s.title ?? "").trim()), headline, ...out },
     chars: headline.length + BUDGETS.reduce((n, [f]) => n + out[f].length, 0),
     clipped: BUDGETS.map(([f]) => f).filter((f) => out[f].length < full[f].length),
   };
@@ -324,7 +329,7 @@ function assembleInput(s: SessionRow): Input {
 function userMessage(s: SessionRow, input: Input): string {
   const x = input.source;
   return [
-    `Current project: ${s.project_name} (slug: ${s.project_slug})`,
+    `Current project: ${redact(s.project_name)} (slug: ${s.project_slug})`,
     `Known technology labels (prefer these spellings): ${TECH_LABELS.join(", ")}`,
     `Date: ${s.date ?? "unknown"}`,
     `Title: ${x.title || "(none)"}`,
@@ -462,8 +467,9 @@ async function extractOne(s: SessionRow): Promise<Outcome | "skipped"> {
   }
   const x = validateExtraction(reply, {
     source: input.source,
-    project: { name: s.project_name, slug: s.project_slug },
+    project: { name: redact(s.project_name), slug: s.project_slug },
     people,
+    peopleRule: peopleRule(),
     ban,
   });
   upsert.run(

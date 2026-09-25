@@ -8,6 +8,7 @@
  */
 import { canonicalKey, hasPersonalData, normName, validateExtraction, verifyQuote } from "../../src/lib/kg/norm";
 import { findLeaks } from "../../src/lib/redact";
+import { compilePeople } from "../../src/lib/redact-people";
 import type { NodeType } from "../../src/lib/kg/types";
 
 type Case = { label: string; ok: boolean; detail: string };
@@ -219,6 +220,84 @@ try {
   threwOnArray = true;
 }
 cases.push({ label: "validator: a reply that isn't an object throws", ok: threwOnArray, detail: String(threwOnArray) });
+
+// --- people (.planning/name-redaction, seam 6) ------------------------------------------------
+// The people rule is optional: extract-graph passes the compiled list in, and without it nothing
+// changes. Defence in depth again — the prompt fields are redacted before they are sent, so a
+// listed name can only come back from a model that invents it. Every name here is made up.
+const lab = compilePeople({
+  keep: ["Kam", "kstar"],
+  people: [
+    { id: "f01", kind: "person", names: ["Zelda Quimby", "Zelda"], role: "a facilitator", slug: "facilitator" },
+    { id: "f02", kind: "person", names: [], handles: ["BQ"], role: "a reviewer", slug: "reviewer" },
+  ],
+});
+function personalWith(s: string, want: boolean) {
+  const got = hasPersonalData(s, lab);
+  cases.push({ label: `people: personal data ${want ? "found" : "not found"}: ${JSON.stringify(s)}`, ok: got === want, detail: String(got) });
+}
+personalWith("the retro Zelda ran", true);
+personalWith("Zelda Quimby's review board", true);
+personalWith("BQ signed it off", true); // a handle, case-sensitive
+personalWith("the bq CLI and a BigQuery table", false); // …so not lowercase, not inside a word
+personalWith("the facilitator ran the retro", false); // a role is what we WANT stored
+cases.push({
+  label: "people: without the rule, a listed name is not personal data (behaviour unchanged)",
+  ok: hasPersonalData("the retro Zelda ran") === false,
+  detail: String(hasPersonalData("the retro Zelda ran")),
+});
+
+const psource = {
+  summary: "Zelda ran the retro and the facilitator agreed to Keep the parser frozen. The retro board moved into the wiki.",
+};
+const pInput = {
+  entities: [
+    { name: "Zelda's retro board", type: "Component", description: "" }, // privacy: a listed name
+    { name: "Keep the parser frozen", type: "Decision", description: "Proposed by Zelda Quimby." }, // description blanked
+    { name: "Retro board", type: "Component", description: "Where BQ posts notes." }, // description blanked (handle)
+  ],
+  relations: [
+    // privacy comes before quote verification, so a name in a quote is counted, never stored
+    { src: "Star", rel: "DECIDED", dst: "Keep the parser frozen", quote: "Zelda ran the retro and the facilitator agreed" },
+    { src: "Star", rel: "DECIDED", dst: "Keep the parser frozen", quote: "the facilitator agreed to Keep the parser frozen" }, // kept
+    { src: "Retro board", rel: "PART_OF", dst: "Star", quote: "The retro board moved into the wiki." }, // kept: anchors it
+    // the one way a name reaches a stored drop with the rule on: the free-text `rel` of a failed quote
+    { src: "Retro board", rel: "Zelda approved", dst: "Star", quote: "an approval that is nowhere in the log" },
+  ],
+};
+const pv = validateExtraction(pInput, { source: psource, project: { name: "Star", slug: "star" }, peopleRule: lab });
+cases.push({
+  label: "people: entity drops (a listed name in a name is a privacy drop)",
+  ok: JSON.stringify(pv.stats.droppedEntities) === JSON.stringify({ privacy: 1 }),
+  detail: JSON.stringify(pv.stats.droppedEntities),
+});
+cases.push({
+  label: "people: a description holding a listed name or handle is blanked",
+  ok: pv.entities.length === 3 && pv.entities.every((e) => e.description === ""),
+  detail: pv.entities.map((e) => `${e.name}=${JSON.stringify(e.description)}`).join(", "),
+});
+cases.push({
+  label: "people: relation drops (a quote holding a name is a privacy drop)",
+  ok: JSON.stringify(pv.stats.droppedRelations) === JSON.stringify({ privacy: 1, quote: 1 }) && pv.relations.length === 2,
+  detail: `${JSON.stringify(pv.stats.droppedRelations)}, kept ${pv.relations.length}`,
+});
+const pvJson = JSON.stringify(pv);
+cases.push({
+  label: "people: a stored dropped[] record takes the role",
+  ok: pv.dropped.length === 1 && /^a facilitator approved$/i.test(pv.dropped[0].rel),
+  detail: pv.dropped.map((d) => `${d.why}: ${d.rel}`).join(" | "),
+});
+cases.push({
+  label: "people: findLeaks (people stage) finds nothing in everything kg_raw would hold",
+  ok: findLeaks(pvJson, { people: lab }).length === 0 && !/zelda|quimby|\bBQ\b/i.test(pvJson),
+  detail: `${pvJson.length} chars, ${findLeaks(pvJson, { people: lab }).length} leaks`,
+});
+const pvNone = validateExtraction(pInput, { source: psource, project: { name: "Star", slug: "star" } });
+cases.push({
+  label: "people: the same reply without the rule keeps the names (the option is what drops them)",
+  ok: /Zelda/.test(JSON.stringify(pvNone)) && !pvNone.stats.droppedRelations.privacy,
+  detail: JSON.stringify(pvNone.stats.droppedRelations),
+});
 
 // --- report -----------------------------------------------------------------------------------
 const extra = process.argv.slice(2);

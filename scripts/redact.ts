@@ -18,14 +18,20 @@
  *                       every listed name and handle (stage 4 on the raw text, so a name inside an
  *                       email address counts) plus the unclassified candidates. Prints ids, never a
  *                       listed name; exits 1 on any listed hit. Lockfiles are skipped (base64)
- *   --check             the guard. Silent and 0 when clean; on any surviving leak in the DB it
- *                       prints the count and the first 10, and exits 1
+ *   --check             the guard. Silent and 0 when clean. Fails (count, first 10, exit 1) on any
+ *                       surviving hostname leak or listed name/handle in a TARGETS column, and on
+ *                       any listed name an FTS5 table holds that its source row does not (the
+ *                       per-name MATCH probe; handles are skipped, since FTS lowercases them).
+ *                       A listed name is printed as its id, never as the name
  *   --sweep             the rows re-ingesting cannot reach: a project deleted from disk, a
  *                       git-derived session with no file. Lists them; with --apply, redacts them
- *                       in place. Ingest-owned text only — never the enrich-owned columns
+ *                       in place (all four stages) and rebuilds sessions_fts, projects_fts and
+ *                       knowledge_fts, whose old tokens would otherwise survive. Ingest-owned text only — never the enrich-owned columns
  *                       (--stale-enriched owns those) and never chunks or kg_*, which embed and
  *                       graph:build regenerate and whose hashes would desync
- *   --changed-sessions  session ids whose text would change, one per line
+ *   --changed-sessions  session ids whose text, or whose kg_raw row, would change (all four
+ *                       stages), one per line: the `graph:extract --force --sessions` list. It is a
+ *                       PRE-sweep measurement — after the sweep it is correctly empty
  *   --stale-enriched    `session <id>` / `project <id>` for rows whose enrich-owned columns
  *                       (headline, value_bullets, tagline, overview, category) hold a leak.
  *                       With --apply, NULLs `enriched_at` on exactly those rows so the next
@@ -34,16 +40,18 @@
  *   --ssh-targets       also treat dotless ssh targets (ks@evo) as leaks — off by default
  *   --samples N         before/after pairs per rule in the report (default 2)
  *   --no-files          report the DB only, skipping the on-disk scan
+ * Every mode except --people-files runs the people stage, so every mode needs the gitignored list
+ * (config/redact-people.local.json) and exits 1, naming the file, without it.
  * Env: STAR_DB_PATH
  */
 import fs from "fs";
 import path from "path";
 import Database from "better-sqlite3";
 import { loadLocalEnv } from "./lib/env";
-import { givenNames, peopleRule } from "./lib/redactor";
+import { givenNames, peopleRule, peopleRuleOrExit } from "./lib/redactor";
 import { PeopleCollector, printPeopleSummary, writeWordingReport, type Surface } from "./lib/people-report";
-import { findPeopleLeaks, findPersonCandidates } from "../src/lib/redact-people";
-import { DB_PATH } from "../src/lib/db";
+import { findPeopleLeaks, findPersonCandidates, type CompiledPeople } from "../src/lib/redact-people";
+import { DB_PATH, rebuildFts, rebuildKnowledgeFts } from "../src/lib/db";
 import {
   EXEMPT_DOMAINS,
   HOST_ALIASES,
@@ -117,7 +125,10 @@ function parseArgs(argv: string[]) {
 }
 
 const opts = parseArgs(process.argv.slice(2));
-const redactOpts: RedactOptions = { sshTargets: opts.sshTargets };
+/** The hostname stages only: the report's hostname sections, whose `leaks=` keeps its meaning. */
+const hostOpts: RedactOptions = { sshTargets: opts.sshTargets };
+/** All four stages. Loaded in main(), so a missing list exits before the DB is opened. */
+let fullOpts: RedactOptions = hostOpts;
 
 // --- what gets scanned ------------------------------------------------------------------------
 
@@ -128,16 +139,47 @@ interface Target {
   columns: string[];
 }
 
-/** Every text-bearing column. `projects.path`/`root` are local filesystem paths, not prose. */
+/**
+ * Every column the guard reads: the prose columns, then the identifier columns — slugs, paths,
+ * keys, `chunks.section` — that can carry a name or a hostname into a chunk header or a URL
+ * (.planning/name-redaction PLAN §2). S1's schema walk found 47 identifier columns; the ones left
+ * out are IDENT_ALLOWLIST, machine values no person or host can reach.
+ */
 const TARGETS: Target[] = [
-  { table: "sessions", id: "id", columns: ["title", "summary", "decisions", "remaining_work", "resumption", "changes", "headline", "value_bullets"] },
-  { table: "projects", id: "id", columns: ["name", "description", "readme_excerpt", "tagline", "overview", "category"] },
-  { table: "knowledge", id: "id", columns: ["title", "content"] },
-  { table: "chunks", id: "id", columns: ["text"] },
-  { table: "kg_nodes", id: "id", columns: ["name", "description"] },
-  { table: "kg_aliases", id: "alias_key", columns: ["surface"] },
+  {
+    table: "sessions",
+    id: "id",
+    columns: ["title", "summary", "decisions", "remaining_work", "resumption", "changes", "headline", "value_bullets", "branch", "file_path", "slug", "tech"],
+  },
+  {
+    table: "projects",
+    id: "id",
+    columns: ["name", "description", "readme_excerpt", "tagline", "overview", "category", "slug", "root", "path", "group_slug", "tech"],
+  },
+  { table: "knowledge", id: "id", columns: ["title", "content", "slug", "project_slug"] },
+  { table: "chunks", id: "id", columns: ["text", "section"] },
+  { table: "kg_nodes", id: "id", columns: ["name", "description", "canonical_key"] },
+  { table: "kg_aliases", id: "alias_key", columns: ["surface", "alias_key"] },
   { table: "kg_mentions", id: "id", columns: ["quote"] },
   { table: "kg_raw", id: "session_id", columns: ["json"] },
+  { table: "atlas_clusters", id: "id", columns: ["label", "description"] },
+  { table: "meta", id: "key", columns: ["key", "value"] },
+];
+
+/**
+ * S1's identifier columns the guard deliberately does not read: dates, hashes, model ids and
+ * closed vocabularies, written by code, never from text. `--check` fails on a TEXT column of these
+ * tables that is in neither list, so a new column cannot slip past the guard unread.
+ */
+const IDENT_ALLOWLIST: readonly string[] = [
+  "projects.first_session", "projects.last_session", "projects.enriched_at", "projects.enrich_model",
+  "sessions.date", "sessions.commit_hash", "sessions.enriched_at", "sessions.enrich_model", "sessions.source",
+  "knowledge.kind", "knowledge.sessions_through", "knowledge.generated_at",
+  "chunks.kind", "chunks.text_hash", "chunks.date", "chunks.embedded_at", "chunks.embed_model",
+  "atlas_points.kind", "atlas_clusters.model", "atlas_clusters.generated_at",
+  "kg_nodes.type", "kg_nodes.first_seen", "kg_nodes.last_seen", "kg_aliases.how",
+  "kg_edges.rel", "kg_edges.source", "kg_edges.first_seen", "kg_edges.last_seen",
+  "kg_mentions.field", "kg_raw.prompt_version", "kg_raw.model", "kg_raw.extracted_at",
 ];
 
 /** Columns enrich owns: a leak here is not fixed by re-ingesting, it needs LM Studio again. */
@@ -187,6 +229,8 @@ interface Unclassified {
 }
 
 class Collector {
+  /** hostOpts for the report's hostname sections; fullOpts (people too) for the guard modes. */
+  constructor(private readonly ropts: RedactOptions = hostOpts) {}
   readonly rules = new Map<string, RuleStat>();
   readonly columns = new Map<string, { changed: number; total: number }>();
   readonly unclassified = new Map<string, Unclassified>();
@@ -199,7 +243,7 @@ class Collector {
   /** Returns true when the text would change. */
   add(text: string | null, where: string): boolean {
     if (!text) return false;
-    const found = findLeaks(text, redactOpts);
+    const found = findLeaks(text, this.ropts);
     for (const l of found) {
       const stat: RuleStat = this.rules.get(l.rule) ?? { hits: 0, tokens: new Map(), rows: new Set(), samples: [] };
       stat.hits++;
@@ -207,7 +251,7 @@ class Collector {
       stat.rows.add(where);
       if (stat.samples.length < opts.samples) {
         const before = excerpt(text, l.offset, l.value.length);
-        stat.samples.push({ where, before, after: redactText(before, redactOpts) });
+        stat.samples.push({ where, before, after: redactText(before, this.ropts) });
       }
       this.rules.set(l.rule, stat);
       this.leaks.push({ where, rule: l.rule, value: l.value, offset: l.offset });
@@ -249,7 +293,8 @@ function scanDb(db: Database.Database, c: Collector): void {
         if (typeof v !== "string") continue;
         if (!c.add(v, `${t.table}.${col}#${id}`)) continue;
         c.columns.get(`${t.table}.${col}`)!.changed++;
-        if (t.table === "sessions") c.changedSessions.add(Number(id));
+        // kg_raw too: its quotes are verbatim, so a leak there is fixed by re-extracting the session
+        if (t.table === "sessions" || t.table === "kg_raw") c.changedSessions.add(Number(id));
         if (ENRICHED[t.table]?.includes(col)) {
           if (t.table === "sessions") c.staleSessions.add(Number(id));
           else c.staleProjects.add(Number(id));
@@ -433,38 +478,16 @@ function report(db: Database.Database): void {
   console.log("");
   console.log(`leaks=${dbLeaks}`);
   console.log(`unclassified=${c.unclassified.size}`);
-  if (people) {
-    console.log(`people_leaks=${people.dbLeaks}`);
-    console.log(`people_unclassified=${people.candidates.size}`);
-  }
+  console.log(`people_leaks=${people.dbLeaks}`);
+  console.log(`people_unclassified=${people.candidates.size}`);
 }
 
 // --- people (stage 4) -----------------------------------------------------------------------------
 
-/**
- * The columns the people section reads: every hostname TARGET, plus the two the hostname guard
- * does not cover yet (S3 adds them to TARGETS): the atlas cluster names and git branches.
- */
-const PEOPLE_TARGETS: Target[] = [
-  ...TARGETS.map((t) => (t.table === "sessions" ? { ...t, columns: [...t.columns, "branch"] } : t)),
-  { table: "atlas_clusters", id: "id", columns: ["label", "description"] },
-];
-
-/**
- * The people half of the dry run. Returns undefined — and the report prints no people_ lines —
- * when the list cannot be loaded, so that until S3 wires the list into the guard a laptop without
- * it still gets its hostname report (sync-data.sh runs this on every sync).
- */
-function reportPeople(db: Database.Database): PeopleCollector | undefined {
-  let compiled;
-  try {
-    compiled = peopleRule();
-  } catch (e) {
-    console.error(`\n[redact] people section skipped — ${(e as Error).message.split("\n")[0]}`);
-    return undefined;
-  }
-  const pc = new PeopleCollector(compiled, givenNames(), Math.max(opts.samples, 5));
-  for (const t of PEOPLE_TARGETS) {
+/** The people half of the dry run, over the same columns the guard reads. main() has loaded the list. */
+function reportPeople(db: Database.Database): PeopleCollector {
+  const pc = new PeopleCollector(peopleRule(), givenNames(), Math.max(opts.samples, 5));
+  for (const t of TARGETS) {
     if (!hasTable(db, t.table)) continue;
     const rows = db.prepare(`SELECT ${t.id} AS __id, ${t.columns.join(", ")} FROM ${t.table}`).all() as Record<string, unknown>[];
     for (const row of rows) {
@@ -498,24 +521,152 @@ function reportPeople(db: Database.Database): PeopleCollector | undefined {
 
 // --- the other modes ------------------------------------------------------------------------------
 
+/** A leak as the guard prints it: a listed name shows as its id, never as the name. */
+const shown = (rule: string, value: string) => (rule.startsWith("person:") ? "(a listed name)" : JSON.stringify(value));
+
 function check(db: Database.Database): void {
-  const c = new Collector();
+  const c = new Collector(fullOpts);
   scanDb(db, c);
-  if (!c.leaks.length) return; // silent on success
-  console.error(`redact:check FAILED — ${n(c.leaks.length)} leak${c.leaks.length === 1 ? "" : "s"} in ${DB_PATH}`);
-  for (const l of c.leaks.slice(0, 10)) console.error(`  ${l.where} @${l.offset}  ${l.rule}  ${JSON.stringify(l.value)}`);
-  if (c.leaks.length > 10) console.error(`  … and ${n(c.leaks.length - 10)} more`);
+  const problems = c.leaks.map((l) => `${l.where} @${l.offset}  ${l.rule}  ${shown(l.rule, l.value)}`);
+  problems.push(...ftsProbe(db, fullOpts.people!), ...uncoveredColumns(db));
+  if (!problems.length) return; // silent on success
+  console.error(`redact:check FAILED — ${n(problems.length)} problem${problems.length === 1 ? "" : "s"} in ${DB_PATH}`);
+  for (const p of problems.slice(0, 10)) console.error(`  ${p}`);
+  if (problems.length > 10) console.error(`  … and ${n(problems.length - 10)} more`);
   process.exit(1);
 }
 
+// --- the FTS5 probe -------------------------------------------------------------------------------
+
+/**
+ * What each FTS5 row was built from, mirroring src/lib/db.ts's rebuild functions: `rowid → text`.
+ * The FTS tables are contentless, so a sweep that fixed a row but not its index leaves the old
+ * tokens searchable — and no column scan can see them.
+ */
+const FTS_SOURCES: Record<string, (db: Database.Database) => Map<number, string>> = {
+  sessions_fts: (db) => {
+    const rows = db
+      .prepare(
+        `SELECT s.rowid AS rid, s.title, s.summary, s.headline, s.changes, p.slug AS pslug, s.decisions,
+                s.remaining_work, s.resumption, s.value_bullets
+         FROM sessions s JOIN projects p ON p.id = s.project_id`
+      )
+      .all() as Record<string, string | number | null>[];
+    return new Map(
+      rows.map((r) => {
+        const changes = parseJson<{ path: string; description: string }[]>(r.changes, []).map((x) => `${x.path} ${x.description}`);
+        const bullets = parseJson<string[]>(r.value_bullets, []);
+        const parts = [r.title, r.summary, r.headline, ...changes, r.pslug, r.decisions, r.remaining_work, r.resumption, ...bullets];
+        return [Number(r.rid), parts.filter(Boolean).join("\n")];
+      })
+    );
+  },
+  projects_fts: (db) => {
+    const rows = db
+      .prepare(`SELECT rowid AS rid, slug, name, description, overview, tech, tagline, category, readme_excerpt FROM projects`)
+      .all() as Record<string, string | number | null>[];
+    return new Map(
+      rows.map((r) => {
+        const parts = [r.slug, r.name, r.description, r.overview, ...parseJson<string[]>(r.tech, []), r.tagline, r.category, r.readme_excerpt];
+        return [Number(r.rid), parts.filter(Boolean).join("\n")];
+      })
+    );
+  },
+  knowledge_fts: (db) => {
+    const rows = db.prepare(`SELECT rowid AS rid, slug, kind, title, project_slug, content FROM knowledge`).all() as Record<string, string | number | null>[];
+    return new Map(rows.map((r) => [Number(r.rid), [r.slug, r.kind, r.title, r.project_slug, r.content].filter(Boolean).join("\n")]));
+  },
+  // src/lib/kg/schema.ts rebuildKgFts: graph:build rewrites it whole
+  kg_nodes_fts: (db) => {
+    const rows = db
+      .prepare(
+        `SELECT n.id AS rid, n.name, n.description, n.type,
+                (SELECT group_concat(a.surface, ' ') FROM kg_aliases a WHERE a.node_id = n.id) AS aliases
+         FROM kg_nodes n`
+      )
+      .all() as Record<string, string | number | null>[];
+    return new Map(rows.map((r) => [Number(r.rid), [r.name, r.description, r.aliases, r.type].filter(Boolean).join("\n")]));
+  },
+  chunks_fts: (db) => {
+    const rows = db.prepare(`SELECT id AS rid, text, section FROM chunks`).all() as Record<string, string | number | null>[];
+    return new Map(rows.map((r) => [Number(r.rid), [r.text, r.section].filter(Boolean).join("\n")]));
+  },
+};
+
+function parseJson<T>(v: unknown, fallback: T): T {
+  if (typeof v !== "string") return fallback;
+  try {
+    return JSON.parse(v) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+/** FTS5's default unicode61 tokens: diacritics off, lowercase, letters and digits. Space-delimited. */
+const ftsTokens = (s: string) =>
+  ` ${s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `;
+
+/**
+ * PLAN §2's per-name MATCH probe over every FTS5 table. A hit is a problem when the row it points
+ * at no longer holds those tokens — a stale index — or when the table has no known source. A hit
+ * its source row does explain is left to the column scan, which applies the rule properly: FTS
+ * lowercases, so it cannot tell a word-guarded name from the ordinary word it also is ("will").
+ * Handles are skipped for the same reason — they are case-sensitive by design.
+ */
+function ftsProbe(db: Database.Database, people: CompiledPeople): string[] {
+  const tables = (
+    db.prepare(`SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE '%USING fts5%' ORDER BY name`).all() as { name: string }[]
+  ).map((r) => r.name);
+  const names = [...new Map(people.spellings.filter((sp) => !sp.handle).map((sp) => [ftsTokens(sp.text).trim(), sp.id])).entries()].filter(
+    ([toks]) => toks
+  );
+  const out: string[] = [];
+  for (const table of tables) {
+    const source = FTS_SOURCES[table];
+    let rows: Map<number, string> | undefined;
+    const tokens = new Map<number, string>();
+    const stmt = db.prepare(`SELECT rowid AS rid FROM "${table}" WHERE "${table}" MATCH ?`);
+    for (const [toks, id] of names) {
+      const hits = (stmt.all(`"${toks.replace(/"/g, '""')}"`) as { rid: number }[]).map((h) => Number(h.rid));
+      if (!hits.length) continue;
+      if (!source) {
+        out.push(`${table}: person:${id} matches ${n(hits.length)} row(s), and the probe has no source for this table`);
+        continue;
+      }
+      rows ??= source(db);
+      const stale = hits.filter((rid) => {
+        if (!tokens.has(rid)) tokens.set(rid, ftsTokens(rows!.get(rid) ?? ""));
+        return !tokens.get(rid)!.includes(` ${toks} `);
+      });
+      if (stale.length) out.push(`${table}: person:${id} indexed in ${n(stale.length)} row(s) whose source no longer holds it (rowid ${stale.slice(0, 5).join(", ")})`);
+    }
+  }
+  return out;
+}
+
+/** A TEXT column of a guarded table that is in neither TARGETS nor IDENT_ALLOWLIST. */
+function uncoveredColumns(db: Database.Database): string[] {
+  const covered = new Set([...TARGETS.flatMap((t) => t.columns.map((c) => `${t.table}.${c}`)), ...IDENT_ALLOWLIST]);
+  const tables = new Set([...TARGETS.map((t) => t.table), ...IDENT_ALLOWLIST.map((c) => c.split(".")[0])]);
+  const out: string[] = [];
+  for (const t of tables) {
+    if (!hasTable(db, t)) continue;
+    for (const col of db.prepare(`PRAGMA table_info("${t}")`).all() as { name: string; type: string }[]) {
+      if (!/TEXT|CHAR|CLOB|^$/i.test(col.type) || covered.has(`${t}.${col.name}`)) continue;
+      out.push(`${t}.${col.name} is a text column in neither TARGETS nor IDENT_ALLOWLIST (scripts/redact.ts): place it`);
+    }
+  }
+  return out;
+}
+
 function changedSessions(db: Database.Database): void {
-  const c = new Collector();
+  const c = new Collector(fullOpts);
   scanDb(db, c);
   for (const id of [...c.changedSessions].sort((a, b) => a - b)) console.log(id);
 }
 
 function staleEnriched(db: Database.Database): void {
-  const c = new Collector();
+  const c = new Collector(fullOpts);
   scanDb(db, c);
   const sessions = [...c.staleSessions].sort((a, b) => a - b);
   const projects = [...c.staleProjects].sort((a, b) => a - b);
@@ -555,7 +706,7 @@ function staleEnriched(db: Database.Database): void {
  * columns (`--stale-enriched --apply` invalidates those so LM Studio redoes them properly).
  */
 const SWEEPABLE: Record<string, string[]> = {
-  sessions: ["title", "summary", "decisions", "remaining_work", "resumption", "changes"],
+  sessions: ["title", "summary", "decisions", "remaining_work", "resumption", "changes", "branch"],
   projects: ["name", "description", "readme_excerpt"],
   knowledge: ["title", "content"],
 };
@@ -579,7 +730,7 @@ function sweep(db: Database.Database): void {
       for (const col of columns) {
         const v = row[col];
         if (typeof v !== "string" || !v) continue;
-        const after = redactText(v, redactOpts);
+        const after = redactText(v, fullOpts);
         if (after !== v) found.push({ table, id: row.__id, col, before: v, after });
       }
     }
@@ -589,10 +740,9 @@ function sweep(db: Database.Database): void {
     return;
   }
   for (const f of found) {
-    const at = f.before.split("").findIndex((ch, i) => ch !== f.after[i]);
-    console.log(`  ${f.table}.${f.col}#${f.id}`);
-    console.log(`    before  ${excerpt(f.before, Math.max(0, at), 0)}`);
-    console.log(`    after   ${excerpt(f.after, Math.max(0, at), 0)}`);
+    // ids and counts only: a before-excerpt of a person edit would print the name (PLAN §4)
+    const rules = [...new Set(findLeaks(f.before, fullOpts).map((l) => l.rule))];
+    console.log(`  ${f.table}.${f.col}#${f.id}  ${rules.join(", ")}`);
   }
   console.log(`\n${n(found.length)} column value(s) in ${n(new Set(found.map((f) => `${f.table}#${f.id}`)).size)} row(s).`);
   if (!opts.apply) {
@@ -605,7 +755,11 @@ function sweep(db: Database.Database): void {
       for (const f of found) w.prepare(`UPDATE ${f.table} SET ${f.col} = ? WHERE id = ?`).run(f.after, f.id);
     });
     run();
-    console.log(`--apply: rewrote ${n(found.length)} value(s).`);
+    // The FTS tables are contentless and were built from the old text: without this the swept
+    // words stay searchable (and the guard's FTS probe fails). chunks_fts is embed's to rebuild.
+    rebuildFts(w);
+    rebuildKnowledgeFts(w);
+    console.log(`--apply: rewrote ${n(found.length)} value(s); rebuilt sessions_fts, projects_fts and knowledge_fts.`);
     console.log("Run npm run embed (chunks re-hash) and npm run graph:build after this.");
   } finally {
     w.close();
@@ -625,7 +779,7 @@ const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "data", "export", "a
  * `file:line  <id>`; unclassified candidates print as tokens, for triage. Exit 1 on a listed hit.
  */
 function peopleFiles(paths: string[]): void {
-  const rule = peopleRule();
+  const rule = peopleRuleOrExit();
   const dict = givenNames();
   const files: string[] = [];
   const skipped: string[] = [];
@@ -678,6 +832,8 @@ function peopleFiles(paths: string[]): void {
 
 async function main(): Promise<void> {
   if (opts.mode === "people-files") return peopleFiles(opts.paths);
+  // Every DB mode runs the people stage: a missing list is a loud exit here, not a silent pass.
+  fullOpts = { ...hostOpts, people: peopleRuleOrExit() };
   if (!fs.existsSync(DB_PATH)) fail(`No database at ${DB_PATH}. Run npm run ingest first.`);
   // our own connection, never getDb(): getDb() runs initSchema, which writes.
   const db = new Database(DB_PATH, { readonly: true, fileMustExist: true });

@@ -12,6 +12,7 @@ import fs from "fs";
 import path from "path";
 import { getDb, rebuildFts } from "../src/lib/db";
 import { backoffMs, chatOnce, parseJsonReply, pool, sleep, type Endpoint } from "../src/lib/llm/client";
+import { peopleRuleOrExit, redact } from "./lib/redactor";
 
 const config = JSON.parse(fs.readFileSync(path.join(process.cwd(), "config", "portfolio.json"), "utf8"));
 const BASE_URL: string = process.env.LMSTUDIO_URL ?? config.lmstudio.baseUrl;
@@ -23,6 +24,7 @@ const limitIdx = args.indexOf("--limit");
 const LIMIT = limitIdx >= 0 ? parseInt(args[limitIdx + 1], 10) : Infinity;
 const FORCE = flag("--force");
 
+peopleRuleOrExit(); // before the DB opens: a missing list must touch nothing
 const db = getDb();
 const CONCURRENCY = Number(process.env.ENRICH_CONCURRENCY ?? 4);
 const RETRIES = Number(process.env.ENRICH_RETRIES ?? 3);
@@ -139,7 +141,15 @@ async function enrichSessions() {
     try {
       const reply = await chat(SESSION_SYSTEM, user, 2000);
       const parsed = parseJsonReply<{ headline: string; bullets: string[] }>(reply);
-      update.run(parsed.headline?.slice(0, 200) ?? null, JSON.stringify(parsed.bullets ?? []), MODEL, r.id);
+      // The seam (.planning/name-redaction PLAN §2): the model's words are redacted before they are
+      // stored — the prompt says nothing about names, and a summary it reads may still hold one.
+      // Redact, then clip: clipping first could cut a name short of the rule's word boundary.
+      update.run(
+        parsed.headline == null ? null : redact(parsed.headline).slice(0, 200),
+        JSON.stringify((parsed.bullets ?? []).map((b) => (typeof b === "string" ? redact(b) : b))),
+        MODEL,
+        r.id
+      );
       done++;
     } catch (e) {
       failed++;
@@ -174,7 +184,8 @@ async function enrichProjects() {
     try {
       const reply = await chat(PROJECT_SYSTEM, user, 2200);
       const parsed = parseJsonReply<{ tagline: string; overview: string; category: string }>(reply);
-      update.run(parsed.tagline?.slice(0, 160) ?? null, parsed.overview ?? null, parsed.category ?? "Other", MODEL, r.id);
+      const r2 = (x: string | undefined) => (x == null ? null : redact(x)); // the seam, as for sessions
+      update.run(r2(parsed.tagline)?.slice(0, 160) ?? null, r2(parsed.overview), r2(parsed.category) ?? "Other", MODEL, r.id);
       done++;
     } catch (e) {
       failed++;

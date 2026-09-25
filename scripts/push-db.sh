@@ -8,8 +8,9 @@
 #
 # Before anything leaves the laptop, the snapshot itself goes through the redaction guard
 # (`npm run redact:check`), so every path that ships a DB is guarded — `npm run sync`'s step 6
-# already was, but `push:db` by hand and `knowledge:push` were not. Hostname-only for now; the
-# people rule joins the guard once the DB has been backfilled (.planning/name-redaction S3).
+# already was, but `push:db` by hand and `knowledge:push` were not. It checks hostnames, listed
+# names (every guarded column, and a MATCH probe per name on every FTS5 table), and so it needs the
+# gitignored people list: without it nothing is snapshotted or sent (.planning/name-redaction §2).
 #
 # Usage: npm run push:db        (or: bash scripts/push-db.sh [ssh-host])
 # Env:   STAR_DB_PATH           the DB to ship (default data/star.db)
@@ -22,6 +23,13 @@ LOCAL_DB="${STAR_DB_PATH:-data/star.db}"
 cd "$(dirname "$0")/.."
 
 [ -f "$LOCAL_DB" ] || { echo "✗ $LOCAL_DB not found — run 'npm run ingest && npm run enrich' first." >&2; exit 1; }
+PEOPLE_LIST="config/redact-people.local.json"
+[ -f "$PEOPLE_LIST" ] || {
+  echo "✗ $PEOPLE_LIST is missing — the approved people list the guard checks names against." >&2
+  echo "  It is gitignored and local to this laptop, so git cannot restore it. Nothing was pushed." >&2
+  echo "  See the message npm run redact:check prints, or .planning/name-redaction/PLAN.md §2." >&2
+  exit 1
+}
 
 SNAP="$(mktemp -t star-push).db"
 trap 'rm -f "$SNAP"' EXIT
@@ -37,7 +45,7 @@ sqlite3 "$SNAP" "PRAGMA journal_mode=DELETE;" >/dev/null
 # clean, and a sync writing to the live DB meanwhile cannot change the verdict.
 echo "▸ Checking the snapshot for private data (redact:check)…"
 if ! STAR_DB_PATH="$SNAP" npm run --silent redact:check; then
-  echo "✗ redact:check found leaks in the snapshot — nothing was pushed." >&2
+  echo "✗ redact:check failed on the snapshot (hostnames, listed names or FTS) — nothing was pushed." >&2
   echo "  Read them with: STAR_DB_PATH=$LOCAL_DB npm run redact:report" >&2
   echo "  A plain npm run ingest redacts every row with a source; npm run redact -- --sweep the rest." >&2
   exit 1

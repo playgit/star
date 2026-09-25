@@ -93,10 +93,13 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
       because membership barely moved. `npm run atlas -- --relabel` re-asks if it should.
 - [ ] **Embedding merges moved 56 → 57** with the new sessions — one unread judgement call.
       `npm run graph:build -- --report-merges` (or `npm run lab:kg-merges`).
-- [ ] **A VACUUM is owed.** `chunk_size=256` shrank `vec_chunks` from ~80 MB to **63.2 MB**, but the
+- [x] **A VACUUM is owed.** `chunk_size=256` shrank `vec_chunks` from ~80 MB to **63.2 MB**, but the
       freed 4,665 pages sit on the freelist and `.backup` (all `push-db.sh` does) copies free pages,
       so `data/star.db` still ships at 122 MB. Reclaiming it needs a connection with sqlite-vec
       loaded — the `sqlite3` CLI has no vec0 module, and CLAUDE.md forbids VACUUMing through it.
+      **Closed 2026-09-25 by name-redaction S3:** VACUUM through better-sqlite3 with sqlite-vec loaded,
+      then `wal_checkpoint(TRUNCATE)`; freelist 0, `quick_check` ok. The file is 122 MB because the
+      freelist had already been reused down to 246 pages by then.
 - [ ] **Two table consequences Kam may want to overrule.** Neither was changed, because the Session 1
       report is what he approved: the vendor rule turns the k8s extended-resource name
       `nvidia.com/gpu` into `nvidia.example/gpu` in `knowledge/projects/marvin-base.md`, and
