@@ -58,10 +58,15 @@ npm run lab:redact # the redaction rule: survey false positives, each private su
 npm run redact:report  # the dry run over every text column + the on-disk sources: each rule with before/after
                    #   prose, rows per column, the `unclassified` domains to triage. Ends with the machine
                    #   lines `leaks=<n>` / `unclassified=<n>` (DB only) that sync-data.sh parses
-npm run redact:check   # THE GUARD. Silent and exit 0 when clean; exits 1 on any surviving leak in the DB
+npm run redact:check   # THE GUARD. Silent and exit 0 when clean; exits 1 on any surviving leak in the DB —
+                   #   a hostname, or a listed name in any guarded column or FTS5 index. push:db runs it too
 npm run redact -- --changed-sessions   # sessions whose text the rule would change — READ IT BEFORE the sweep
 npm run redact -- --stale-enriched [--apply]  # enrich-owned columns holding a leak; --apply NULLs enriched_at
 npm run redact -- --sweep [--apply]    # the rows re-ingesting cannot reach (a project deleted from disk)
+npm run redact -- --people-files <paths>  # listed names + name-shaped candidates in files on disk (ids, never
+                   #   names); exit 1 on a listed hit. Run it over staged files and knowledge/ before a commit
+npm run lab:redact-people  # the people rule on fictional names: grammar, handles, word guards (pure, no DB)
+npm run people:survey  # the discovery survey that built the people list (--no-llm / --fetch-dict)
 ```
 
 The LoRA lab is Python, not npm — `lab/lora/` is a separate `uv` project (CPython 3.12, MLX) that
@@ -99,6 +104,9 @@ Session 15 measured the fused adapter that way and left it unshipped: inside the
 multi-turn tool loop it repeats one tool call until `MAX_TOOL_ROUNDS` runs out, then prints a raw
 `<tool_call>` block as its answer (3 of 5 questions), where the untuned Qwen3-4B answered all five.
 The default stays Wanda's 27B. Full write-up: `docs/lab/09-lora.md` § Shipping it.
+**Never point `COPILOT_MODEL` at the fused `star-copilot-4b` outside that lab measurement, and never
+ship it:** it was trained (like everything in `lab/lora/data`, `adapters/` and `export/`) on data from
+before name redaction, so the weights can reproduce people's names that the DB no longer holds.
 
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
 `~/Desktop/Star.command` is a **symlink to `scripts/star-command.sh`** — a thin Finder wrapper
@@ -178,7 +186,15 @@ script: `redactText` (emails → hosts → IPs) runs at four seams — three in 
 `parseSession` and `extractTech`; the `--git-sessions` commit subjects and paths; the result of
 `describeFromMarkdown`) and one in `scripts/knowledge-sync.ts` — so **a plain `npm run ingest` IS the sweep**
 and the `.md` sources keep their real hostnames. `findLeaks` is the same scan read as a guard
-(`npm run redact:check`), wired into `sync-data.sh` as a hard gate immediately before `push:db`. The session
+(`npm run redact:check`), wired into `sync-data.sh` as a hard gate immediately before `push:db`, and run
+again by `push-db.sh` on the snapshot it is about to ship.
+**Name redaction** (`src/lib/redact-people.ts`, roadmap `.planning/name-redaction/`) is `redactText`'s
+fourth stage (emails → hosts → IPs → **people**): each listed person becomes their approved role ("a
+tester", then "the tester"), falling back to "a colleague", with a slug in identifiers. Its list is the
+gitignored `config/redact-people.local.json`, loaded by every writer through `scripts/lib/redactor.ts`,
+so the seams are the four above plus enrich's outputs, atlas's label prompt and labels, extract-graph's
+prompt fields and `norm.ts`'s privacy screen. Kam is never redacted; role strings are `ban`ned in
+`config/kg-overrides.json` so "a colleague" never becomes one graph node. The session
 parser is
 `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`; scan roots / fork list / sibling
 groups / LLM endpoint live in `config/portfolio.json`.
@@ -304,6 +320,27 @@ the model resolves names without a tool round.
   other's. Anything written into a Star session log reaches the DB, and it and every commit message
   reach the public `origin`. That is why the name-redaction roadmap (`.planning/name-redaction/`) keeps
   names out of both.
+- **Never name an individual other than Kam** in anything checked in or written into the DB's sources:
+  session logs, commit messages, `knowledge/**`, docs, lab fixtures (use made-up names). Refer to people
+  by role, falling back to "a colleague". `/wrapup` (planning ≥ 1.7.0) and `/build-knowledge` say the
+  same; the people rule is the backstop, not the control. Stage explicit paths and run
+  `npm run redact -- --people-files $(git diff --cached --name-only)` before committing.
+- **The people list is local and its absence is a hard error.** `config/redact-people.local.json` is
+  gitignored on purpose (a committed list would publish the names), so git cannot restore it. Every
+  writer (ingest, knowledge:sync, enrich, atlas, graph:extract), `redact:check` and `push-db.sh` refuse to
+  run without it, before opening the DB, with `PeopleListMissingError`'s restore steps; the rule can
+  never silently no-op. Its survey inputs live in gitignored `data/people-survey/`, and the candidate
+  detector's dictionary is `data/given-names.txt` (US SSA names, public domain, fetched by
+  `npm run people:survey -- --fetch-dict`). Without the dictionary the detector warns that its dictionary
+  net is off rather than passing silently.
+- **`people_leaks` blocks, `people_unclassified` only warns.** `redact:report` ends with
+  `leaks=` / `unclassified=` / `people_leaks=` / `people_unclassified=`, which `sync-data.sh` step 1 parses.
+  A *listed* name surviving in the DB means a seam was bypassed, and the guard refuses the push. A new
+  person's name is `unclassified` until it is approved into the list: it is NOT redacted and the sync
+  still pushes, so triage it (list them with a role + slug, or add the word to `notPerson`).
+- **`push-db.sh` runs the guard on its own snapshot**, so every path that ships a DB is guarded,
+  `knowledge:push` and a hand-run `push:db` included. A blocked push sends nothing; fix the leak, don't
+  route around the script.
 - `better-sqlite3` is a native module: it needs `serverExternalPackages` in
   `next.config.ts`, and it does not load under Bun (run DB one-liners with `node -e`).
 - **sqlite-vec loads per connection.** `getDb()` calls `loadVec()` on every open, read-only
@@ -318,6 +355,11 @@ the model resolves names without a tool round.
 - **Never `VACUUM` or `.dump` star.db with the `sqlite3` CLI**: it has no vec0 module.
   `.backup` and `PRAGMA journal_mode` are page-level and fine with vec0 tables present (verified
   2026-09-18), and they are all `push-db.sh` does. Keep it that way.
+- **VACUUM after any redaction that removed text, and only through better-sqlite3 with sqlite-vec
+  loaded:** `node -e "const D=require('better-sqlite3'),db=new D('data/star.db');require('sqlite-vec').load(db);db.exec('VACUUM')"`.
+  Deleted and rewritten rows leave their old text in free pages (`secure_delete` is off), and `.backup`
+  copies free pages to the box, so `redact:check` can pass while the file's bytes still hold a name.
+  `PRAGMA freelist_count` should read 0 afterwards.
 - vec0 preallocates storage in 1,024-vector chunks per partition (about 10 MB at 2,560 dims),
   so a partition's first vector grows the file by 10 MB. With the full index that is 8 blocks
   (session 6, project 1, knowledge 1) = 80 MB, and `data/star.db` is ~110 MB (it was 12 MB),

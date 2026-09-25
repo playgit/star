@@ -167,7 +167,7 @@ one dotted name in the flagged set that turned out to be code), plus the fixture
 
 **Emails.** Any `local@domain` whose local part is **not** a generic service word
 (`git`, `admin`, `root`, `user`, `noreply`, `bot`, `test`, `ci`) → `[email]`. Everything else falls
-through to the host rules. `kam@kamstar.net`, `scott@kapa.group`, `linda@nexusos.local`,
+through to the host rules. `kam@kamstar.net`, `pat@kapa.group`, `robin@nexusos.local`,
 `kstar@qtz.ltd` → `[email]`; `git@git.internal.ru.com` → `git@git.internal.example`;
 `test@example.com` → kept. Dotless ssh targets (`ks@evo`, `admin@gx10`) reuse `USER_AT_HOST_RE`'s
 negative lookaheads from `src/lib/kg/norm.ts:164` and are **off by default** — the report shows what

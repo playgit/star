@@ -14,6 +14,11 @@ config
 lab
 eval
 
+# the copilot reads knowledge from star.db, never from disk; docs/ is the lab notes. Keep both out of
+# the build context (and so its cache). help_content/ is read at runtime, so it stays in.
+knowledge
+docs
+
 # vcs / editor / docs / planning noise
 .git
 .gitignore

@@ -19,7 +19,7 @@
 | 1 | Discovery survey | ✅ | `scripts/people-survey.ts`, `.gitignore`, `data/people-survey/report.md` (local), draft list (local) | tsc+lint clean; net 5 1,238/1,238 sessions; star.db md5 unchanged; gate 1 approved 2026-09-25 | List: 51 people, 11 personas, 3 public, 10 handles, 13 keep, 1,722 notPerson (incl. 42 exempt cited authors and the eponyms). No identifier rulings needed. Rewrite scope `knowledge/**` only |
 | 2 | The engine, the lab and the wording report | ✅ | `src/lib/redact-people.ts`, `scripts/lib/redactor.ts`, `scripts/lib/people-report.ts`, `lab:redact-people`, `scripts/redact.ts`, `scripts/push-db.sh`, `data/people-survey/wording-report.md` (local) | lab:redact-people 108/108, lab:redact 125/125, lab:kg-norm 49/49; tsc+lint clean; redact:check exit 0 (as before); star.db md5 unchanged; push-db guard blocks an injected hostname; hygiene 0; gate 2 approved 2026-09-25 | Wording approved as is. List amended: p13 +nickname, p15 +surname, p22/p51 +lowercase handle, notPerson +2. `people_leaks=427`, `people_unclassified=0` |
 | 3 | Seams, backfill, guard, push | ✅ | seams in `ingest`/`knowledge-sync`/`enrich`/`atlas`/`extract-graph`/`norm`, `peopleRuleOrExit`, guard (`TARGETS` + `IDENT_ALLOWLIST`, FTS probe, sweep→FTS rebuild), `sync-data.sh`, `push-db.sh`, `kg-overrides.json` (60 role bans), `eval/results/2026-09-25-pre-names.json` | tsc+lint clean; lab:redact 125/125, lab:redact-people 108/108, lab:kg-norm 61/61; guard tests 19/19 on scratch copies; `leaks=0`, `people_leaks=0`, `people_unclassified=4`; check exit 0; byte-grep 0 (5+-char names, see PLAN §3); ingest idempotent; `pending=0`; 14/14 graph self-checks, nodes +0.31%, edges +0.28%, 0 role nodes; push:db exit 0 | Backfill ~26 min, 20 of it graph:extract (80 sessions). New sessions kept landing during the run; Kam said not to chase them |
-| 4 | Knowledge at source, skills and the `/wrapup` release | ⬜ | `knowledge/**`, build-knowledge skill, planning 1.7.0, `.dockerignore`, `CLAUDE.md` | | Pushes cc-star-skills to `origin` + `GITLAB` |
+| 4 | Knowledge at source, skills and the `/wrapup` release | ✅ | `knowledge/**`, build-knowledge skill, planning 1.7.0, `.dockerignore`, `CLAUDE.md` | `--people-files` over knowledge/, help_content/ and the hostname PLAN: 0 listed, 0 unclassified; knowledge:push exit 0 (guard on its snapshot); redact:check exit 0; tsc+lint clean; cc-star-skills validate passes, `planning--v1.7.0` and `main` = `b3729b1` on `origin` and `GITLAB` | Only 2 lines in 1 brief still named people; the knowledge-sync seam had already written the same wording to the DB (embed: nothing to do) |
 | 5 | History rewrite | ⬜ | rewritten history, internal remote, box clone, recreated GitHub repo | | **Interactive only**: Kam's yes per push and before the GitHub delete |
 | 6 | Proof on every surface, eval, docs | ⬜ | `data/people-survey/proof.md` (local), `eval/results/*-post-names.json`, `docs/lab/11-name-redaction.md` | | Eval rule fixed in PLAN §3 |
 
@@ -36,8 +36,8 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - **Accepted out-of-scope hits for S5's proof:** the history of `.planning/hostname-redaction/PLAN.md`
     and `scripts/lab/redact-check.ts` (the same 2 colleagues), and `package-lock.json` (2 two-letter
     handles matching inside base64 integrity hashes, a false positive). `lab/lora/results/*` holds none.
-- [ ] **S4 scrubs `.planning/hostname-redaction/PLAN.md` at HEAD** (one line of example email addresses),
-      because its history is out of scope. It was added to S4's Do list at gate 1.
+- [x] **S4 scrubs `.planning/hostname-redaction/PLAN.md` at HEAD** (one line of example email addresses),
+      because its history is out of scope. Done in S4: fictional local parts on the same domains.
 - [x] **Human gate 2 (S2), approved by Kam 2026-09-25:** the wording as built (PLAN §3 "Wording (gate 2)"), plus four list
       amendments (p13 nickname, p15 surname, p22/p51 lowercase handles, 2 acronyms `notPerson`). Declined: adding the
       four people named only in one source file's un-ingested section (0 DB rows); S3's ingest seam leaves them.
@@ -46,6 +46,8 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 - [ ] **The `/build-knowledge` run that contains names is committed** (`119c1ce`, 2026-09-22) and on the
       internal remote, not `origin`. S5's rewrite covers it. Until S4 scrubs it: no `/build-knowledge`
       run and no `knowledge/` edits or commits. Stage explicit paths only, and never `git stash`.
+      **S4 (2026-09-25):** HEAD's `knowledge/` is scrubbed and `/build-knowledge` now carries the rule and a
+      self-check, so it may run again. The names remain in history until S5.
 - [ ] **The box's checkout at `~/_Dev/star` may hold `119c1ce`** if a deploy pulled it. S5 step 7 cleans it.
 - [ ] **Nothing is pushed to `origin` before S5.** It was 8 commits behind local `main` on 2026-09-25.
 - [x] **Environment for S1 and S3:** Wanda must be reachable (VPN). S3 also needs LM Studio on :1235.
@@ -177,4 +179,33 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - `--changed-sessions` includes `kg_raw`.
   - The session count moved during the run, because Kam is working in parallel. The late `runsheet` session went
     through enrich, embed, extract and build, but atlas was not re-run for it.
+
+### Session 4 — Knowledge at source, skills and the `/wrapup` release (2026-09-25) ✅
+
+- **Knowledge:** `--people-files knowledge/` found only 2 listed names (p02, p61), both on 2 lines of one
+  brief's "Open threads". They were rewritten by hand to the approved roles. The rest of HEAD's
+  `knowledge/` (from `119c1ce`) is kept as is.
+  - `knowledge:sync` synced 46 docs, and `embed` had nothing to do: the knowledge-sync seam had already
+    stored the same wording.
+  - `push-db.sh`'s guard passed on its snapshot and the DB shipped.
+- **The hostname PLAN at HEAD:** line 170's two colleague addresses now have fictional local parts on
+  the same domains. The first fictional pick was itself a listed name, and the check caught it.
+- **`/build-knowledge`:** the no-names rule and the backstop note sit under "Ordering". Step 6 became
+  "Self-check, sync and report" (the `--people-files` check must pass before `knowledge:sync`), and the
+  `knowledge:push` comment is fixed.
+- **cc-star-skills `b3729b1`:** `/wrapup` has the rule under `## Rules`, covering the summary and the
+  commit message, and a note beside the template. Section names are unchanged. Planning is 1.7.0. The
+  plugin validates and is tagged `planning--v1.7.0`. `main` and the tag are on `origin` and `GITLAB`.
+- **`.dockerignore`** gains `knowledge` and `docs`. `help_content/` is unaffected.
+- **`CLAUDE.md`:**
+  - commands: `--people-files`, `lab:redact-people`, `people:survey`
+  - the architecture paragraph on name redaction
+  - gotchas: no names in anything checked in; the local list and its hard error, with the dictionary;
+    `people_leaks` blocks and `people_unclassified` warns; `push-db.sh` guards; VACUUM via better-sqlite3
+  - never point `COPILOT_MODEL` at the fused model
+- **Diff read:** the two rewritten bullets read naturally ("a tester's play-through…", "A stakeholder's
+  trimmed Case A…"). `git diff --stat -- knowledge/` shows only that brief.
+- **Deviations:** none from the Do list. `help_content/` needed nothing (as S1 found). Tagging needs a
+  clean tree, so the release order was commit → tag → push rather than validate → tag → commit.
+- **Runtime:** opus / high (interactive).
 

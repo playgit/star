@@ -13,6 +13,15 @@ ships to the devserver inside star.db via `npm run push:db`.
 **Ordering**: run after `npm run ingest && npm run enrich` so the DB reflects disk. Query the
 DB with `node -e` (better-sqlite3 does not load under Bun).
 
+**Never name an individual other than Kam** — in any doc this skill writes. Refer to people by
+role ("the facilitator", "a tester", "the programme lead"), falling back to "a colleague". Use
+the role the source already gives; the DB text you read is redacted the same way, so the roles
+are usually there to reuse. Kam stays Kam. Published authors cited as references are the one
+exception. The self-check in step 6 catches a slip, and the write-path rule
+(`knowledge-sync` redacts every doc on its way into the DB, and `push:db` refuses a snapshot
+holding a listed name) is only the backstop: the checked-in `.md` files reach the public repo,
+so they have to be clean at the source.
+
 ## 1. Staleness scan
 
 One command gets the worklist — it applies the staleness rule (a brief is stale when the file
@@ -82,7 +91,18 @@ hardest problem solved, proudest work, how AI is used in the workflow, testing/q
 philosophy, typical stack, how projects get deployed, breadth vs depth, etc. Answers must be
 grounded in the briefs/DB; link projects.
 
-## 6. Sync and report
+## 6. Self-check, sync and report
+
+Before syncing, check what you wrote for names:
+
+```bash
+npm run redact -- --people-files knowledge/
+```
+
+It must end `0 listed name(s)`. A listed hit prints its file, line and a person id (never the
+name): rewrite that sentence by role and run it again. An `unclassified candidate` is a
+name-shaped word the list doesn't know yet: rewrite it by role if it is a person, and tell the
+user about any that aren't, so they can triage them into the list. Then:
 
 ```bash
 npm run knowledge:sync
@@ -94,7 +114,7 @@ Finally, tell the user to review `git diff knowledge/` — these are narratives 
 work, so a human read is the point — and then ship with the sister command:
 
 ```bash
-npm run knowledge:push    # = knowledge:sync && push:db
+npm run knowledge:push    # = knowledge:sync && embed && push:db (push:db runs redact:check first)
 ```
 
 (`npm run deploy` is only needed if app code also changed; knowledge refreshes ride along
