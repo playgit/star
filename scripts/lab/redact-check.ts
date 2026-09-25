@@ -182,9 +182,9 @@ red("git@git.internal.ru.com", "git@git.internal.example"); // generic local par
 red("kam@kamstar.net", "[email]");
 keep("test@example.com"); // an exempt fixture domain keeps the whole address
 red("admin@nexusos.local", "admin@nexusos.example");
-red("linda@nexusos.local", "[email]");
-red("kamstar1@gmail.com", "[email]");
-red("scott@kapa.group", "[email]");
+red("zelda@nexusos.local", "[email]");
+red("someone42@gmail.com", "[email]");
+red("quentin@kapa.group", "[email]");
 red("the remote is git@git.internal.ru.com and mail goes to kam@kamstar.net", "the remote is git@git.internal.example and mail goes to [email]");
 keep("the `@crunch/content` package"); // npm scope: no local part
 keep("pinned short-deck@1.0.0 and chrome@stable"); // versions

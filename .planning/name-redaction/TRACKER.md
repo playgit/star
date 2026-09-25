@@ -17,7 +17,7 @@
 | # | Session | Status | Key artifacts | Verification | Notes |
 |---|---|---|---|---|---|
 | 1 | Discovery survey | ✅ | `scripts/people-survey.ts`, `.gitignore`, `data/people-survey/report.md` (local), draft list (local) | tsc+lint clean; net 5 1,238/1,238 sessions; star.db md5 unchanged; gate 1 approved 2026-09-25 | List: 51 people, 11 personas, 3 public, 10 handles, 13 keep, 1,722 notPerson (incl. 42 exempt cited authors and the eponyms). No identifier rulings needed. Rewrite scope `knowledge/**` only |
-| 2 | The engine, the lab and the wording report | ⬜ | `src/lib/redact-people.ts`, `scripts/lib/redactor.ts`, `lab:redact-people`, `scripts/redact.ts`, `scripts/push-db.sh` | | Ends on **human gate 2**: the wording |
+| 2 | The engine, the lab and the wording report | ✅ | `src/lib/redact-people.ts`, `scripts/lib/redactor.ts`, `scripts/lib/people-report.ts`, `lab:redact-people`, `scripts/redact.ts`, `scripts/push-db.sh`, `data/people-survey/wording-report.md` (local) | lab:redact-people 108/108, lab:redact 125/125, lab:kg-norm 49/49; tsc+lint clean; redact:check exit 0 (as before); star.db md5 unchanged; push-db guard blocks an injected hostname; hygiene 0; gate 2 approved 2026-09-25 | Wording approved as is. List amended: p13 +nickname, p15 +surname, p22/p51 +lowercase handle, notPerson +2. `people_leaks=427`, `people_unclassified=0` |
 | 3 | Seams, backfill, guard, push | ⬜ | seams in `ingest`/`knowledge-sync`/`enrich`/`atlas`/`extract-graph`/`norm`, guard, `sync-data.sh`, `kg-overrides.json`, `eval/results/*-pre-names.json` | | Needs LM Studio :1235 + Wanda (VPN) |
 | 4 | Knowledge at source, skills and the `/wrapup` release | ⬜ | `knowledge/**`, build-knowledge skill, planning 1.7.0, `.dockerignore`, `CLAUDE.md` | | Pushes cc-star-skills to `origin` + `GITLAB` |
 | 5 | History rewrite | ⬜ | rewritten history, internal remote, box clone, recreated GitHub repo | | **Interactive only**: Kam's yes per push and before the GitHub delete |
@@ -38,7 +38,9 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
     handles matching inside base64 integrity hashes, a false positive). `lab/lora/results/*` holds none.
 - [ ] **S4 scrubs `.planning/hostname-redaction/PLAN.md` at HEAD** (one line of example email addresses),
       because its history is out of scope. It was added to S4's Do list at gate 1.
-- [ ] **Human gate 2 (S2):** Kam approves the before/after wording.
+- [x] **Human gate 2 (S2), approved by Kam 2026-09-25:** the wording as built (PLAN §3 "Wording (gate 2)"), plus four list
+      amendments (p13 nickname, p15 surname, p22/p51 lowercase handles, 2 acronyms `notPerson`). Declined: adding the
+      four people named only in one source file's un-ingested section (0 DB rows); S3's ingest seam leaves them.
 - [ ] **Human gate 3 (S5):** Kam says yes to the internal force-push, then again right before the GitHub
       repo is deleted and recreated.
 - [ ] **The `/build-knowledge` run that contains names is committed** (`119c1ce`, 2026-09-22) and on the
@@ -81,3 +83,44 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - Two-letter uppercase handles match inside base64. The lab needs such a case, and the guard must not scan lockfiles as prose.
   - A lowercase two-letter handle was dropped because it would hit locale codes; the email stage already covers that address.
   - Word boundaries are essential: several listed first names are substrings of common words.
+
+### Session 2 — The engine, the lab and the wording report (2026-09-25) ✅
+
+- **Landed:**
+  - `src/lib/redact-people.ts`:
+    - `compilePeople` refuses bad entries: a role or slug holding a listed spelling, overlaps, `keep` collisions, malformed entries, duplicate ids. Its errors print ids only.
+    - `scanPeople`, `redactPeople`, `findPeopleLeaks`, `findDeclined` and the warn-only `findPersonCandidates`.
+  - `src/lib/redact.ts`:
+    - `RedactOptions.people`, stage 4, per-person leaks in `findLeaks`, and `redactSpans`.
+    - Without `people` the output is byte-identical: `lab:redact` 125/125.
+  - `scripts/lib/redactor.ts` loads lazily. It throws `PeopleListMissingError`, which names the file and says how to restore it.
+  - `scripts/lib/people-report.ts`, and `scripts/redact.ts` gained:
+    - the people section on stdout (ids and counts only)
+    - `--wording FILE` (writes only under `data/people-survey/`)
+    - the role-collision list
+    - `people_leaks=` and `people_unclassified=` after `leaks=` and `unclassified=`
+    - `--people-files` (stage 4 on raw text, lockfiles skipped, exit 1 on a listed hit)
+  - `scripts/push-db.sh` runs `redact:check` on its snapshot and honours `STAR_DB_PATH`.
+  - `lab:redact-people` (108 cases, fictional names only).
+  - Three fixtures in `redact-check.ts` made fictional.
+- **Dry run:**
+  - `people_leaks=427` over 364 changed texts.
+  - After redaction: 0 idempotence failures, 0 leaks left, 0 broken `sessions.changes` JSON.
+  - 51 role collisions. 3 declined word-names, all a playing card.
+  - `people_unclassified=0`.
+- **Gate:**
+  - `redact:check` exits 0, as before S2.
+  - `star.db` md5 is unchanged and `knowledge/` has no diff.
+  - On scratch copies with stubbed `ssh` and `rsync`: an injected hostname made `push-db` exit 1 with nothing shipped, and a clean copy went through to the stubs.
+  - `npm run sync`'s step-1 lines parse as before (+~4 s).
+- **Deviations from PLAN (recorded in §3 and §6):**
+  - A third fixture in `redact-check.ts` held a listed name inside an email address, so it was scrubbed too.
+  - The grammar goes beyond §2's sketch: first and later mentions, "another", collapsed lists, determiners, and the Name/Title slash.
+  - The detector was tightened for precision (66 → 4 noise candidates before triage).
+  - `push-db.sh` honours `STAR_DB_PATH` so the guard could be tested without shipping.
+  - The report added a "first name + unlisted capitalised word" section, which found the source-only names Kam declined.
+- **For S3:**
+  - The list's `_comment` and `data/people-survey/triage.json` note the gate-2 amendments.
+  - A pre-gate-2 copy is at `data/people-survey/redact-people.pre-gate2.json`.
+  - `--people-files` reports names inside emails in files about to be committed. The DB path leaves those to stage 1 (`[email]`).
+

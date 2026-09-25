@@ -4,11 +4,20 @@
  * what *would* change. It never writes: this script opens its own read-only connection rather
  * than calling getDb(), which would run initSchema and touch the file.
  *
- * Usage: npm run redact -- --report | --check | --changed-sessions | --stale-enriched
+ * Usage: npm run redact -- --report | --check | --changed-sessions | --stale-enriched | --people-files <path…>
  *   --report            the dry run: every rule with before/after prose, per-column row counts,
- *                       the on-disk files, and the `unclassified` domains to triage. Ends with two
- *                       machine lines, `leaks=<n>` and `unclassified=<n>` (the DB only), which
- *                       scripts/sync-data.sh's advisory step parses — keep their format
+ *                       the on-disk files, and the `unclassified` domains to triage. Then the people
+ *                       section (stage 4, list ids and counts only on stdout). Ends with the machine
+ *                       lines `leaks=<n>` and `unclassified=<n>` (hostnames, unchanged), then
+ *                       `people_leaks=<n>` and `people_unclassified=<n>` (the DB only), which
+ *                       scripts/sync-data.sh's advisory step parses — keep their format. Without the
+ *                       people list the people section is skipped with a warning and no people_ lines
+ *   --wording FILE      with --report: write the name-bearing before/after wording report to FILE,
+ *                       which must be under the gitignored data/people-survey/
+ *   --people-files P…   the hygiene check for files about to be committed (files and directories):
+ *                       every listed name and handle (stage 4 on the raw text, so a name inside an
+ *                       email address counts) plus the unclassified candidates. Prints ids, never a
+ *                       listed name; exits 1 on any listed hit. Lockfiles are skipped (base64)
  *   --check             the guard. Silent and 0 when clean; on any surviving leak in the DB it
  *                       prints the count and the first 10, and exits 1
  *   --sweep             the rows re-ingesting cannot reach: a project deleted from disk, a
@@ -31,6 +40,9 @@ import fs from "fs";
 import path from "path";
 import Database from "better-sqlite3";
 import { loadLocalEnv } from "./lib/env";
+import { givenNames, peopleRule } from "./lib/redactor";
+import { PeopleCollector, printPeopleSummary, writeWordingReport, type Surface } from "./lib/people-report";
+import { findPeopleLeaks, findPersonCandidates } from "../src/lib/redact-people";
 import { DB_PATH } from "../src/lib/db";
 import {
   EXEMPT_DOMAINS,
@@ -50,24 +62,38 @@ loadLocalEnv();
 
 // --- arguments --------------------------------------------------------------------------------
 const USAGE =
-  "Usage: npm run redact -- --report | --check | --changed-sessions | --stale-enriched | --sweep [--apply] [--ssh-targets] [--samples N] [--no-files]";
+  "Usage: npm run redact -- --report [--wording FILE] | --check | --changed-sessions | --stale-enriched | --sweep [--apply] | --people-files <path…> [--ssh-targets] [--samples N] [--no-files]";
 
 function fail(message: string): never {
   console.error(message);
   process.exit(1);
 }
 
-const MODES = ["report", "check", "changed-sessions", "stale-enriched", "sweep"] as const;
+const MODES = ["report", "check", "changed-sessions", "stale-enriched", "sweep", "people-files"] as const;
 type Mode = (typeof MODES)[number];
 
 function parseArgs(argv: string[]) {
-  const opts = { mode: undefined as Mode | undefined, sshTargets: false, samples: 2, files: true, apply: false };
+  const opts = {
+    mode: undefined as Mode | undefined,
+    sshTargets: false,
+    samples: 2,
+    files: true,
+    apply: false,
+    wording: undefined as string | undefined,
+    paths: [] as string[],
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const m = MODES.find((x) => a === `--${x}`);
     if (m) {
       if (opts.mode) fail(`Pick one mode; got --${opts.mode} and ${a}.\n${USAGE}`);
       opts.mode = m;
+      // --people-files takes every following argument that is not a flag: `$(git diff --cached --name-only)`
+      if (m === "people-files") while (i + 1 < argv.length && !argv[i + 1].startsWith("--")) opts.paths.push(argv[++i]);
+    } else if (a === "--wording") {
+      const f = argv[++i];
+      if (!f || f.startsWith("--")) fail(`--wording needs a file path\n${USAGE}`);
+      opts.wording = f;
     } else if (a === "--ssh-targets") opts.sshTargets = true;
     else if (a === "--no-files") opts.files = false;
     else if (a === "--samples") {
@@ -86,6 +112,7 @@ function parseArgs(argv: string[]) {
   if (opts.apply && opts.mode !== "stale-enriched" && opts.mode !== "sweep") {
     fail(`--apply only applies to --stale-enriched and --sweep.\n${USAGE}`);
   }
+  if (opts.wording && opts.mode !== "report") fail(`--wording only applies to --report.\n${USAGE}`);
   return opts as typeof opts & { mode: Mode };
 }
 
@@ -398,11 +425,75 @@ function report(db: Database.Database): void {
   console.log(`  enrich-owned columns to redo   ${n(c.staleSessions.size)} sessions, ${n(c.staleProjects.size)} projects   (--stale-enriched)`);
   console.log(`  leaks npm run redact:check would report   ${n(dbLeaks)}   (DB only; the ${n(c.leaks.length - dbLeaks)} in source files are not a gate)`);
 
+  const people = reportPeople(db);
+
   // The machine lines, last and unpunctuated, exactly like embed.ts --plan's `pending=<n>`:
-  // scripts/sync-data.sh's advisory step parses these, so keep the format.
+  // scripts/sync-data.sh's advisory step parses these, so keep the format. The people lines come
+  // after the hostname ones, whose meaning is unchanged.
   console.log("");
   console.log(`leaks=${dbLeaks}`);
   console.log(`unclassified=${c.unclassified.size}`);
+  if (people) {
+    console.log(`people_leaks=${people.dbLeaks}`);
+    console.log(`people_unclassified=${people.candidates.size}`);
+  }
+}
+
+// --- people (stage 4) -----------------------------------------------------------------------------
+
+/**
+ * The columns the people section reads: every hostname TARGET, plus the two the hostname guard
+ * does not cover yet (S3 adds them to TARGETS): the atlas cluster names and git branches.
+ */
+const PEOPLE_TARGETS: Target[] = [
+  ...TARGETS.map((t) => (t.table === "sessions" ? { ...t, columns: [...t.columns, "branch"] } : t)),
+  { table: "atlas_clusters", id: "id", columns: ["label", "description"] },
+];
+
+/**
+ * The people half of the dry run. Returns undefined — and the report prints no people_ lines —
+ * when the list cannot be loaded, so that until S3 wires the list into the guard a laptop without
+ * it still gets its hostname report (sync-data.sh runs this on every sync).
+ */
+function reportPeople(db: Database.Database): PeopleCollector | undefined {
+  let compiled;
+  try {
+    compiled = peopleRule();
+  } catch (e) {
+    console.error(`\n[redact] people section skipped — ${(e as Error).message.split("\n")[0]}`);
+    return undefined;
+  }
+  const pc = new PeopleCollector(compiled, givenNames(), Math.max(opts.samples, 5));
+  for (const t of PEOPLE_TARGETS) {
+    if (!hasTable(db, t.table)) continue;
+    const rows = db.prepare(`SELECT ${t.id} AS __id, ${t.columns.join(", ")} FROM ${t.table}`).all() as Record<string, unknown>[];
+    for (const row of rows) {
+      for (const col of t.columns) {
+        const v = row[col];
+        pc.row(`${t.table}.${col}`);
+        if (typeof v !== "string") continue;
+        pc.add(v, `${t.table}.${col}#${row.__id}`, `${t.table}.${col}`, "db", { json: t.table === "sessions" && col === "changes" });
+      }
+    }
+  }
+  if (opts.files) {
+    for (const { repo, file } of sourceFiles()) {
+      let text: string;
+      try {
+        text = fs.readFileSync(file, "utf8");
+      } catch {
+        continue;
+      }
+      const surface: Surface = repo === "star/knowledge" ? "knowledge" : "sources";
+      const where = surface === "knowledge" ? file : `${repo}: ${path.basename(file)}`;
+      pc.add(text, where, surface === "knowledge" ? "knowledge/" : "sources", surface);
+    }
+  }
+  printPeopleSummary(pc, opts.wording, rule);
+  if (opts.wording) {
+    writeWordingReport(opts.wording, pc, { db: DB_PATH, files: opts.files, generated: new Date().toISOString().slice(0, 16).replace("T", " ") });
+  }
+  return pc;
 }
 
 // --- the other modes ------------------------------------------------------------------------------
@@ -521,7 +612,72 @@ function sweep(db: Database.Database): void {
   }
 }
 
+// --- the hygiene check for files ----------------------------------------------------------------
+
+/** Lockfiles are base64 integrity hashes, not prose: a two-letter handle matches inside them. */
+const LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock)$/;
+const SKIP_DIRS = new Set(["node_modules", ".git", ".next", "data", "export", "adapters"]);
+
+/**
+ * `--people-files <path…>`: what the name-hygiene rule (PLAN §4) runs over the staged files before
+ * every commit. Stage 4 runs on the *raw* text here — not after the email stage — because a file
+ * about to be committed must not hold a listed name even inside an address. Listed hits print as
+ * `file:line  <id>`; unclassified candidates print as tokens, for triage. Exit 1 on a listed hit.
+ */
+function peopleFiles(paths: string[]): void {
+  const rule = peopleRule();
+  const dict = givenNames();
+  const files: string[] = [];
+  const skipped: string[] = [];
+  const walk = (p: string) => {
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(p);
+    } catch {
+      skipped.push(`${p} (gone — a staged deletion?)`);
+      return;
+    }
+    if (st.isDirectory()) {
+      for (const e of fs.readdirSync(p).sort()) if (!SKIP_DIRS.has(e)) walk(path.join(p, e));
+    } else if (LOCKFILE.test(p)) skipped.push(`${p} (lockfile)`);
+    else files.push(p);
+  };
+  for (const p of paths) walk(p);
+
+  let listed = 0;
+  const cands = new Map<string, { count: number; at: string }>();
+  for (const f of files) {
+    const buf = fs.readFileSync(f);
+    if (buf.includes(0)) {
+      skipped.push(`${f} (binary)`);
+      continue;
+    }
+    const text = buf.toString("utf8");
+    const lineAt = (off: number) => text.slice(0, off).split("\n").length;
+    for (const l of findPeopleLeaks(text, rule)) {
+      listed++;
+      console.log(`  ✗ ${f}:${lineAt(l.offset)}  ${l.id} (${l.how})`);
+    }
+    for (const c of findPersonCandidates(text, rule, dict)) {
+      const seen = cands.get(c.key);
+      if (seen) seen.count++;
+      else cands.set(c.key, { count: 1, at: `${f}:${lineAt(c.offset)}` });
+    }
+  }
+  for (const s of skipped) console.log(`  · skipped ${s}`);
+  if (cands.size) {
+    console.log(`  unclassified candidates (warn-only; triage any real name into the list):`);
+    for (const [key, v] of [...cands.entries()].sort((a, b) => b[1].count - a[1].count).slice(0, 40)) {
+      console.log(`    ${String(v.count).padStart(3)}  ${key.padEnd(24)} ${v.at}`);
+    }
+    if (cands.size > 40) console.log(`    … and ${n(cands.size - 40)} more`);
+  }
+  console.log(`people-files: ${n(files.length)} file(s), ${listed} listed name(s), ${n(cands.size)} unclassified candidate(s)`);
+  if (listed) process.exit(1);
+}
+
 async function main(): Promise<void> {
+  if (opts.mode === "people-files") return peopleFiles(opts.paths);
   if (!fs.existsSync(DB_PATH)) fail(`No database at ${DB_PATH}. Run npm run ingest first.`);
   // our own connection, never getDb(): getDb() runs initSchema, which writes.
   const db = new Database(DB_PATH, { readonly: true, fileMustExist: true });

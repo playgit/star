@@ -34,6 +34,7 @@
     "lab:mrl": "tsx scripts/lab/mrl-truncation.ts",
     "lab:kg-norm": "tsx scripts/lab/kg-norm-check.ts",
     "lab:redact": "tsx scripts/lab/redact-check.ts",
+    "lab:redact-people": "tsx scripts/lab/redact-people-check.ts",
     "lab:kg-merges": "tsx scripts/lab/kg-merges.ts",
     "lab:kg-resolve": "tsx scripts/lab/kg-resolve-check.ts",
     "people:survey": "tsx scripts/people-survey.ts"

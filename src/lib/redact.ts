@@ -15,6 +15,7 @@
  * missing.
  */
 import { createHash } from "crypto";
+import { scanPeople, type CompiledPeople } from "./redact-people";
 
 // --- the tables -------------------------------------------------------------------------------
 
@@ -354,9 +355,15 @@ export interface RedactOptions {
    * `npm run redact:report` shows what it would do.
    */
   sshTargets?: boolean;
+  /**
+   * Stage 4: the people rule, compiled from the gitignored list by `scripts/lib/redactor.ts`
+   * (src/lib/redact-people.ts). Absent, the output is byte-identical to the three-stage rule —
+   * which is what the container, `norm.ts` and `lab:redact` get.
+   */
+  people?: CompiledPeople;
 }
 
-type EditKind = "email" | "ssh" | "host" | "residual" | "ip";
+type EditKind = "email" | "ssh" | "host" | "residual" | "ip" | "person";
 
 interface Edit {
   start: number;
@@ -366,9 +373,13 @@ interface Edit {
   /** What it becomes. */
   text: string;
   kind: EditKind;
-  /** `private:<suffix>` | `alias:<fqdn>` | `vendor:<domain>` | `residual:<suffix>` | `email` | `ssh` | `ip` */
+  /** `private:<suffix>` | `alias:<fqdn>` | `vendor:<domain>` | `residual:<suffix>` | `email` | `ssh` | `ip` | `person:<id>` */
   rule: string;
   cls: DomainClass;
+  /** A person edit's listed spellings: one, or several for a collapsed list ("two testers"). */
+  members?: { start: number; value: string; id: string }[];
+  /** A person edit's grammar: a role in prose, a slug in an identifier, or a collapsed list. */
+  how?: "prose" | "ident" | "list";
 }
 
 const isGenericLocal = (local: string) => GENERIC_LOCAL_PARTS.includes(local.toLowerCase());
@@ -417,6 +428,7 @@ function scanResiduals(s: string, taken: readonly [number, number][]): Edit[] {
  * The passes run **emails → hosts → IPs**, and that order is the whole reason
  * `git@git.internal.ru.com` stays a readable ssh remote while `kam@kamstar.net` becomes `[email]`:
  * a generic local part declines to consume the address, leaving its domain to the host pass.
+ * With `opts.people`, a fourth pass (people) runs last, outside every span the first three took.
  */
 function scan(s: string, opts: RedactOptions = {}): Edit[] {
   const edits: Edit[] = [];
@@ -478,6 +490,16 @@ function scan(s: string, opts: RedactOptions = {}): Edit[] {
     // a leading-zero octet is not how an address is written: `13.3.1.008` is a serial number
     if (m[0].split(".").some((o) => Number(o) > 255 || (o.length > 1 && o.startsWith("0")))) continue;
     edits.push({ start, end, value: m[0], text: "[ip]", kind: "ip", rule: "ip", cls: "private" });
+    taken.push([start, end]);
+  }
+
+  // 4. people — last, so `name@domain` has already become `[email]`
+  if (opts.people) {
+    for (const e of scanPeople(s, opts.people, taken)) {
+      const members = e.members.map((m) => ({ start: m.start, value: m.value, id: m.id }));
+      const rule = `person:${[...new Set(members.map((m) => m.id))].join("+")}`;
+      edits.push({ start: e.start, end: e.end, value: s.slice(e.start, e.end), text: e.text, kind: "person", rule, cls: "private", members, how: e.how });
+    }
   }
 
   return edits.sort((a, b) => a.start - b.start);
@@ -491,6 +513,10 @@ function scan(s: string, opts: RedactOptions = {}): Edit[] {
  *
  * Idempotent by construction: `[email]` and `[ip]` hold no dot or `@`, and every pseudonym ends in
  * the reserved `.example`, which `EXEMPT_DOMAINS` classifies exempt.
+ *
+ * With `opts.people`, stage 4 replaces listed names and handles with roles and slugs (letters,
+ * spaces, hyphens and the source's apostrophe — still JSON-safe). `compilePeople` refuses a role
+ * or slug that contains a listed spelling, which keeps the four stages idempotent together.
  */
 export function redactText(s: string, opts?: RedactOptions): string {
   if (!s) return s;
@@ -525,7 +551,35 @@ export interface Leak {
  */
 export function findLeaks(s: string, opts?: RedactOptions): Leak[] {
   if (!s) return [];
-  return scan(s, opts).map((e) => ({ value: e.value, offset: e.start, rule: e.rule, cls: e.cls, redacted: e.text }));
+  return scan(s, opts).flatMap((e) =>
+    // a person edit reports each listed spelling it covers, so "A and B" is two leaks, one per person
+    e.members
+      ? e.members.map((m) => ({ value: m.value, offset: m.start, rule: `person:${m.id}`, cls: e.cls, redacted: e.text }))
+      : [{ value: e.value, offset: e.start, rule: e.rule, cls: e.cls, redacted: e.text }]
+  );
+}
+
+export interface RedactSpan {
+  start: number;
+  end: number;
+  /** The original text of the span. */
+  value: string;
+  /** What `redactText` puts there. */
+  text: string;
+  rule: string;
+  /** Set on a person edit (stage 4). */
+  members?: { start: number; value: string; id: string }[];
+  how?: "prose" | "ident" | "list";
+}
+
+/**
+ * The edits `redactText` applies, with their offsets in `s`. For a report that wants to show the
+ * after-text of one window of a long string: a person's grammar depends on the whole text (a first
+ * mention is "a tester", a later one "the tester"), so re-redacting an excerpt would misquote it.
+ */
+export function redactSpans(s: string, opts?: RedactOptions): RedactSpan[] {
+  if (!s) return [];
+  return scan(s, opts).map((e) => ({ start: e.start, end: e.end, value: e.value, text: e.text, rule: e.rule, members: e.members, how: e.how }));
 }
 
 export interface DomainHit {

@@ -303,6 +303,8 @@ The list is gitignored, local only, and never committed or printed.
 | Session `.md` sources in other repos | **Not touched.** Names are kept off wherever Star *writes*, and `/wrapup` writes new summaries clean at the source. | PROMPT.md's answer was "these need to be clean too". Kam's later decision the same day, recorded in the draft, narrowed it to this. **The draft wins** as the later, explicit decision. |
 | LoRA lab (`lab/lora/data`, adapters, `export/`, the fused model) | **Left as is: a known, unshipped exception.** CLAUDE.md gains a rule never to point `COPILOT_MODEL` at the fused model. | Kam, 2026-09-21. The tracked `lab/lora/results/*` joins the history rewrite only if Kam puts it in scope at gate 1. |
 | Stage order | emails → hosts → IPs → **people** | People last, so a name inside an email has already become `[email]`. |
+| Wording (gate 2) | **Approved by Kam, 2026-09-25, as built in S2:** the first prose mention is the role ("a tester") and later ones are definite ("the tester"). After a determiner, the bare noun is used. When two people share a role in one text, the second is "another tester" and nobody becomes "the tester". Same-role lists collapse ("two testers"). Possessives keep the source's apostrophe. Sentence, bullet, table-cell and JSON-value starts are capitalised, but not after "e.g.". Identifiers, lowercase paths, `@handles`, backticked tokens and `name@` take the slug. A capitalised "Name/Title" stays prose. An all-caps name takes an all-caps role unless that would hold a handle. | Kam read the before/after of all 65 entries, the 51 role collisions and the word-names the guard declines. **List amendments at gate 2:** p13 gains a nickname, p15 a surname, and p22/p51 their lowercase spelling as a handle; 2 acronyms become `notPerson`. That brings `people_unclassified` to 0. |
+| Candidate detector precision | `findPersonCandidates` counts only name-shaped tokens. A phrase holding a kept, listed or `notPerson` word is that thing. Without dictionary support, a speaker label or a sentence's first word doesn't count, and neither does a handle's bare possessive. | The first run gave 66 DB candidates, all labels, products and acronyms. A warning that always fires teaches people to ignore it. The dictionary net keeps the recall for common given names. |
 | `kg_raw` | **Targeted re-extraction** of the changed sessions at the same `PROMPT_VERSION`; never patch a quote | As hostnames did. The prompt and schema are unchanged (only their inputs are redacted), so there is no bump and no 2¼ h re-run. |
 | Re-extract list | `--changed-sessions` run **on the pre-backfill snapshot**, plus every `kg_raw` row with a people leak | The precedent bug: after the sweep the list is empty. `--changed-sessions` also can't see a `kg_raw`-only leak. |
 | Guard location | `sync-data.sh` [6/7] **and** `push-db.sh` (on its snapshot) | This closes the `knowledge:push` bypass (verified 2026-09-21). push-db gets the hostname-only guard in S2, which closes a gap that is open today without blocking on people. People join the guard in S3, after the backfill. |
@@ -808,12 +810,12 @@ reading the proof and writing the note.
 | `.gitignore` | S1 | + `config/redact-people.local.json` |
 | `scripts/people-survey.ts`, `package.json` (`people:survey`) | S1 | new |
 | `CLAUDE.md` | S1, S4, S6 | stale self-index line; operating gotchas; rewrite and LoRA notes |
-| `src/lib/redact-people.ts`, `scripts/lib/redactor.ts` | S2 | new |
+| `src/lib/redact-people.ts`, `scripts/lib/redactor.ts`, `scripts/lib/people-report.ts` | S2 | new (the report helper keeps names off stdout: ids and counts only, detail to a gitignored file) |
 | `scripts/lab/redact-people-check.ts`, `package.json` (`lab:redact-people`) | S2 | new |
-| `src/lib/redact.ts` | S2 | `RedactOptions.people`, stage 4 (hostname tables untouched) |
+| `src/lib/redact.ts` | S2 | `RedactOptions.people`, stage 4, `redactSpans` (hostname tables untouched) |
 | `scripts/redact.ts` | S2, S3 | people report and `--people-files` (S2); TARGETS, SWEEPABLE, FTS probes, rebuildFts, people in check (S3) |
-| `scripts/lab/redact-check.ts` | S2 | two fixtures made fictional (still 125/125) |
-| `scripts/push-db.sh` | S2 | guard on the snapshot |
+| `scripts/lab/redact-check.ts` | S2 | three fixtures made fictional (still 125/125) |
+| `scripts/push-db.sh` | S2 | guard on the snapshot; honours `STAR_DB_PATH` |
 | `scripts/{ingest,knowledge-sync,enrich,atlas,extract-graph}.ts`, `src/lib/kg/norm.ts`, `scripts/lab/kg-norm-check.ts` | S3 | seams |
 | `scripts/sync-data.sh` | S3 | `people_unclassified` WARN |
 | `config/kg-overrides.json` | S3 | role strings banned |

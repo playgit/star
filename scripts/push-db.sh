@@ -6,12 +6,18 @@
 # `sqlite3 .backup` to get a consistent, WAL-free single file (never rsync a
 # live DB), upload to a staging name, then atomically swap + restart on the box.
 #
+# Before anything leaves the laptop, the snapshot itself goes through the redaction guard
+# (`npm run redact:check`), so every path that ships a DB is guarded — `npm run sync`'s step 6
+# already was, but `push:db` by hand and `knowledge:push` were not. Hostname-only for now; the
+# people rule joins the guard once the DB has been backfilled (.planning/name-redaction S3).
+#
 # Usage: npm run push:db        (or: bash scripts/push-db.sh [ssh-host])
+# Env:   STAR_DB_PATH           the DB to ship (default data/star.db)
 set -euo pipefail
 
 DEVBOX="${1:-devserver}"
 REMOTE_DIR="_Dev/star"
-LOCAL_DB="data/star.db"
+LOCAL_DB="${STAR_DB_PATH:-data/star.db}"
 
 cd "$(dirname "$0")/.."
 
@@ -26,6 +32,16 @@ sqlite3 "$LOCAL_DB" ".backup '$SNAP'"
 # need to create a -shm sidecar and fail with SQLITE_CANTOPEN. Rewrite the
 # snapshot to rollback-journal mode so it opens read-only with no sidecars.
 sqlite3 "$SNAP" "PRAGMA journal_mode=DELETE;" >/dev/null
+
+# The guard runs on the snapshot, not on $LOCAL_DB: it is the bytes about to ship that must be
+# clean, and a sync writing to the live DB meanwhile cannot change the verdict.
+echo "▸ Checking the snapshot for private data (redact:check)…"
+if ! STAR_DB_PATH="$SNAP" npm run --silent redact:check; then
+  echo "✗ redact:check found leaks in the snapshot — nothing was pushed." >&2
+  echo "  Read them with: STAR_DB_PATH=$LOCAL_DB npm run redact:report" >&2
+  echo "  A plain npm run ingest redacts every row with a source; npm run redact -- --sweep the rest." >&2
+  exit 1
+fi
 
 echo "▸ Uploading to $DEVBOX:$REMOTE_DIR/data/star.db.new…"
 ssh "$DEVBOX" "mkdir -p $REMOTE_DIR/data"
