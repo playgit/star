@@ -220,6 +220,9 @@ If the numbers differ, run `ingest`.
 - `/graph/[id]` — one entity: its ego graph, its typed neighbours, and the sessions and quotes
   that evidence each edge
 - `/tech` — technology usage ranked by session mentions
+- `/export` — *unlisted* (no nav link, reach it by URL): download everything as a readable `.zip`
+  (a Markdown file per session log, project and knowledge doc, plus every row as JSON) or as the full
+  `.sqlite` (`src/lib/export.ts`, `src/app/api/export/{zip,db}/route.ts`)
 
 ## Deployment
 

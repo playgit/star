@@ -431,6 +431,11 @@ the model resolves names without a tool round.
     thousandth of a threshold. Deleting it costs one ~85 s rebuild, and the result may differ slightly.
   - The build also writes `kg-resolution.json` beside the DB (the report and every near-threshold pair).
     `npm run lab:kg-merges` reads it.
+- **`/export` is unlisted on purpose** (no `NAV` entry, `robots: noindex`): Kam reaches it by URL. It serves
+  only what the DB holds, so it is exactly as redacted as the dashboard. The `.sqlite` download is never the
+  live file: `getDb().backup()` to `os.tmpdir()`, `VACUUM` with sqlite-vec loaded (free pages keep
+  pre-redaction text), `journal_mode=DELETE`, stream, delete. Keep that order. Restoring = copy it over
+  `data/star.db` on the laptop, then `npm run push:db`; there is no in-app import (the box's DB is `:ro`).
 - **`/api/retrieve` is dev-only and gated.** `src/app/api/retrieve/route.ts` returns the app's real
   hybrid search as JSON (each hit's matched *chunk text*, not a snippet) so the LoRA lab can build RAFT
   contexts from the same retrieval the copilot uses. It **404s unless `STAR_RETRIEVE_API=1`**, is
