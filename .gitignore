@@ -43,6 +43,9 @@ next-env.d.ts
 # derived database, and the graph build's laptop-only embedding cache (data/kg-embed-cache.sqlite)
 data/
 
+# the people-redaction list: local only, never committed (a committed list would publish the names)
+config/redact-people.local.json
+
 # Playwright MCP scratch output (snapshots/screenshots from browser verification)
 .playwright-mcp/
 

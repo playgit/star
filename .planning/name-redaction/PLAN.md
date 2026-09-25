@@ -295,7 +295,7 @@ The list is gitignored, local only, and never committed or printed.
 | Decision | Choice | Why |
 |---|---|---|
 | Replacement | A **role per person** ("the facilitator", "the programme lead", "a reviewer"), falling back to **"a colleague"** | Kam, 2026-09-21. PROMPT.md asked "role-based or uniform"; the answer is both, in that order. |
-| Fictional personas and public figures or authors | **Redact**, each classified separately so it gets a fitting role ("a player character", "an author") | Kam, 2026-09-21. **Eponyms and terms of art** (an algorithm, metric or law named after someone) are a separate survey class that defaults to `notPerson`, so the rule doesn't turn technical terms into nonsense. Kam can overrule any row at gate 1. |
+| Fictional personas and public figures or authors | **Redact**, each classified separately so it gets a fitting role ("a player character", "an author"). **Amended at gate 1 (Kam, 2026-09-25): published authors cited in references ("Author et al., Year", a paper's author list, a docs-site link) are exempt, as `notPerson`.** Online handles of public people (forum and GitHub users) stay listed as `public`. | Kam, 2026-09-21; the citation exemption is Kam's gate-1 ruling, because redacting a reference list turns it into "an author, an author & an author". **Eponyms and terms of art** (an algorithm, metric or law named after someone) are a separate survey class that defaults to `notPerson`, so the rule doesn't turn technical terms into nonsense. Kam can overrule any row at gate 1. |
 | Unclassified candidate at sync time | **Warns**; a *listed* name **blocks** | Kam, 2026-09-21. It is the same hard gate as hostnames. |
 | Where the list lives | **Gitignored** `config/redact-people.local.json`, and the loader throws if it is missing | Kam, 2026-09-21. This overrides PROMPT.md's in-repo `config/redact-people.json` / `portfolio.json` idea: a committed list would itself publish the names. |
 | Given-name dictionary | US SSA national names (public domain) in gitignored `data/given-names.txt`; **not committed** | A committed dictionary would put every listed first name into git and break S5's history proof. SSA coverage is English-centric; the context and LLM nets cover the rest. |
@@ -314,6 +314,7 @@ The list is gitignored, local only, and never committed or printed.
 | Public GitHub repo | **Deleted and recreated** from the rewritten history, not force-pushed with a purge request | Kam, 2026-09-22. It has 0 forks, 0 PRs and an unprotected `main`, so nothing is lost and old objects really go. S5 asks again immediately before the delete. GH Archive and the events API keep old *commit messages*, which is recorded, not claimed away. |
 | Internal remote (GitHub Enterprise) | `--force-with-lease=main:<old sha>` after checking branch protection | Old SHAs stay until a site admin runs gc; that is recorded as an open item. |
 | History rewrite method | `git filter-repo` on a **`git clone --no-local` in `data/people-survey/`**, never in the working repo | In the working repo filter-repo runs `reset --hard`, `remote rm origin` and rewrites `refs/remotes/*`, which breaks `--force-with-lease`. |
+| History-rewrite scope | **`knowledge/**` only** (Kam, gate 1, 2026-09-25) | The survey found colleague names in only three tracked areas: `knowledge/**`, `.planning/hostname-redaction/PLAN.md` and `scripts/lab/redact-check.ts`. No commit message holds a listed name. The other two files keep their history: S2 scrubs `redact-check.ts` at HEAD, and S4 scrubs the hostname PLAN at HEAD. The out-of-scope hits S5's proof accepts are exactly those two files' history, plus `package-lock.json`, where two 2-letter handles match inside base64 integrity hashes (a false positive). |
 | History rewrite transform | In-scope blobs go through `--file-info-callback` with the **TS engine's full `redactText`** (all four stages), commit messages go through `--commit-callback`, and any path containing a name is renamed | This is the approved wording, not a hand regex. `--path` would delete everything else and `--replace-text` can't do the grammar. All four stages means the knowledge history also loses the private hostnames scrubbed at source on 2026-09-20. |
 | History proof | `findLeaks` (people + hosts) over every in-scope object is 0; out-of-scope hits must match gate 1's accepted list | A raw `git grep` can never reach 0: word-type names match ordinary words, and frozen paths may be out of scope. |
 | Eval rule (fixed now) | **Pass** when no paired interval for `hybrid` or `hybrid+graph` (recall@5, recall@10, MRR) against `pre-names` lies **entirely below 0**. A fail stops S6, with no re-tuning. `pre-names` runs **on S3's snapshot**, just before the backfill. | The baseline sits right next to the change, so new sessions landing between S1 and S6 don't blur it. Question vectors are cached, so it runs offline. |
@@ -632,7 +633,9 @@ create prose (`/build-knowledge`, `/wrapup`) are told not to name people.
    - `git push origin main refs/tags/planning--v1.7.0`, and the same to `GITLAB`.
 4. **`.dockerignore`** gains `knowledge` and `docs`: the image reads knowledge from the DB, and
    `help_content/` stays.
-5. **`help_content/*.md`**: if S1 found a name there, rewrite it by role. It ships on S6's deploy.
+5. **`help_content/*.md`**: if S1 found a name there, rewrite it by role. It ships on S6's deploy. (S1 found none.)
+   **`.planning/hostname-redaction/PLAN.md`** at HEAD: one line lists two colleagues' email addresses as examples.
+   Replace them with fictional ones (a forward edit; gate 1 left its history out of S5's scope).
 6. **`CLAUDE.md`** gotchas:
    - the local list file and its hard error
    - `people_leaks` blocks while `people_unclassified` warns ("a new name is `unclassified` until
@@ -649,7 +652,7 @@ create prose (`/build-knowledge`, `/wrapup`) are told not to name people.
 - `lab/lora/**` is untouched.
 
 **Verification gate:**
-- `--people-files knowledge/ help_content/` reports 0 listed names.
+- `--people-files knowledge/ help_content/ .planning/hostname-redaction/PLAN.md` reports 0 listed names.
 - `knowledge:push` exits 0, and `redact:check` exits 0.
 - `git diff --stat -- knowledge/` shows only intended files. A `git diff` read of the rewritten
   paragraphs confirms they read naturally, recorded in the log without quoting names.

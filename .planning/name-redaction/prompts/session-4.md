@@ -43,7 +43,8 @@ The checked-in knowledge base reads naturally with no names, and the two writers
    - Commit `SKILLZ-01: Add the no-names rule to /wrapup (planning v1.7.0)`.
    - Run `git push origin main refs/tags/planning--v1.7.0`, and the same to `GITLAB`. Kam approved this push on 2026-09-22.
 4. **`.dockerignore`**: add `knowledge` and `docs`. The image reads knowledge from the DB, and `help_content/` must stay in.
-5. **`help_content/*.md`**: if S1's report found a name there, rewrite it by role. It ships on S6's deploy.
+5. **`help_content/*.md`**: if S1's report found a name there, rewrite it by role. It ships on S6's deploy. (S1 found none.)
+   **`.planning/hostname-redaction/PLAN.md`** at HEAD: one line lists two colleagues' email addresses as examples. Replace them with fictional ones. This is a forward edit, because gate 1 left the file's history out of S5's scope.
 6. **`CLAUDE.md` gotchas:**
    - the gitignored list file and its hard error
    - `people_leaks` blocks while `people_unclassified` warns ("a new name is `unclassified` until approved")
@@ -60,7 +61,7 @@ The checked-in knowledge base reads naturally with no names, and the two writers
 
 ## Verification gate
 
-- `npm run redact -- --people-files knowledge/ help_content/` reports 0 listed names.
+- `npm run redact -- --people-files knowledge/ help_content/ .planning/hostname-redaction/PLAN.md` reports 0 listed names.
 - `knowledge:push` exits 0, and `npm run redact:check` exits 0.
 - A `git diff` read of the rewritten paragraphs confirms they read naturally. Record it without quoting names.
 - **cc-star-skills:**

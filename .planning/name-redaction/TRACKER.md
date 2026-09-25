@@ -16,7 +16,7 @@
 
 | # | Session | Status | Key artifacts | Verification | Notes |
 |---|---|---|---|---|---|
-| 1 | Discovery survey | ⬜ | `scripts/people-survey.ts`, `.gitignore`, `data/people-survey/report.md` (local), draft list (local) | | Ends on **human gate 1**: the list, identifier rulings, rewrite scope |
+| 1 | Discovery survey | ✅ | `scripts/people-survey.ts`, `.gitignore`, `data/people-survey/report.md` (local), draft list (local) | tsc+lint clean; net 5 1,238/1,238 sessions; star.db md5 unchanged; gate 1 approved 2026-09-25 | List: 51 people, 11 personas, 3 public, 10 handles, 13 keep, 1,722 notPerson (incl. 42 exempt cited authors and the eponyms). No identifier rulings needed. Rewrite scope `knowledge/**` only |
 | 2 | The engine, the lab and the wording report | ⬜ | `src/lib/redact-people.ts`, `scripts/lib/redactor.ts`, `lab:redact-people`, `scripts/redact.ts`, `scripts/push-db.sh` | | Ends on **human gate 2**: the wording |
 | 3 | Seams, backfill, guard, push | ⬜ | seams in `ingest`/`knowledge-sync`/`enrich`/`atlas`/`extract-graph`/`norm`, guard, `sync-data.sh`, `kg-overrides.json`, `eval/results/*-pre-names.json` | | Needs LM Studio :1235 + Wanda (VPN) |
 | 4 | Knowledge at source, skills and the `/wrapup` release | ⬜ | `knowledge/**`, build-knowledge skill, planning 1.7.0, `.dockerignore`, `CLAUDE.md` | | Pushes cc-star-skills to `origin` + `GITLAB` |
@@ -27,12 +27,17 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 ## Open items / blockers
 
-- [ ] **Human gate 1 (S1):**
-  - Kam classifies every ambiguous candidate and approves the roles.
-  - He rules on each identifier and path hit (rename or accept).
-  - He sets the history-rewrite scope. The minimum is `knowledge/**`; candidates are the
-    hostname-roadmap plan, the `redact-check.ts` fixture, `PROMPT.md`'s history, Star's own
-    `.planning/sessions/*` and `lab/lora/results/*`.
+- [x] **Human gate 1 (S1), approved by Kam 2026-09-25:**
+  - Classes and roles as proposed (0 ambiguous left). Published authors cited in references are exempt
+    (PLAN §3, amended); public online handles stay listed.
+  - Identifier and path hits: **none**. No slug, path, key, branch, ref or `chunks.section` holds a listed
+    name as a word. The substring hits are all inside other words, such as a first name inside "markdown".
+  - **History-rewrite scope: `knowledge/**` only.** No commit message holds a listed name.
+  - **Accepted out-of-scope hits for S5's proof:** the history of `.planning/hostname-redaction/PLAN.md`
+    and `scripts/lab/redact-check.ts` (the same 2 colleagues), and `package-lock.json` (2 two-letter
+    handles matching inside base64 integrity hashes, a false positive). `lab/lora/results/*` holds none.
+- [ ] **S4 scrubs `.planning/hostname-redaction/PLAN.md` at HEAD** (one line of example email addresses),
+      because its history is out of scope. It was added to S4's Do list at gate 1.
 - [ ] **Human gate 2 (S2):** Kam approves the before/after wording.
 - [ ] **Human gate 3 (S5):** Kam says yes to the internal force-push, then again right before the GitHub
       repo is deleted and recreated.
@@ -54,4 +59,25 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
 ## Session log
 
-(none yet — Session 1 is next)
+### Session 1 — Discovery survey (2026-09-25) ✅
+
+- **Landed:**
+  - `scripts/people-survey.ts` (`npm run people:survey`: `--no-llm`, `--limit`, `--concurrency`, `--fetch-dict`), with five nets.
+  - `.gitignore` gains `config/redact-people.local.json`.
+  - `CLAUDE.md`'s stale self-index gotcha fixed.
+  - Local only: `data/given-names.txt` (7,174 SSA names), `data/people-survey/{report.md, candidates.json, llm-cache.jsonl, triage.json, redact-people.draft.json}` and the approved `config/redact-people.local.json`.
+- **Scanned:**
+  - 12 tables and 72 string columns (47 of them identifier columns).
+  - 1,171 on-disk sources, all ingested.
+  - 639 blobs, 69 commits (7 unreachable) and 330 paths in git history.
+- **Net 5:** 2,051 LLM documents (every session, project, markdown blob in history and commit message), 0 failures, about 37 min on Wanda.
+- **Candidates:** 2,383.
+- **Deviations from PLAN:**
+  - Net 5 covered projects, markdown blobs and commits as well as sessions, and asked for kind, role and quote beside each name.
+  - ssa.gov served the official zip once the request carried a User-Agent, so the mirror fallback went unused.
+  - Six handle-only entries have an empty `names` (handles are case-sensitive; putting them in `names` would match case-insensitively).
+  - One of the 4 public handles Kam saw at the gate turned out to be an author's docs domain in reference links, so it is exempt as a citation. 3 remain listed.
+- **For S2:**
+  - Two-letter uppercase handles match inside base64. The lab needs such a case, and the guard must not scan lockfiles as prose.
+  - A lowercase two-letter handle was dropped because it would hit locale codes; the email stage already covers that address.
+  - Word boundaries are essential: several listed first names are substrings of common words.

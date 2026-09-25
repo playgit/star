@@ -299,9 +299,11 @@ the model resolves names without a tool round.
   KNN filtered by a real project id never matches them.
 - Data quirk: the lone 2025-02-25 session (it-assets) is a suspected typo for 2026-02-25;
   kept as found, and the overview contribution graph caps at 53 weeks because of it.
-- **Star doesn't index itself.** `skipEntries` in `config/portfolio.json` lists `star`, so there is
-  no `star` project row and none of this repo's sessions are in the DB. `--project star` and
-  `getProject("star")` find nothing.
+- **Star indexes itself.** `skipEntries` in `config/portfolio.json` is `[".obsidian"]`, so this repo is a
+  project row (`star`) and its `.planning/sessions/*.md` are ingested, embedded and graphed like any
+  other's. Anything written into a Star session log reaches the DB, and it and every commit message
+  reach the public `origin`. That is why the name-redaction roadmap (`.planning/name-redaction/`) keeps
+  names out of both.
 - `better-sqlite3` is a native module: it needs `serverExternalPackages` in
   `next.config.ts`, and it does not load under Bun (run DB one-liners with `node -e`).
 - **sqlite-vec loads per connection.** `getDb()` calls `loadVec()` on every open, read-only

@@ -35,7 +35,8 @@
     "lab:kg-norm": "tsx scripts/lab/kg-norm-check.ts",
     "lab:redact": "tsx scripts/lab/redact-check.ts",
     "lab:kg-merges": "tsx scripts/lab/kg-merges.ts",
-    "lab:kg-resolve": "tsx scripts/lab/kg-resolve-check.ts"
+    "lab:kg-resolve": "tsx scripts/lab/kg-resolve-check.ts",
+    "people:survey": "tsx scripts/people-survey.ts"
   },
   "dependencies": {
     "@heroicons/react": "^2.2.0",
