@@ -341,6 +341,20 @@ the model resolves names without a tool round.
 - **`push-db.sh` runs the guard on its own snapshot**, so every path that ships a DB is guarded,
   `knowledge:push` and a hand-run `push:db` included. A blocked push sends nothing; fix the leak, don't
   route around the script.
+- **Star's git history was rewritten on 2026-09-25** (name-redaction S5, `git filter-repo`, scope
+  `knowledge/**` only). The first 22 commits kept their SHAs and the 44 after them changed, so
+  **a SHA quoted in a session log, tracker or plan from before that date may point at nothing**. The
+  old → new map is in gitignored `data/people-survey/s5/commit-map.txt`. `origin` (public GitHub)
+  was deleted and recreated, and the internal remote was force-pushed. Any clone made before then
+  must re-clone rather than pull. Never `git stash` here (`refs/stash` blocks filter-repo and keeps
+  old objects alive). The old objects still exist where no one here can reach: the internal GitHub
+  Enterprise until an admin runs gc, and GH Archive for commit messages (none held a name).
+- **A new name is fixed by listing it, then re-running the write path**, never by editing a row:
+  add it to `config/redact-people.local.json` (a role + slug, or `notPerson`), then `npm run sync`
+  (ingest is the sweep). `npm run redact -- --changed-sessions` lists the sessions to re-extract with
+  `graph:extract -- --force --sessions`, but only before the ingest, as with hostnames. Then VACUUM
+  as above. Read each list change the way gate 2 read the wording, before and after
+  (`npm run redact -- --report --wording data/people-survey/<file>.md`).
 - `better-sqlite3` is a native module: it needs `serverExternalPackages` in
   `next.config.ts`, and it does not load under Bun (run DB one-liners with `node -e`).
 - **sqlite-vec loads per connection.** `getDb()` calls `loadVec()` on every open, read-only
@@ -427,7 +441,10 @@ the model resolves names without a tool round.
   probes 3000–3003 (or `STAR_APP_URL`) instead of trusting the default.
 - **`lab/` is not part of the app.** Nothing in `src/` imports it, it is a separate `uv`/CPython-3.12
   project (MLX has no 3.14 wheels), and its `data/`, `adapters/` and `export/` are gitignored and
-  regenerable — `export/` holds *fused* models at 7.5 GB each, so never stage it. `results/*.md`
+  regenerable — `export/` holds *fused* models at 7.5 GB each, so never stage it. They were also
+  built before name redaction, so they can hold people's names: a known, **unshipped** exception
+  (name-redaction PLAN §3). Never publish, upload or share them, and regenerate them from the redacted
+  DB before any of it ships. `results/*.md`
   and `*.json` are the exception: they are checked in, because they are the measurement. Its Wanda client (`lab/lora/llm.py`) is a deliberate Python twin of
   `src/lib/llm/client.ts`, not a shared module — keep the retry/pool semantics in step by hand.
 - **The LoRA dataset's holdout is `eval/questions.jsonl`.** Every `expect.sessions` id (75, from 45

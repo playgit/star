@@ -21,7 +21,7 @@
 | 3 | Seams, backfill, guard, push | ✅ | seams in `ingest`/`knowledge-sync`/`enrich`/`atlas`/`extract-graph`/`norm`, `peopleRuleOrExit`, guard (`TARGETS` + `IDENT_ALLOWLIST`, FTS probe, sweep→FTS rebuild), `sync-data.sh`, `push-db.sh`, `kg-overrides.json` (60 role bans), `eval/results/2026-09-25-pre-names.json` | tsc+lint clean; lab:redact 125/125, lab:redact-people 108/108, lab:kg-norm 61/61; guard tests 19/19 on scratch copies; `leaks=0`, `people_leaks=0`, `people_unclassified=4`; check exit 0; byte-grep 0 (5+-char names, see PLAN §3); ingest idempotent; `pending=0`; 14/14 graph self-checks, nodes +0.31%, edges +0.28%, 0 role nodes; push:db exit 0 | Backfill ~26 min, 20 of it graph:extract (80 sessions). New sessions kept landing during the run; Kam said not to chase them |
 | 4 | Knowledge at source, skills and the `/wrapup` release | ✅ | `knowledge/**`, build-knowledge skill, planning 1.7.0, `.dockerignore`, `CLAUDE.md` | `--people-files` over knowledge/, help_content/ and the hostname PLAN: 0 listed, 0 unclassified; knowledge:push exit 0 (guard on its snapshot); redact:check exit 0; tsc+lint clean; cc-star-skills validate passes, `planning--v1.7.0` and `main` = `b3729b1` on `origin` and `GITLAB` | Only 2 lines in 1 brief still named people; the knowledge-sync seam had already written the same wording to the DB (embed: nothing to do) |
 | 5 | History rewrite | ✅ | rewritten history (66 commits, 44 new SHAs, HEAD `c46f3d4`), internal remote, box clone, recreated GitHub repo | proof PASS on the rewritten clone, the box (object set identical), a fresh GitHub clone and the realigned working repo: in-scope leaks 0, out-of-scope people hits = gate 1's 3 paths exactly, 0 names in messages and paths, trees identical outside `knowledge/`, HEAD tree identical; lab:redact 125/125, lab:redact-people 108/108 on the clone's copies; internal `main` = `c46f3d4`; site 200 | Messages: full rule, trailers exempt (Kam). 10 blobs and 5 messages changed. Mirror and scratch clones deleted after all four passed |
-| 6 | Proof on every surface, eval, docs | ⬜ | `data/people-survey/proof.md` (local), `eval/results/*-post-names.json`, `docs/lab/11-name-redaction.md` | | Eval rule fixed in PLAN §3 |
+| 6 | Proof on every surface, eval, docs | ✅ | `data/people-survey/s6/{proof,live}.md` (local), `eval/results/2026-09-25-post-names.json`, `docs/lab/11-name-redaction.md` | proof 0 everywhere (72 columns, 5 FTS tables, kg files, vec = chunks, 0 role nodes, both byte-greps 0 at 5+ chars, all short hits attributed); live 0 names in any hit or tool result; container counts = laptop (0 bar 2 declined word-guard uses); deploy exit 0; eval rule PASS; 2,463/2,463 gate-1 candidates classified; tsc+lint clean; hygiene 0 | Hybrid moved on no question; hybrid+graph MRR −0.01 [−0.03, 0.00] (1 question) |
 
 Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 
@@ -53,8 +53,10 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
       `42800b4`). S5 reset it to the rewritten `main` and gc'd it; its object store is identical to the proven clone's.
 - [x] **Nothing is pushed to `origin` before S5.** Held. S5 recreated `origin` from the rewritten history.
 - [x] **Environment for S1 and S3:** Wanda must be reachable (VPN). S3 also needs LM Studio on :1235.
-- [ ] **`people_unclassified=4` after S3** (0 at gate 2): name-shaped candidates in sessions that landed during
-      and after S3. They warn only. S6 step 6 records them as an open item (count only), not a block.
+- [ ] **`people_unclassified=4`, for Kam to triage** (0 at gate 2). All 4 are first seen in sessions ingested after
+      gate 1 (ids 1242–1247, one new project). 1 looks like a given name (a test-account persona), 1 was classed
+      `notPerson` at gate 1 but never copied into the list, and 2 are UI words. They warn only. Every one of gate 1's
+      2,463 candidates is classified (S6).
 - [ ] **Known, unshipped exception:** the LoRA lab's `lab/lora/data`, adapters, `export/` and the fused
       `star-copilot-4b` were built from unredacted data. Revisit before any of it is published or
       shipped; never point `COPILOT_MODEL` at the fused model.
@@ -66,8 +68,8 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
     rewritten commits (#23 onwards; the first 22 keep theirs). filter-repo rewrote SHAs quoted in *messages*, but
     not in files. The old → new map is in gitignored `data/people-survey/s5/commit-map.txt`. The key ones:
     `72bc974`→`9a7834e`, `b5371f5`→`839eefa`, `57b4f17`→`9761094`, `119c1ce`→`4a08f40`, `f53da0f`→`c46f3d4`.
-- [ ] **Box leftovers from S5:** `~/star-objects.txt` (object ids) and an empty `~/star-local.patch` in the box's
-      home directory. Both are harmless and hold no names; remove them in S6 if convenient.
+- [x] **Box leftovers from S5:** `~/star-objects.txt` (object ids) and an empty `~/star-local.patch` in the box's
+      home directory. Removed in S6.
 - [x] **The hostname roadmap's owed VACUUM** (`.planning/hostname-redaction/TRACKER.md`) is closed by S3's
       VACUUM (freelist 0). Ticked there on 2026-09-25.
 
@@ -265,3 +267,61 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   - The 🟡 mark was never written, because a tracked edit would have broken the clean-tree precondition and been
     lost in the reset. The row went straight to ✅ in this commit.
 - **Runtime:** opus / max (interactive).
+
+### Session 6 — Proof on every surface, eval, docs (2026-09-25) ✅
+
+- **Zero-hit proof** (`data/people-survey/s6/proof.ts`, local; names only in `proof.md`):
+  - Listed-name and hostname leaks were 0 across 72 text columns of every table, with 0 strict literal hits.
+  - Plain-name MATCH hits were 0 in all 5 FTS5 tables.
+  - `kg-resolution.json` (18,286 strings) and `kg-embed-cache.sqlite` (8,534 rows) held 0.
+  - `vec_chunks` = `chunks` = 6,461.
+  - The graph has 9,883 nodes and 23,834 edges, 0 role-string nodes, and a max degree of 1,106 on the same node as
+    S3. The freelist is 0.
+  - **Byte-grep** (word-bounded, S3's instrument): names of 5+ characters 0. The 1,507 short-name hits split into
+    vec0 1,443, FTS segments 46, index pages 15, and 3 `sessions`-page fragments of longer live words (checked against
+    the rows). The kg cache's 1,835 short hits: 1,831 inside float BLOBs and 0 in text.
+- **Stray copies deleted:**
+  - `.next/standalone/data/star.db`
+  - `pre-backfill.db`, after the eval
+  - 6 scratch DB copies from S3's guard tests and rehearsal, plus S2's empty sidecars, all in temp scratchpads
+  - The repo now holds only `data/star.db` and the kg cache.
+- **Live checks** (dev server with `STAR_RETRIEVE_API=1`; it landed on :3000 today). Each surface was probed with all
+  79 spellings (names and handles), and each response was judged with the query's own echoes removed:
+  - `/search` and `/api/retrieve` in keyword, semantic and hybrid modes, and `/graph?q=`
+  - `npm run search` in the same three modes
+  - in-process `search_sessions`, `search_knowledge`, `search_projects`, `search_help`, `get_project_brief`,
+    `graph_neighbours`, `entity_timeline` and `graph_path`
+  - every project's brief
+  - 7 pages with no query
+  - 13 copilot conversations over HTTP (10 "who is …?", 3 "who reviewed …?"): 67 tool results.
+
+  No listed name appears in any hit or tool result. 4 flags were attributed, none a name: an RSC chunk split
+  "evenodd", the CLI truncated "events", the brief tool echoed its slug argument (run 1), and one answer repeated its
+  own question's first name.
+- **Box:**
+  - `docker builder prune -af` freed 55.24 GB, then `npm run deploy` exited 0. Box HEAD is `0ed0112`, and the site
+    returns 200.
+  - The image holds no `knowledge/` or `docs/`.
+  - In-container better-sqlite3 counts (names on stdin) match the laptop exactly: 72 columns, 277,647 values, 1,244
+    sessions. Everything is 0 except 2 uses of a word-guarded name as a playing card's face, which the approved
+    wordGuard declines.
+  - The box's `star.db` byte-grep: 5+ characters 0, and the same attribution as the laptop.
+  - No `star.db.new`. S5's two home-directory files were removed.
+- **Eval** (`--label post-names --compare 2026-09-25-pre-names.json`, same question sha):
+  - **PASS.** hybrid: every interval [0, 0], and no question moved.
+  - hybrid+graph: MRR −0.011 [−0.033, 0.000] from q36 (1 → 0.5). Neither of q36's leading items was re-extracted.
+  - 6 sessions were ingested since the baseline (1,238 → 1,244).
+- **Candidates:** gate 1's 2,463 are all classified. `people_unclassified=4` are all post-gate-1 (open item).
+- **Docs:**
+  - `docs/lab/11-name-redaction.md`: six sections, fictional names only.
+  - `docs/lab/README.md`: row 11 (row 10's stray blank line fixed), a Re-measured section, a row in The bill, and 6
+    glossary terms.
+  - `CLAUDE.md`: the history rewrite and a new name's fix path; the LoRA exception.
+  - `README.md`: the notes table and pipeline item 6.
+- **Deviations:**
+  - Deploy needs a clean tree, so the 🟡 row was reverted with `git checkout` and the untracked eval file moved aside
+    and back (no stash).
+  - The gitignored local proof scripts (and S5's `prepare.ts`) carry `/* eslint-disable */`, because ESLint also
+    lints `data/`.
+  - The dev server was on :3000, not :3001.
+- **Runtime:** opus / high (interactive).

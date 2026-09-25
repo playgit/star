@@ -23,11 +23,12 @@ every technique side by side, what it cost and what the measurements say it boug
 | 07 | [Entity resolution](07-entity-resolution.md) | seeds and canonical keys, union-find, the tech-map's variants vs members, blocking, embedding merges with a lexical and a co-occurrence guard, thresholds and what they trade, judging precision | Session 9 | ✓ |
 | 08 | [GraphRAG](08-graphrag.md) | 1-hop entity expansion from search hits, evidence-backed graph tools for the copilot, item-level RRF, why naive fusion hurts retrieval | Session 12 | ✓ |
 | 09 | [LoRA](09-lora.md) | rank decomposition and the parameter count, paraphrase augmentation, RAFT contexts and `--raft-p`, the whole-session holdout, tool fidelity; the training config line by line, the val-loss curve, the four-arm eval and its LLM judge; fusing, the LM Studio export, and the copilot feel test | Sessions 13–15 | ✓ |
-
 | 10 | [Redaction](10-redaction.md) | suppression vs redaction vs pseudonymisation, deny-list vs allow-list and who pays for each mistake, the last label of a dotted token as the discriminator, pass ordering and idempotence; write-path seams, the pre-push guard, and the derived-data invalidation cascade (`text_hash` → vectors → UMAP → `kg_raw`) | `.planning/hostname-redaction` Sessions 2–3 | ✓ |
+| 11 | [Name redaction](11-name-redaction.md) | a deny-list built by a five-net survey plus human approval, not a shape rule; the candidate detector as a warning (`people_unclassified`) against the listed-name block; grammar-aware pseudonymisation (a role per person, first and later mentions, slugs, case-sensitive handles, word-names); free-page residue and proving a file clean with a byte-grep and `dbstat`; a git history rewrite and what it cannot recall | `.planning/name-redaction` Sessions 1–6 | ✓ |
+
 There is no note 04: Session 4 extends note 02, and Sessions 10, 11, 14 and 15 add to the notes
-they build on. Note 10 comes from a later roadmap (`.planning/hostname-redaction`) rather than from
-the fifteen-session one. Every note carries all six template sections (audited in Session 15: 8
+they build on. Notes 10 and 11 come from two later roadmaps (`.planning/hostname-redaction`,
+`.planning/name-redaction`) rather than from the fifteen-session one. Every note carries all six template sections (audited in Session 15: 8
 notes, 8 Quiz sections with every answer folded, 8 Walk-me-through prompts naming only files that
 exist; note 10 follows the same template).
 **The arc** below is Session 15's closing chapter — the comparison across every technique, what
@@ -116,6 +117,26 @@ GbE link on wanda-gpu-2"*) and q34 (*"the wanda GPU server"*) — did not move a
 recall@10 1.00 before and after, because both use the **bare label**, which PLAN §3 deliberately
 left alone. A rule that had redacted bare labels too would have cost exactly those questions.
 
+#### Re-measured 2026-09-25, after name redaction
+
+`.planning/name-redaction` fixed its rule before the change: pass if no paired interval for
+`hybrid` or `hybrid+graph` (recall@5, recall@10, MRR) lies entirely below 0. The baseline was taken
+on the pre-backfill snapshot, so new sessions landing during the work couldn't blur it. The backfill
+re-embedded 152 chunks and re-extracted 80 sessions' graph rows, and 6 sessions arrived in between
+(6,430 → 6,461 chunks). The fusion defaults were unchanged.
+
+| system | recall@5 | recall@10 | MRR |
+|---|---|---|---|
+| `hybrid` — shipped | · [+0.00, +0.00] | · [+0.00, +0.00] | · [+0.00, +0.00] |
+| `hybrid+graph` | · [+0.00, +0.00] | · [+0.00, +0.00] | −0.01 [−0.03, +0.00] |
+
+**Hybrid moved on no question at all.** `hybrid+graph`'s MRR is one question, whose first expected
+item slipped from rank 1 to 2. Neither of its leading items was a re-extracted session: the graph
+is re-resolved whole on every build, and the graph arm shifts with any change in its edges. So the
+rule passes. As with hostname redaction, the honest answer is "no measurable difference", and for
+the same reason: the rule rewrites a few identifying tokens in
+passages whose subject is untouched, and none of the 45 questions names a person (note 11).
+
 ### Generation, measured
 
 The same 45 questions again, this time as *answers* rather than rankings, scored 0–2 by
@@ -157,6 +178,7 @@ What each layer actually cost, on this laptop, for this corpus (1,128 sessions, 
 | **The graph** (06–08) | **131 min** of Wanda for 1,128 extractions + 85 s for the first resolve | new sessions only; resolve is 2.5 s offline after | 10.2 MB (`kg_*`, of which `kg_raw` is 4.5 MB) | `d3-force` | `/graph`, three copilot tools, evidence-backed answers to "how is X connected to Y" — and **−0.13 recall@10** when naively fused into ranking |
 | **LoRA** (09) | 52 min dataset (1,202 Wanda calls, 1.65 M tokens) + **125 min** training + ~1 min fuse | retraining, whenever the corpus moves | 0 | a whole separate Python project: `uv`, CPython 3.12, `mlx`, `mlx-lm` — plus 7.5 GB per fused model on disk | tool-call format and terseness, no knowledge, and a model that is now unshipped |
 | **Redaction** (10) | a day for the rule + a day to wire and backfill | ~0 — it is in the write path, so `npm run ingest` is the sweep; the guard is 1.2 s | 0 | — | the corpus can be shown to anyone: 1,496 leaks → 0, a pre-push gate that exits 1, and Star's own 29 logs finally in the index |
+| **Name redaction** (11) | ~37 min of Wanda for the survey, a human reading 2,463 candidates, two approval gates, a ~26 min backfill (20 of it re-extracting 80 sessions), and a git history rewrite | ~4 s per sync for the report and the guard; a new name needs triage | 0 (and the `VACUUM` removed 246 free pages) | — | 427 listed-name leaks → 0 on every surface, including the file's bytes, the box, the knowledge history and a recreated public repo; a warning for the next unknown name |
 
 `data/star.db` went from 12 MB to 119 MB across the roadmap, and **80 of those megabytes are one
 table** (65.7 MB today: the redaction rebuild set vec0's `chunk_size` to 256, which cost nothing
@@ -255,6 +277,10 @@ npm run lab:kg-merges [-- --sample 20 --seed 7 | --outcome lexical | --node "LM 
 npm run lab:kg-resolve   # the resolver's unit test on made-up sessions with a fake embedder (pure)
 npm run lab:redact   # the redaction rule: every survey false positive, each private suffix and its
                      #   subdomain mode, the email ordering cases, the IP cases, and idempotence (pure)
+npm run lab:redact-people   # the people rule on made-up names: grammar, handles, word-guards,
+                     #   Kam kept, emails first, every compilePeople refusal, idempotence (pure)
+npm run redact -- --people-files <paths>   # listed names (by id) + unlisted candidates in files on
+                     #   disk; exit 1 on a listed hit. Run it over staged files before a commit
 npm run redact:report   # the dry run over every text column and the on-disk sources: each rule with
                      #   before/after prose, rows per column, and the `unclassified` domains to triage
 npm run redact:check    # the guard. Silent and 0 when clean; exits 1 on any surviving leak
@@ -351,6 +377,7 @@ defend three "no measurable difference" results and five surprises in your own w
 ## Glossary
 
 Complete as of Session 15 — every term the eight notes use, in the order the course meets them.
+Notes 10 and 11 (the two redaction roadmaps) added their terms at the end.
 
 - **Embedding**: a fixed-length list of numbers (here 2,560 float32s) that a model assigns to a
   piece of text so that texts with similar meaning get nearby vectors. The model's output layer
@@ -630,3 +657,25 @@ Complete as of Session 15 — every term the eight notes use, in the order the c
   `sessions` → `chunks` (`text_hash`) → `vec_chunks` → `atlas_*` → `kg_raw` → `kg_*`. Some layers
   reconcile themselves by hash; the atlas is always rebuilt whole, and the enrich-owned columns have
   no hash at all, which is why `redact --stale-enriched` exists (note 10).
+- **Survey-driven deny-list**: a deny-list whose entries can't be recognised by shape, so they are
+  found first. Several independent nets (context patterns, labels, a dictionary, an LLM) propose
+  candidates, and a person approves the list. Star's people list has 65 entries out of 2,463
+  candidates. The LLM is a net, never the rule (note 11).
+- **Candidate detector (as a warning)**: a cheap, deterministic scan for name-shaped tokens that are
+  in no list. It reports `people_unclassified` and never blocks or rewrites; a *listed* name surviving
+  (`people_leaks`) is what blocks the push. Tuned for precision, because a warning that always fires
+  gets ignored (note 11).
+- **Grammar-aware pseudonymisation**: replacing a name with a role that fits the sentence: "a
+  tester" on first mention and "the tester" after, "another tester" when two share a role, "two
+  testers" for a list, the slug `tester` inside a path or `@handle`. Idempotent because
+  `compilePeople` refuses a role that contains a listed name (note 11).
+- **Word-guard**: a listed name that is also an ordinary word ("Will", "May", "Mark") matches only
+  capitalised and never in a calendar, verb or noun context (note 11).
+- **Free-page residue**: the bytes of deleted or rewritten rows that SQLite leaves in free pages
+  (with `secure_delete` off). A row-level check passes while the file still holds the text, and
+  `.backup` ships it. `VACUUM` removes it; a word-bounded byte-grep with `dbstat` page attribution
+  proves it (note 11).
+- **History rewrite**: rewriting every commit that holds the text (`git filter-repo`) so the
+  repository no longer serves it. It changes every descendant SHA, and it can't recall copies made
+  before it: other clones, forks, a forge's unreachable objects, event archives, or a model trained
+  on the old text (note 11).

@@ -109,6 +109,8 @@ walkthrough prompt for a fresh Claude session:
 | [07](docs/lab/07-entity-resolution.md) | canonical keys, union-find, blocking, embedding merges and their guards, judging precision |
 | [08](docs/lab/08-graphrag.md) | 1-hop entity expansion, evidence-backed graph tools, and why naive fusion hurts ranking |
 | [09](docs/lab/09-lora.md) | LoRA, paraphrase augmentation, RAFT, the holdout, the four-arm eval, fusing and shipping |
+| [10](docs/lab/10-redaction.md) | suppression vs redaction vs pseudonymisation, deny-lists, write-path seams, the invalidation cascade |
+| [11](docs/lab/11-name-redaction.md) | a survey-built deny-list for names, the detector as a warning, grammar-aware roles, free-page residue, history rewrites |
 
 [`docs/lab/README.md`](docs/lab/README.md) is the index: the lab commands, how to study, a full
 glossary, and **The arc** — every technique compared side by side with what it cost and what the
@@ -183,7 +185,11 @@ If the numbers differ, run `ingest`.
    `.planning/sessions/*.md` sources keep their real names and are never rewritten; the DB is the
    artifact that ships, so re-ingesting *is* the sweep. `npm run redact:check` is the same scan read
    as a guard, and `npm run sync` runs it immediately before `push:db` — a leak skips the push. Full
-   write-up: `docs/lab/10-redaction.md`.
+   write-up: `docs/lab/10-redaction.md`. **People's names** (everyone's but Kam's) go through the same
+   seams as a fourth stage: each listed person becomes a role ("a tester", then "the tester"), from a
+   gitignored list that a five-net survey proposed and Kam approved. A listed name blocks the push
+   (`push-db.sh` checks its own snapshot too), and an unknown name-shaped word only warns. Write-up:
+   `docs/lab/11-name-redaction.md`.
 7. **The app** reads the DB directly via server components (`src/lib/queries.ts`). Search goes
    through `src/lib/search.ts`, which runs BM25 over `chunks_fts` and a KNN over `vec_chunks`, fuses
    them with reciprocal-rank fusion and groups the chunks back to their sessions, projects and
