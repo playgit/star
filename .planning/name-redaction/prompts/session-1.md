@@ -24,7 +24,7 @@ Roadmap: `.planning/name-redaction/`. Read first:
 **Name hygiene applies from the first minute (PLAN §4).**
 - Never write a real name into a committed file, this session's summary, `TRACKER.md`, a commit message or script stdout; use placeholders and counts.
 - Names go only into the gitignored `data/people-survey/` and `config/redact-people.local.json`.
-- `knowledge/` holds an **uncommitted** `/build-knowledge` run that contains names: leave it exactly as found and never stage it.
+- `knowledge/` as committed in `119c1ce` contains names (internal remote only, not `origin`): don't edit it, don't commit to it, and don't run `/build-knowledge` (S4 scrubs it).
 - Stage explicit paths only; never `git add -A`, `git commit -a` or `git stash`.
 
 ## Objective
@@ -62,7 +62,7 @@ Find every candidate personal name on every surface Star can reach, and give Kam
      - hits in *identifier* columns get their own section: slugs, paths, `canonical_key`, `alias_key`, `chunks.section`
    - `atlas_clusters` and `kg_*`
    - the on-disk session sources, including any not yet ingested
-   - `knowledge/**`, including the uncommitted run
+   - `knowledge/**`, as committed in `119c1ce`
    - `help_content/**` and `config/kg-overrides.json`
    - **every tracked file, and every blob, path and commit message in git history** (`git rev-list --all`)
    - flag the tracked `lab/lora/results/*` specifically

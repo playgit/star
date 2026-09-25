@@ -36,9 +36,11 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 - [ ] **Human gate 2 (S2):** Kam approves the before/after wording.
 - [ ] **Human gate 3 (S5):** Kam says yes to the internal force-push, then again right before the GitHub
       repo is deleted and recreated.
-- [ ] **`knowledge/` holds an uncommitted `/build-knowledge` run that contains names.** It stays unstaged
-      until S4 scrubs it. Stage explicit paths only, and never `git stash`.
-- [ ] **Nothing is pushed to `origin` before S5.** It is 6 commits behind local `main` today.
+- [ ] **The `/build-knowledge` run that contains names is committed** (`119c1ce`, 2026-09-22) and on the
+      internal remote, not `origin`. S5's rewrite covers it. Until S4 scrubs it: no `/build-knowledge`
+      run and no `knowledge/` edits or commits. Stage explicit paths only, and never `git stash`.
+- [ ] **The box's checkout at `~/_Dev/star` may hold `119c1ce`** if a deploy pulled it. S5 step 7 cleans it.
+- [ ] **Nothing is pushed to `origin` before S5.** It was 8 commits behind local `main` on 2026-09-25.
 - [ ] **Environment for S1 and S3:** Wanda must be reachable (VPN). S3 also needs LM Studio on :1235.
 - [ ] **Known, unshipped exception:** the LoRA lab's `lab/lora/data`, adapters, `export/` and the fused
       `star-copilot-4b` were built from unredacted data. Revisit before any of it is published or

@@ -57,7 +57,11 @@ silently.
 - A design review (2026-09-22) found 13 further issues, all placed in sessions below.
 - **This PLAN wins wherever the three disagree.** §3 lists every divergence.
 
-### Facts verified during planning (HEAD `22ed5ec`, 2026-09-21/22)
+### Facts verified during planning (HEAD `22ed5ec`, 2026-09-21/22; re-checked at `119c1ce`, 2026-09-25)
+
+The pre-flight on 2026-09-25 found no code change since `22ed5ec`, so every `file:line` below still
+holds. It found `knowledge/` committed (below), and it rebuilt `better-sqlite3` after Homebrew's `node`
+was relinked to `node@24`.
 
 **Seams that already call `redactText`:**
 - `scripts/ingest.ts`:
@@ -106,8 +110,10 @@ silently.
 - **FTS sweep gap:** `sessions_fts` and `projects_fts` are rebuilt only by ingest (or enrich), never by
   `--sweep`. A swept row keeps its old tokens there. `chunks_fts` is rebuilt whole by `embed` on any
   change.
-- **Uncommitted names in `knowledge/`:** it holds an **uncommitted** `/build-knowledge` run (20
-  modified, 2 new files) that contains names. `/session` commits "all changes" by default.
+- **Names committed in `knowledge/`:** the `/build-knowledge` run that contains names (20 modified,
+  2 new files) was uncommitted at scaffold time, then **committed in `119c1ce` (2026-09-22) and pushed
+  to the internal remote**, not to `origin`. S5's rewrite covers it. What is left to prevent is a new
+  `/build-knowledge` run (fresh names) and any push to `origin` before S5.
 
 **Star indexes itself:**
 - `skipEntries` is `[".obsidian"]`. There is 1 project row, and its 30 tracked `.planning/sessions/*.md`
@@ -116,9 +122,10 @@ silently.
 - Star's session logs and commit messages reach the DB and the public remote.
 
 **Git and remotes:**
-- 59 commits (root `4500316`, 2026-07-04). Three touch `knowledge/`: `72bc974`, `b5371f5` and
-  `57b4f17`.
-- `origin` (public github.com, 0 forks, 0 PRs, `main` unprotected) is 6 commits behind local `main`.
+- 59 commits at planning (root `4500316`, 2026-07-04). Four touch `knowledge/`: `72bc974`, `b5371f5`,
+  `57b4f17` and `119c1ce` (the committed names run).
+- `origin` (public github.com, 0 forks, 0 PRs, `main` unprotected) is 8 commits behind local `main`
+  (re-checked 2026-09-25; `devserver/main` = `119c1ce`).
 - `devserver` and `RUNA` share one URL on the internal **GitHub Enterprise** host. `gh` is not logged in
   there, so its branch protection is unknown.
 - `git-filter-repo` is installed, with `--file-info-callback`.
@@ -312,7 +319,7 @@ The list is gitignored, local only, and never committed or printed.
 | Eval rule (fixed now) | **Pass** when no paired interval for `hybrid` or `hybrid+graph` (recall@5, recall@10, MRR) against `pre-names` lies **entirely below 0**. A fail stops S6, with no re-tuning. `pre-names` runs **on S3's snapshot**, just before the backfill. | The baseline sits right next to the change, so new sessions landing between S1 and S6 don't blur it. Question vectors are cached, so it runs offline. |
 | Live probes | Run inside the container or on the local dev server, **never** as `GET ?q=<name>` through the box's gateway. Copilot probes are judged on the **tool-result JSON**. | Gateway access logs would record the name. The copilot's answer echoes the question. |
 | Name hygiene | No real name in any committed file, session log, TRACKER entry, commit message or script output; counts only | Star indexes its own `.planning/sessions/`, and `origin` is public. Names live only in gitignored `data/people-survey/` and the list. |
-| Staging | **Stage explicit paths only.** `knowledge/` stays out of every commit until S4. **Never `git stash`.** **Nothing goes to `origin` before S5.** | The uncommitted `/build-knowledge` run holds names. `refs/stash` blocks filter-repo and keeps old objects alive. |
+| Staging | **Stage explicit paths only.** **No `/build-knowledge` run and no further `knowledge/` commits until S4.** **Never `git stash`.** **Nothing goes to `origin` before S5.** | The `/build-knowledge` run that holds names is already committed (`119c1ce`, internal remote only), so what is left to prevent is a new run writing fresh names and an early push to the public `origin`. `refs/stash` blocks filter-repo and keeps old objects alive. |
 | Learning note | `docs/lab/11-name-redaction.md`, written in S6 | Repo convention. The techniques: survey-driven deny-lists versus shape rules, candidate detectors as warnings, grammar-aware pseudonymisation, free-page residue, history rewriting and what it cannot recall. |
 
 No open decisions remain. A session that finds a genuinely new fork stops with ⛔ `Needs decision:`.
@@ -355,8 +362,8 @@ doesn't settle and cannot ask, mark the row ⛔ with `Needs decision: <question 
   - S2 onwards: `npm run redact -- --people-files $(git diff --cached --name-only)`.
 
   It must report 0.
-- `knowledge/` holds an uncommitted `/build-knowledge` run with names, so it stays unstaged until S4
-  scrubs it.
+- `knowledge/` as committed in `119c1ce` holds names. Until S4 scrubs it, don't run `/build-knowledge`,
+  and don't edit or commit anything under `knowledge/`.
 - Never run `git stash`, and push nothing to `origin` before S5.
 
 **Environment:**
@@ -412,7 +419,7 @@ and a draft list to decide from. **No data is written**: not the DB, not `knowle
      `alias_key`, `chunks.section`
    - `atlas_clusters` and `kg_*`
    - the on-disk session sources, including any not yet ingested
-   - `knowledge/**`, including the uncommitted run
+   - `knowledge/**`, as committed in `119c1ce`
    - `help_content/**` and `config/kg-overrides.json`
    - **every tracked file, and every blob, path and commit message in Star's git history**, via
      `git rev-list --all`
@@ -442,7 +449,7 @@ and a draft list to decide from. **No data is written**: not the DB, not `knowle
 - No writes to `data/star.db`, and no edits to `knowledge/`, `src/`, any seam, `redact.ts`,
   `sync-data.sh` or `push-db.sh`.
 - Don't run `ingest`, `sync`, `embed` or `enrich`.
-- No real name in anything committed. Stage explicit paths; `knowledge/` stays unstaged.
+- No real name in anything committed. Stage explicit paths; no `/build-knowledge`, no `knowledge/` edits.
 
 **Verification gate:**
 - `data/people-survey/report.md` and `candidates.json` exist, and every candidate row has nets,
@@ -609,7 +616,7 @@ create prose (`/build-knowledge`, `/wrapup`) are told not to name people.
 
 **Do:**
 1. **`knowledge/**/*.md`:**
-   - Start from the uncommitted run, which is kept.
+   - Start from HEAD's `knowledge/` (the run committed in `119c1ce`), which is kept.
    - Rewrite by hand, by role, every file that names a person. This is **not** a blind regex; it should
      read naturally.
    - `npm run redact -- --people-files knowledge/` must report 0 listed names, and every candidate

@@ -28,7 +28,7 @@ The checked-in knowledge base reads naturally with no names, and the two writers
 ## Do
 
 1. **`knowledge/**/*.md`:**
-   - Start from the uncommitted run already in the working tree, and keep it.
+   - Start from HEAD's `knowledge/` (the run committed in `119c1ce`), and keep it.
    - Rewrite **by hand, by role**, every file that names a person, so it reads naturally. This is **not** a blind regex; use the approved roles.
    - `npm run redact -- --people-files knowledge/` must report 0 listed names, with every candidate triaged or a false positive.
 2. **`.claude/skills/build-knowledge/SKILL.md`:**

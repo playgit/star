@@ -22,7 +22,7 @@ Roadmap: `.planning/name-redaction/`. Read first:
 
 **Name hygiene (PLAN §4):**
 - No real name in any committed file, the summary, `TRACKER.md` or a commit message.
-- Stage explicit paths. `knowledge/` stays unstaged. No `git stash`.
+- Stage explicit paths. No `knowledge/` edits and no `/build-knowledge` (S4 scrubs it). No `git stash`.
 
 ## Objective
 
