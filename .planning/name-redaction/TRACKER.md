@@ -20,7 +20,7 @@
 | 2 | The engine, the lab and the wording report | ✅ | `src/lib/redact-people.ts`, `scripts/lib/redactor.ts`, `scripts/lib/people-report.ts`, `lab:redact-people`, `scripts/redact.ts`, `scripts/push-db.sh`, `data/people-survey/wording-report.md` (local) | lab:redact-people 108/108, lab:redact 125/125, lab:kg-norm 49/49; tsc+lint clean; redact:check exit 0 (as before); star.db md5 unchanged; push-db guard blocks an injected hostname; hygiene 0; gate 2 approved 2026-09-25 | Wording approved as is. List amended: p13 +nickname, p15 +surname, p22/p51 +lowercase handle, notPerson +2. `people_leaks=427`, `people_unclassified=0` |
 | 3 | Seams, backfill, guard, push | ✅ | seams in `ingest`/`knowledge-sync`/`enrich`/`atlas`/`extract-graph`/`norm`, `peopleRuleOrExit`, guard (`TARGETS` + `IDENT_ALLOWLIST`, FTS probe, sweep→FTS rebuild), `sync-data.sh`, `push-db.sh`, `kg-overrides.json` (60 role bans), `eval/results/2026-09-25-pre-names.json` | tsc+lint clean; lab:redact 125/125, lab:redact-people 108/108, lab:kg-norm 61/61; guard tests 19/19 on scratch copies; `leaks=0`, `people_leaks=0`, `people_unclassified=4`; check exit 0; byte-grep 0 (5+-char names, see PLAN §3); ingest idempotent; `pending=0`; 14/14 graph self-checks, nodes +0.31%, edges +0.28%, 0 role nodes; push:db exit 0 | Backfill ~26 min, 20 of it graph:extract (80 sessions). New sessions kept landing during the run; Kam said not to chase them |
 | 4 | Knowledge at source, skills and the `/wrapup` release | ✅ | `knowledge/**`, build-knowledge skill, planning 1.7.0, `.dockerignore`, `CLAUDE.md` | `--people-files` over knowledge/, help_content/ and the hostname PLAN: 0 listed, 0 unclassified; knowledge:push exit 0 (guard on its snapshot); redact:check exit 0; tsc+lint clean; cc-star-skills validate passes, `planning--v1.7.0` and `main` = `b3729b1` on `origin` and `GITLAB` | Only 2 lines in 1 brief still named people; the knowledge-sync seam had already written the same wording to the DB (embed: nothing to do) |
-| 5 | History rewrite | ⬜ | rewritten history, internal remote, box clone, recreated GitHub repo | | **Interactive only**: Kam's yes per push and before the GitHub delete |
+| 5 | History rewrite | ✅ | rewritten history (66 commits, 44 new SHAs, HEAD `c46f3d4`), internal remote, box clone, recreated GitHub repo | proof PASS on the rewritten clone, the box (object set identical), a fresh GitHub clone and the realigned working repo: in-scope leaks 0, out-of-scope people hits = gate 1's 3 paths exactly, 0 names in messages and paths, trees identical outside `knowledge/`, HEAD tree identical; lab:redact 125/125, lab:redact-people 108/108 on the clone's copies; internal `main` = `c46f3d4`; site 200 | Messages: full rule, trailers exempt (Kam). 10 blobs and 5 messages changed. Mirror and scratch clones deleted after all four passed |
 | 6 | Proof on every surface, eval, docs | ⬜ | `data/people-survey/proof.md` (local), `eval/results/*-post-names.json`, `docs/lab/11-name-redaction.md` | | Eval rule fixed in PLAN §3 |
 
 Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
@@ -41,25 +41,33 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
 - [x] **Human gate 2 (S2), approved by Kam 2026-09-25:** the wording as built (PLAN §3 "Wording (gate 2)"), plus four list
       amendments (p13 nickname, p15 surname, p22/p51 lowercase handles, 2 acronyms `notPerson`). Declined: adding the
       four people named only in one source file's un-ingested section (0 DB rows); S3's ingest seam leaves them.
-- [ ] **Human gate 3 (S5):** Kam says yes to the internal force-push, then again right before the GitHub
-      repo is deleted and recreated.
-- [ ] **The `/build-knowledge` run that contains names is committed** (`119c1ce`, 2026-09-22) and on the
+- [x] **Human gate 3 (S5), 2026-09-25:** Kam said yes to the internal force-push, and again right before
+      the GitHub repo was deleted and recreated.
+- [x] **The `/build-knowledge` run that contains names is committed** (`119c1ce`, 2026-09-22) and on the
       internal remote, not `origin`. S5's rewrite covers it. Until S4 scrubs it: no `/build-knowledge`
       run and no `knowledge/` edits or commits. Stage explicit paths only, and never `git stash`.
       **S4 (2026-09-25):** HEAD's `knowledge/` is scrubbed and `/build-knowledge` now carries the rule and a
       self-check, so it may run again. The names remain in history until S5.
-- [ ] **The box's checkout at `~/_Dev/star` may hold `119c1ce`** if a deploy pulled it. S5 step 7 cleans it.
-- [ ] **Nothing is pushed to `origin` before S5.** It was 8 commits behind local `main` on 2026-09-25.
+      **S5 (2026-09-25):** history rewritten; that commit is now `4a08f40`, with its names redacted.
+- [x] **The box's checkout at `~/_Dev/star` may hold `119c1ce`** if a deploy pulled it. It didn't (it was at
+      `42800b4`). S5 reset it to the rewritten `main` and gc'd it; its object store is identical to the proven clone's.
+- [x] **Nothing is pushed to `origin` before S5.** Held. S5 recreated `origin` from the rewritten history.
 - [x] **Environment for S1 and S3:** Wanda must be reachable (VPN). S3 also needs LM Studio on :1235.
 - [ ] **`people_unclassified=4` after S3** (0 at gate 2): name-shaped candidates in sessions that landed during
       and after S3. They warn only. S6 step 6 records them as an open item (count only), not a block.
 - [ ] **Known, unshipped exception:** the LoRA lab's `lab/lora/data`, adapters, `export/` and the fused
       `star-copilot-4b` were built from unredacted data. Revisit before any of it is published or
       shipped; never point `COPILOT_MODEL` at the fused model.
-- [ ] **After S5, three things stay outside our reach:**
-  - The internal GitHub Enterprise keeps old SHAs until a site admin runs gc.
-  - GH Archive and the events API keep old commit messages.
-  - Every other clone of Star must re-clone.
+- [ ] **After S5, these stay outside our reach (recorded, not claimed away):**
+  - The internal GitHub Enterprise keeps the old SHAs (the names commit was `119c1ce`) until a site admin runs gc.
+  - GH Archive and the events API keep the old commit messages. No message held a name; 5 held hostnames.
+  - Every other clone of Star must re-clone. `refs/remotes/*` here and on the box already point at the new history.
+  - **The commit SHAs quoted in session logs, this tracker and PLAN.md from before S5 are stale** for the 44
+    rewritten commits (#23 onwards; the first 22 keep theirs). filter-repo rewrote SHAs quoted in *messages*, but
+    not in files. The old → new map is in gitignored `data/people-survey/s5/commit-map.txt`. The key ones:
+    `72bc974`→`9a7834e`, `b5371f5`→`839eefa`, `57b4f17`→`9761094`, `119c1ce`→`4a08f40`, `f53da0f`→`c46f3d4`.
+- [ ] **Box leftovers from S5:** `~/star-objects.txt` (object ids) and an empty `~/star-local.patch` in the box's
+      home directory. Both are harmless and hold no names; remove them in S6 if convenient.
 - [x] **The hostname roadmap's owed VACUUM** (`.planning/hostname-redaction/TRACKER.md`) is closed by S3's
       VACUUM (freelist 0). Ticked there on 2026-09-25.
 
@@ -209,3 +217,51 @@ Legend: ⬜ Not started · 🟡 In progress · ✅ Done · ⛔ Blocked
   clean tree, so the release order was commit → tag → push rather than validate → tag → commit.
 - **Runtime:** opus / high (interactive).
 
+### Session 5 — History rewrite (2026-09-25) ✅
+
+- **Preconditions:** the tree was clean, with no stash and no tags.
+  - Old `main` was `f53da0f` (66 commits). The internal remote was at `119c1ce`, `origin` at `1569893`, and the box at `42800b4`.
+  - The box had 0 local changes, no TLS compose edit, and stale `ORIG_HEAD`/`FETCH_HEAD`.
+- **Rewrite** (on a `--no-local` clone):
+  - A tsx helper precomputed the rule for 93 in-scope blobs. 10 changed: 2 person hits and 12 hostname hits.
+    HEAD's 46 `knowledge/` blobs were already clean.
+  - 0 paths needed renaming.
+  - Messages: the full rule would have changed 63 of 66, all through the `Co-Authored-By` trailer's vendor
+    domain. **Kam chose the full rule with trailers exempt:** 5 messages changed (hostnames only), with 0 names.
+  - `git filter-repo --prune-empty never --prune-degenerate never` with Python callbacks that look up the
+    precomputed maps. 10 blob swaps and 5 message swaps were applied, and 66 commits kept.
+  - The first 22 commits keep their SHAs.
+- **Proof** (`data/people-survey/s5/proof.ts`, local), over every object in the store:
+  - 0 unreachable objects.
+  - In-scope leaks (people + hosts) 0. Stage 4 alone on the raw text: 0.
+  - Out-of-scope people hits sit at exactly gate 1's 3 accepted paths.
+  - 0 names in messages. 0 messages the rule would still change. 0 names in 282 paths.
+  - Commit by commit: identical parents, authors, committers and dates, and identical trees outside `knowledge/`.
+    Messages differ only as the rule and filter-repo's SHA remap predict.
+  - HEAD's tree is byte-identical to the old HEAD's.
+  - The control run on the old mirror fails 5 checks, so the instrument discriminates.
+  - Labs: 125/125 and 108/108 on the clone's copies.
+- **Internal remote:** `gh` has no login on the GHE host, so protection could not be read (401). The
+  `--force-with-lease=main:119c1ce` push was accepted (forced update), and `main` is now `c46f3d4`.
+- **Box:** the auto-mode classifier blocked the ssh write until Kam allowed it.
+  - Steps: an empty patch saved, fetch, `reset --hard origin/main`, `ORIG_HEAD`/`FETCH_HEAD` removed, reflog
+    expired, gc.
+  - Its 1,249-object store equals the proven clone's. 0 loose objects, and the site answers 200.
+  - The container was not rebuilt (that is S6's deploy). `.dockerignore` is the only build file that differs.
+- **GitHub:**
+  - Kam granted `delete_repo`. The repo was deleted and recreated public with the recorded settings: empty
+    description, homepage and topics; issues, projects and wiki on; discussions off.
+  - `main` was pushed over HTTPS (no GitHub SSH key here).
+  - A fresh clone passes the full proof, with an identical object set.
+- **Working repo:** reset to the rewritten `main`, and all three remotes fetched (`refs/remotes/*` = `c46f3d4`).
+  `ORIG_HEAD`/`FETCH_HEAD` removed, reflog expired, gc. The proof passes, with an identical object set.
+- **Deleted** after all four passed: the mirror, the rewrite clone and the GitHub scratch clone. The old → new
+  SHA map is kept in gitignored `data/people-survey/s5/commit-map.txt`.
+- **Deviations** (PLAN §3 amended):
+  - Trailers are exempt from the message rule.
+  - `--prune-empty never`.
+  - The proof's stage-4-alone and SHA-remap refinements.
+  - Box and GitHub proven by object-set identity with the proven clone rather than a names-on-stdin grep.
+  - The 🟡 mark was never written, because a tracked edit would have broken the clean-tree precondition and been
+    lost in the reset. The row went straight to ✅ in this commit.
+- **Runtime:** opus / max (interactive).
