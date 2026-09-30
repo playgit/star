@@ -20,7 +20,8 @@ npm run knowledge:sync   # load knowledge/**/*.md (briefs/overview/themes/FAQ) i
 npm run knowledge:stale  # which project briefs have fallen behind the sessions (--json)
 npm run knowledge:push   # knowledge:sync && embed && push:db — the /build-knowledge finisher
 npm run embed      # chunk + embed pending chunks via Wanda (resumable; --plan / --dry-run / --limit N /
-                   #   --kind K [--ref ID] / --force / --rebuild)
+                   #   --kind K [--ref ID] / --force / --rebuild / --local: LM Studio's stand-in fills the
+                   #   chunks with no vector, tagged local:<key>, and the next Wanda run re-embeds them)
 npm run atlas      # the /atlas map: card vectors → exact kNN → UMAP → k-means++ → LLM cluster names
                    #   (seeded; ~4 s + labels; --cluster-space hd / --clusters N / --seed N / --labels none /
                    #   --level chunks / --relabel). Rewrites atlas_* tables: experiment on a scratch STAR_DB_PATH
@@ -49,6 +50,8 @@ npm run lab:cosine # learning lab (docs/lab/): cosine by hand vs sqlite-vec; the
 npm run lab:chunks # learning lab: chunk counts, splits, storage maths (offline, read-only)
 npm run lab:quant  # learning lab: float32 vs int8 vs binary (+ rescoring) on scratch vec0 copies (read-only)
 npm run lab:mrl    # learning lab: Matryoshka truncation 1024/512/256/128 — recall, score drift, size
+npm run lab:embed-parity # learning lab: LM Studio's Qwen3-Embedding GGUF vs the stored Wanda vectors — cos,
+                   #   same top 10, speed (--sample N / --all / --model KEY / --write P for the eval). lms load first
 npm run lab:kg-norm # graph name keys, verifyQuote, the privacy screen, validateExtraction (pure, no DB)
 npm run lab:kg-resolve # the resolver on made-up sessions with a fake embedder (pure, no DB)
 npm run lab:kg-merges  # read the last graph:build back: every merge, --sample 20, --outcome lexical, --node NAME
@@ -111,7 +114,7 @@ before name redaction, so the weights can reproduce people's names that the DB n
 `npm run sync` (`scripts/sync-data.sh`) is the only thing you normally run, and
 `~/Desktop/Star.command` is a **symlink to `scripts/star-command.sh`** — a thin Finder wrapper
 around that same script, so edit it in the repo, never on the Desktop. The pipeline is smarter
-than the raw chain in six ways worth knowing:
+than the raw chain in seven ways worth knowing:
 
 - **It only starts LM Studio when there is something to enrich.** ingest runs first, then it
   counts `enriched_at IS NULL` rows across sessions+projects; zero means the 26B model is never
@@ -123,23 +126,37 @@ than the raw chain in six ways worth knowing:
   It also prints a nudge when project briefs have fallen behind (`npm run knowledge:stale`) —
   regenerating them is a Claude job (`/build-knowledge`), so the script only ever reports.
 - **It only calls Wanda when chunks are pending, and never lets Wanda block the push.** Step 4
-  runs `embed --plan` (reconcile, no network) and reads its `pending=<n>` line; zero prints
-  `[4/6] Nothing to embed` and skips. Otherwise it checks `<endpoint>/models` with the key
-  (`curl -H @-`, so the key never reaches `ps`) and runs `embed`; unreachable → WARN
-  "Wanda not reachable (VPN?)", the chunks stay pending, the push happens anyway, and a
-  closing nudge says embeddings are behind. A failed `--plan` also warns and pushes. Only a
-  missing key stops the sync.
-- **It re-maps the atlas only when embed ran** (or when `atlas_points` is empty). Unchanged vectors
-  would give the same map; changed clusters are renamed through the copilot's chat endpoint and
-  unchanged ones keep their names. A failed atlas warns and the previous map ships.
+  runs `embed --plan` (reconcile, no network) and reads its `unembedded=` / `local=` / `pending=<n>`
+  lines; zero pending prints `[4/7] Nothing to embed` and skips. Otherwise it checks
+  `<endpoint>/models` with the key (`curl -H @-`, so the key never reaches `ps`) and runs `embed`.
+  Unreachable (HTTP 000) → **it falls back to LM Studio**:
+  - `embed --local` fills only the chunks with no vector, through `embeddings.local` (the
+    Qwen3-Embedding-4B Q8_0 GGUF), each tagged `local:<key>` in `chunks.embed_model`.
+  - It loads the model with `-c 8192 --ttl 900` if it isn't loaded, and afterwards unloads it (and
+    stops the server if step 4 started it) unless `STAR_UNLOAD=0`.
+  - The next sync that reaches Wanda counts the tagged chunks as pending and re-embeds them (the
+    heal), so the shipped index returns to one runtime.
+
+  Any failure along the way only warns and leaves the chunks pending, with a closing nudge. A bad key
+  (any other HTTP code) or a failed `--plan` also warns and pushes. Only a missing key stops the sync.
+- **It re-maps the atlas only when a Wanda embed ran** (or when `atlas_points` is empty). Unchanged
+  vectors would give the same map; changed clusters are renamed through the copilot's chat endpoint
+  and unchanged ones keep their names. A failed atlas warns and the previous map ships. A local embed
+  leaves the map alone, since Wanda names the clusters; the heal run re-maps it.
 - **Step 5 extracts and builds the graph only when there's reason to.** Pending = sessions without
   a `kg_raw` row for `extract-graph.ts`'s current `PROMPT_VERSION` (read out of the script with a
-  `node -e` regex, so the two never drift); zero prints `[5/6] Nothing to extract`. Otherwise it
+  `node -e` regex, so the two never drift); zero prints `[5/7] Nothing to extract`. Otherwise it
   pings Wanda the same way step 4 does and runs `graph:extract`, or WARNs "Wanda unreachable -
   graph extraction skipped" and leaves `kg_raw` as it was. `graph:build` then runs only when the
   graph is stale (`meta.kg_built_at` older than `meta.last_ingest` or `meta.last_knowledge_sync`,
   or extraction just ran) — with `--no-embed-merge` when Wanda didn't answer, so a build never
   blocks on the network either.
+- **It only pushes when the devserver answers.** The box is behind the same VPN as Wanda, so step 7
+  first runs `ssh -o BatchMode=yes -o ConnectTimeout=8 devserver true`, which takes under a second
+  either way. Off the VPN it skips the push with a WARN and a closing "NOT pushed" nudge, still tears
+  LM Studio down, and exits 0. A push that fails once started exits 1 after the teardown, like a
+  blocked one. Before 2026-09-29 an off-VPN push died under `set -e`, before the teardown, and left
+  the enrich model in RAM.
 
 ## Architecture in one breath
 
@@ -285,8 +302,10 @@ the model resolves names without a tool round.
   sha256 of the text), so an unchanged corpus costs zero requests, and "Nothing to embed." is
   the normal answer, not a bug.
 - **The `--plan` gate contract**: `npm run embed -- --plan` reconciles the `chunks` table (it
-  writes; no network) and prints `endpoint=<url>` and, last, `pending=<n>`. `sync-data.sh` parses
-  both lines, so keep their format. `--dry-run` is the one that writes nothing.
+  writes; no network) and prints `endpoint=<url>`, `unembedded=<n>` (no vector), `local=<n>` (a
+  `local:` vector awaiting Wanda) and, last, `pending=<n>` (what a Wanda run takes: both).
+  `sync-data.sh` parses them by prefix, so keep their format. `--dry-run` is the one that writes
+  nothing; it labels the local chunks a Wanda run would take back `heal`.
 - **`EMBED_SECTIONS` changes the index, not a query.** It narrows which *session* sections get
   chunked (`card,summary,decisions,next,changes`; projects and knowledge are unaffected), and the
   reconcile deletes chunks and vectors for the dropped ones. Unset it and they re-embed (~2 min for
@@ -309,6 +328,22 @@ the model resolves names without a tool round.
   Same model at a narrower width → vectors are kept (Matryoshka-truncated). Model change or
   widening → the table is recreated and everything re-embeds. An *empty* `vec_chunks` at the wrong
   width is simply recreated.
+- **The local embedder is a measured stand-in, never a second index.**
+  - LM Studio can't serve an MLX embedding model. Its MLX engine declares `"domains": ["llm"]`, and
+    the Domain Type override is GGUF-only, so `mlx-community/Qwen3-Embedding-4B-mxfp8` loads as a
+    chat model.
+  - `embeddings.local` is the official `Qwen/Qwen3-Embedding-4B-GGUF` Q8_0 (LM Studio key
+    `text-embedding-qwen3-embedding-4b`). Its header carries `qwen3.pooling_type = 3` (last) and
+    `add_eos_token = true`, Wanda's recipe, so it needs no flags.
+  - Measured 2026-09-29 (`docs/lab/05`, "A second runtime"): median cos 0.9997 against the stored
+    Wanda vectors. An all-local index passes the eval gate only at the edge: hybrid recall@5 −0.01
+    [−0.02, +0.00].
+  - So it may only fill gaps in the index of the model its `standsInFor` names. `embed.ts` refuses
+    anything else, and refuses `--local` with `--rebuild` or `--force`. Every vector it makes is
+    tagged `local:` and healed by the next Wanda run.
+  - Re-run `npm run lab:embed-parity`, and the `--all --write` + eval pair, before changing the
+    GGUF or its quantisation, or trusting a new LM Studio llama.cpp runtime.
+  - The container never uses it: it can't reach the laptop, and it embeds every query with Wanda.
 - **vec0 metadata can't be NULL** ("Expected integer for INTEGER metadata column project_id,
   received NULL"). Knowledge docs about no single project (overview, themes, FAQ) are stored with
   `project_id = 0` in `vec_chunks`; `chunks.project_id` keeps the NULL. No project has id 0, so a

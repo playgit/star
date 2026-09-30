@@ -9,14 +9,22 @@
  * Vectors are never rebuilt wholesale: the reconcile is the rebuild. A changed chunk loses its
  * vector and becomes pending, and a vanished one is deleted.
  *
- * Usage: npm run embed [-- --plan | --dry-run] [--limit N] [--kind K [--ref ID]] [--force] [--rebuild]
- *   --plan      reconcile, print the summary and a last line `pending=<n>`, exit. No network:
- *               scripts/sync-data.sh gates its Wanda step on that line.
+ * --local is the offline fallback: the same model served by LM Studio (`embeddings.local` in
+ * config/portfolio.json), measured against Wanda in docs/lab/05. It only fills chunks that have no
+ * vector at all, and tags each one `local:<key>` in chunks.embed_model while meta.embed_model keeps
+ * the primary's name. The next primary run treats those tagged chunks as pending again (the heal),
+ * so the index returns to one runtime once Wanda answers.
+ *
+ * Usage: npm run embed [-- --plan | --dry-run] [--limit N] [--kind K [--ref ID]] [--force] [--rebuild] [--local]
+ *   --plan      reconcile, print the summary and the lines `endpoint=`, `unembedded=` (no vector),
+ *               `local=` (a local vector awaiting the primary) and, last, `pending=<n>`. No network:
+ *               scripts/sync-data.sh gates its Wanda step on those lines.
  *   --dry-run   write nothing; show what the reconcile would do and the first 20 pending chunks
  *   --limit N   embed at most N chunks this run
  *   --kind K    only session | project | knowledge chunks; --ref ID narrows that to one parent row
  *   --force     re-embed the chunks in scope even when their vectors are current
  *   --rebuild   recreate vec_chunks after an EMBED_MODEL / EMBED_DIMS / schema change
+ *   --local     embed the chunks without a vector through embeddings.local instead of Wanda
  * Env: EMBED_URL EMBED_MODEL EMBED_API_KEY EMBED_DIMS EMBED_BATCH EMBED_CONCURRENCY EMBED_SECTIONS
  */
 import { loadLocalEnv } from "./lib/env";
@@ -31,14 +39,14 @@ import {
   type SessionSection,
 } from "../src/lib/chunking";
 import { embedBatch, LlmHttpError, pool, tidyError, withRetry } from "../src/lib/llm/client";
-import { getEmbedConfig } from "../src/lib/llm/config";
+import { getEmbedConfig, getLocalEmbedConfig } from "../src/lib/llm/config";
 import { fromBlob, toBlob, truncateAndNormalise } from "../src/lib/llm/embed";
 
 loadLocalEnv();
 
 // --- arguments --------------------------------------------------------------------------------
 const USAGE =
-  "Usage: npm run embed [-- --plan | --dry-run] [--limit N] [--kind session|project|knowledge [--ref ID]] [--force] [--rebuild]";
+  "Usage: npm run embed [-- --plan | --dry-run] [--limit N] [--kind session|project|knowledge [--ref ID]] [--force] [--rebuild] [--local]";
 
 function fail(message: string): never {
   console.error(message);
@@ -46,7 +54,7 @@ function fail(message: string): never {
 }
 
 function parseArgs(argv: string[]) {
-  const opts = { plan: false, dryRun: false, force: false, rebuild: false, limit: Infinity, scope: {} as ChunkScope };
+  const opts = { plan: false, dryRun: false, force: false, rebuild: false, local: false, limit: Infinity, scope: {} as ChunkScope };
   const int = (flag: string, v: string | undefined) => {
     const n = Number(v);
     if (!Number.isSafeInteger(n) || n < 1) fail(`${flag} needs a positive integer, got "${v ?? ""}"\n${USAGE}`);
@@ -58,6 +66,7 @@ function parseArgs(argv: string[]) {
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--force") opts.force = true;
     else if (a === "--rebuild") opts.rebuild = true;
+    else if (a === "--local") opts.local = true;
     else if (a === "--limit") opts.limit = int(a, argv[++i]);
     else if (a === "--ref") opts.scope.ref = int(a, argv[++i]);
     else if (a === "--kind") {
@@ -72,6 +81,9 @@ function parseArgs(argv: string[]) {
   if (opts.scope.ref !== undefined && !opts.scope.kind) fail("--ref needs --kind: ids repeat across sessions, projects and knowledge.");
   if (opts.plan && opts.dryRun) fail("Pick one of --plan and --dry-run.");
   if (opts.rebuild && (opts.plan || opts.dryRun)) fail("--rebuild changes the vector table, so it can't be combined with --plan or --dry-run.");
+  if (opts.local && (opts.rebuild || opts.force)) {
+    fail("--local only fills chunks that have no vector, so it can't be combined with --rebuild or --force (docs/lab/05).");
+  }
   return opts;
 }
 
@@ -83,7 +95,25 @@ try {
   fail((e as Error).message);
 }
 
-const cfg = getEmbedConfig();
+const primary = getEmbedConfig();
+const local = opts.local ? getLocalEmbedConfig() : null;
+if (opts.local && !local) {
+  fail("--local needs an embeddings.local block in config/portfolio.json: the LM Studio model that stands in for Wanda (docs/lab/05).");
+}
+if (local && local.standsInFor !== primary.endpoint.model) {
+  fail(
+    `embeddings.local stands in for "${local.standsInFor || "(unset)"}", but the embeddings model is ${primary.endpoint.model}. ` +
+      "A local model may only fill gaps in the index of the model it was measured against (docs/lab/05)."
+  );
+}
+const cfg = local ?? primary;
+/** What the index is, as meta.embed_model names it. A local run fills gaps in the primary's index, so it is the primary's name either way. */
+const indexModel = primary.endpoint.model;
+/** Marks a vector the local model made (chunks.embed_model = "local:<key>"). A primary run re-embeds those: the heal. */
+const LOCAL_TAG = "local:";
+const IS_LOCAL = `embed_model LIKE '${LOCAL_TAG}%'`;
+/** Which runtime made each vector, written per chunk. */
+const provenance = local ? `${LOCAL_TAG}${local.endpoint.model}` : primary.endpoint.model;
 const host = (() => {
   try {
     return new URL(cfg.endpoint.baseUrl).host;
@@ -91,7 +121,7 @@ const host = (() => {
     return cfg.endpoint.baseUrl || "(no URL)";
   }
 })();
-const ep = { ...cfg.endpoint, label: host };
+const ep = { ...cfg.endpoint, label: local ? "LM Studio" : host };
 const db = getDb();
 if (!vecAvailable()) {
   fail(
@@ -148,7 +178,7 @@ function putVector(r: VecRow, v: Float32Array) {
  * old vectors are unusable, so they go and every chunk becomes pending.
  */
 function rebuildVecTable(indexedModel: string | null, oldDims: number | null) {
-  const sameModel = !indexedModel || indexedModel === ep.model;
+  const sameModel = !indexedModel || indexedModel === indexModel;
   const keep = sameModel && oldDims !== null && oldDims >= cfg.dims;
   const kept = new Map<number, Float32Array>();
   if (keep) {
@@ -176,13 +206,13 @@ function rebuildVecTable(indexedModel: string | null, oldDims: number | null) {
       }
     }
     setMeta("vec_dims", String(cfg.dims));
-    setMeta("embed_model", ep.model); // the table is now this model's, whatever was kept
+    setMeta("embed_model", indexModel); // the table is now this model's, whatever was kept
   })();
   const how = keep
     ? oldDims === cfg.dims
       ? "kept every vector"
       : `kept every vector, truncated ${oldDims} → ${cfg.dims} dims`
-    : `old vectors unusable (${sameModel ? `${oldDims ?? "?"} → ${cfg.dims} dims can't be widened` : `model ${indexedModel} → ${ep.model}`})`;
+    : `old vectors unusable (${sameModel ? `${oldDims ?? "?"} → ${cfg.dims} dims can't be widened` : `model ${indexedModel} → ${indexModel}`})`;
   console.log(`Rebuilt vec_chunks at ${cfg.dims} dims: ${how}; ${fmt(restored)} restored, ${fmt(reset)} now pending.`);
 }
 
@@ -193,6 +223,7 @@ interface ChunkRow extends VecRow {
   token_est: number;
   date: string | null;
   embedded_at: string | null;
+  embed_model: string | null;
 }
 
 interface Reconcile {
@@ -227,7 +258,7 @@ function planReconcile(scope: ChunkScope): Reconcile {
   const where = scopeWhere(scope);
   const existing = db
     .prepare(
-      `SELECT id, kind, ref_id, project_id, section, seq, is_card, text_hash, token_est, date, embedded_at
+      `SELECT id, kind, ref_id, project_id, section, seq, is_card, text_hash, token_est, date, embedded_at, embed_model
        FROM chunks ${where.sql}`
     )
     .all(...where.params) as ChunkRow[];
@@ -355,7 +386,7 @@ async function embedPending(todo: TodoRow[], nativeDims: number) {
   const store = db.transaction((rows: TodoRow[], vectors: Float32Array[]) => {
     let n = 0;
     rows.forEach((r, i) => {
-      if (markDone.run(ep.model, r.id, r.text_hash).changes === 1) {
+      if (markDone.run(provenance, r.id, r.text_hash).changes === 1) {
         putVector(r, vectors[i]);
         n++;
       }
@@ -465,8 +496,12 @@ async function ping(): Promise<number> {
   } catch (e) {
     const msg = (e as Error).message;
     const status = e instanceof LlmHttpError ? e.status : 0;
-    const hint =
-      status === 401 || status === 403
+    const hint = local
+      ? status >= 400 && status < 500
+        ? `LM Studio won't embed with "${ep.model}": check the key with lms ls. It must be a GGUF whose Domain Type is ` +
+          "Text Embedding (My Models → ⚙); an MLX build can't be one, because LM Studio's MLX engine only runs chat models."
+        : `Is LM Studio up with the model loaded? lms server start --port 1235, then: lms load ${ep.model} -c 8192 -y`
+      : status === 401 || status === 403
         ? "Check COPILOT_API_KEY (or EMBED_API_KEY) in .env.local."
         : status === 404
           ? `Check the model name (${ep.model}) and URL (${ep.baseUrl}).`
@@ -495,7 +530,7 @@ async function main() {
     dims = cfg.dims;
   }
   const mismatch = [
-    indexedModel && indexedModel !== ep.model ? `the vectors are from ${indexedModel}, but the config says ${ep.model}` : "",
+    indexedModel && indexedModel !== indexModel ? `the vectors are from ${indexedModel}, but the config says ${indexModel}` : "",
     dims !== null && dims !== cfg.dims ? `vec_chunks holds ${dims}-d vectors, but EMBED_DIMS/config says ${cfg.dims}` : "",
   ].filter(Boolean);
   if (opts.rebuild) rebuildVecTable(indexedModel, dims);
@@ -513,13 +548,16 @@ async function main() {
   if (opts.dryRun) {
     console.log("Dry run: nothing is written.");
     console.log(summaryLine(rec) + scopeNote);
-    const queued = [...rec.unchanged, ...rec.redated.map((r) => r.row)].filter((r) => opts.force || r.embedded_at === null);
+    const isLocal = (r: ChunkRow) => !!r.embed_model?.startsWith(LOCAL_TAG);
+    const queued = [...rec.unchanged, ...rec.redated.map((r) => r.row)].filter(
+      (r) => opts.force || r.embedded_at === null || (!local && isLocal(r))
+    );
     const firstLine = db.prepare(`SELECT substr(text, 1, instr(text, char(10)) - 1) AS header FROM chunks WHERE id = ?`);
     const pending = [
       ...rec.inserts.map((s) => ({ label: "new", c: s, header: () => s.text.split("\n")[0], tokens: tokenEstimate(s.text) })),
       ...rec.updates.map(({ spec }) => ({ label: "changed", c: spec, header: () => spec.text.split("\n")[0], tokens: tokenEstimate(spec.text) })),
       ...queued.map((r) => ({
-        label: opts.force ? "forced" : "pending",
+        label: opts.force ? "forced" : r.embedded_at === null ? "pending" : "heal",
         c: r,
         header: () => (firstLine.get(r.id) as { header: string }).header,
         tokens: r.token_est,
@@ -546,16 +584,25 @@ async function main() {
   }
   console.log(summaryLine(rec) + scopeNote);
 
-  // 3. What is left to embed?
-  const pendingWhere = scopeWhere(opts.scope, opts.force ? [] : ["embedded_at IS NULL"]);
+  // 3. What is left to embed? A local run only fills chunks with no vector. A primary run also
+  // takes back the ones the local model made, so the index returns to one runtime (the heal).
+  const pendingWhere = scopeWhere(opts.scope, opts.force ? [] : [local ? "embedded_at IS NULL" : `(embedded_at IS NULL OR ${IS_LOCAL})`]);
   const pendingSql = pendingWhere.sql;
   const totals = db
     .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(token_est), 0) AS tokens FROM chunks ${pendingSql}`)
     .get(...pendingWhere.params) as { n: number; tokens: number };
+  const countWhere = (cond: string) => {
+    const w = scopeWhere(opts.scope, [cond]);
+    return (db.prepare(`SELECT COUNT(*) AS n FROM chunks ${w.sql}`).get(...w.params) as { n: number }).n;
+  };
+  const localCount = countWhere(IS_LOCAL);
 
   if (opts.plan) {
-    console.log(`Pending: ${fmt(totals.n)} chunk(s), ~${fmt(totals.tokens)} tokens → ${ep.model} @ ${ep.label}`);
+    const healing = !local && !opts.force && localCount ? ` (${fmt(localCount)} of them made locally, back to ${indexModel})` : "";
+    console.log(`Pending: ${fmt(totals.n)} chunk(s), ~${fmt(totals.tokens)} tokens → ${ep.model} @ ${ep.label}${healing}`);
     console.log(`endpoint=${ep.baseUrl}`);
+    console.log(`unembedded=${countWhere("embedded_at IS NULL")}`);
+    console.log(`local=${localCount}`);
     console.log(`pending=${totals.n}`);
     return;
   }
@@ -570,7 +617,8 @@ async function main() {
        ORDER BY id ${Number.isFinite(opts.limit) ? `LIMIT ${opts.limit}` : ""}`
     )
     .all(...pendingWhere.params) as TodoRow[];
-  console.log(`To embed: ${fmt(todo.length)} (of ${fmt(totals.n)} pending${opts.force ? ", --force" : ""})`);
+  const healNote = !local && !opts.force && localCount ? `, ${fmt(localCount)} of them made locally` : "";
+  console.log(`To embed: ${fmt(todo.length)} (of ${fmt(totals.n)} pending${opts.force ? ", --force" : ""}${healNote})`);
 
   // 4. Embed.
   const nativeDims = await ping();
@@ -578,13 +626,15 @@ async function main() {
   const { done } = await embedPending(todo, nativeDims);
 
   // 5. Record what the index is, and check it adds up.
-  setMeta("embed_model", ep.model);
+  setMeta("embed_model", indexModel);
   setMeta("vec_dims", String(tableDims() ?? cfg.dims));
   if (done > 0) setMeta("last_embed", new Date().toISOString().replace("T", " ").slice(0, 19));
   const vectors = vecCount();
   const embedded = embeddedCount();
   const left = (db.prepare(`SELECT COUNT(*) AS n FROM chunks WHERE embedded_at IS NULL`).get() as { n: number }).n;
-  if (vectors === embedded) console.log(`Index: ${fmt(vectors)} vectors = ${fmt(embedded)} embedded chunks; ${fmt(left)} pending.`);
+  const madeLocally = (db.prepare(`SELECT COUNT(*) AS n FROM chunks WHERE ${IS_LOCAL}`).get() as { n: number }).n;
+  const localNote = madeLocally ? ` (${fmt(madeLocally)} made locally; the next run that reaches ${indexModel} re-embeds them)` : "";
+  if (vectors === embedded) console.log(`Index: ${fmt(vectors)} vectors = ${fmt(embedded)} embedded chunks${localNote}; ${fmt(left)} pending.`);
   else console.error(`!! Index out of step: ${fmt(vectors)} vectors vs ${fmt(embedded)} chunks marked embedded. Re-run npm run embed -- --rebuild.`);
 }
 

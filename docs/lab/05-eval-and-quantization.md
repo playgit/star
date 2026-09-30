@@ -4,7 +4,9 @@
 > `npm run eval` (`scripts/eval-retrieval.ts`), `npm run lab:quant` (`scripts/lab/quantization.ts`) and
 > `npm run lab:mrl` (`scripts/lab/mrl-truncation.ts`). The first `npm run eval` embeds the 45 questions
 > through Wanda (VPN, and `COPILOT_API_KEY` in `.env.local`) and caches them in `eval/.cache/`. After
-> that, all three run offline in a few seconds.
+> that, all three run offline in a few seconds. A fourth, `npm run lab:embed-parity`
+> (`scripts/lab/embed-parity.ts`, added 2026-09-29), needs no VPN but does need LM Studio with the
+> Qwen3-Embedding GGUF loaded.
 
 ## What & why
 
@@ -173,6 +175,84 @@ numbers (1/61, 2/61) assume k = 60. Session 12's eval adds a graph list and re-t
 > plain `npm run eval` measures what `/search` runs. The table above reproduces with
 > `--rrf-k 60 --weights 1,1`.
 
+### A second runtime: the same model on the laptop (2026-09-29)
+
+Wanda is reachable only on the VPN, so an offline `npm run sync` used to leave new chunks without
+vectors. The fallback, `npm run embed -- --local`, embeds them with the same model served by LM
+Studio: the official `Qwen/Qwen3-Embedding-4B-GGUF` at Q8_0. `sync-data.sh` step 4 runs it when
+Wanda doesn't answer. The box still embeds every *query* with Wanda, so a local vector is only useful
+if it can stand in for Wanda's: a query from one runtime is scored against documents from the other.
+
+There are three ways the two could differ:
+
+- **Weights.** Q8_0 stores each block of 32 weights as int8 with one fp16 scale, while Wanda serves
+  the model at full precision. This quantises the *model*, not the stored vectors as above: rounding
+  noise spread through 36 layers.
+- **Pooling.** Qwen3-Embedding's vector is the last token's hidden state, and that token must be
+  `<|endoftext|>`. The GGUF's own header says so (`qwen3.pooling_type = 3`, which means last, and
+  `tokenizer.ggml.add_eos_token = true`), and llama.cpp reads it. Mean pooling or a missing EOS would
+  make it a different function, not a noisier one.
+- **The text.** `queryText` adds the instruct prefix before the request, so both runtimes see the
+  same string.
+
+It has to be a GGUF. The MLX build (`mlx-community/Qwen3-Embedding-4B-mxfp8`) is the same model, but
+LM Studio's MLX engine only runs chat models (`"domains": ["llm"]`), and only a GGUF can be switched
+to "Text Embedding".
+
+**The rule, fixed before the first run** (`npm run lab:embed-parity`):
+
+- **Gate A: is it the same function?** On a stratified sample of 300 chunks plus the 20 longest, the
+  median cos(local, Wanda) for the same text must be at least 0.99, and the longest chunks must embed
+  without an error. Rounding noise stays well above that line; a pooling or tokenisation mistake
+  lands far below it. If Gate A fails, stop there.
+- **Gate B: does retrieval notice?** On a scratch copy, swap *every* stored vector for its local
+  twin (`--all --write`), then run the eval with Wanda's cached question vectors. That is the box's
+  situation at 100% local vectors, against the few percent an offline sync makes. It passes when, for
+  `semantic` and `hybrid`, no paired 95% interval for recall@5, recall@10 or MRR lies entirely below 0.
+- If Q8_0 fails either gate, re-measure the F16 build (8 GB) with `--model`. If that fails too, the
+  gap isn't quantisation, and the fallback is not wired.
+
+**Results (2026-09-29).** `text-embedding-qwen3-embedding-4b` (the Q8_0 GGUF, in LM Studio's
+llama.cpp runtime, loaded with `-c 8192`) was measured against the 6,458 Wanda vectors in `star.db`.
+
+- **Gate A passes, by a wide margin.**
+  - Over all 6,458 chunks, cos(local, Wanda) has median 0.9997, p1 0.9995 and min 0.9971 (one
+    short session card). Every section's median is 0.9997.
+  - That puts 1 − cos at about 3×10⁻⁴, half the drift Wanda shows against itself between runs (up
+    to 6×10⁻⁴, which is why `data/kg-embed-cache.sqlite` exists).
+  - The 20 longest chunks (749 est. tokens) embed without error.
+  - The question vectors agree as closely (median 0.9997, min 0.9995). A local query keeps 0.998 of
+    a Wanda query's top 10.
+- **Gate B passes, at the edge.** With every vector swapped for its local twin, the index keeps
+  0.987 of Wanda's top 10: between the two int8 rows above. The eval
+  (`eval/results/2026-09-29-local-embed-{base,swap}.json`):
+
+  | System | recall@5 | recall@10 | MRR |
+  |---|---|---|---|
+  | `semantic` | · [+0.00, +0.00] | · [+0.00, +0.00] | · [+0.00, +0.00] |
+  | `hybrid` | −0.01 [−0.02, +0.00] | · [+0.00, +0.00] | −0.01 [−0.03, +0.00] |
+
+  - Semantic doesn't change on a single question.
+  - Hybrid changes on two, each by one step. On q02, one of three answers slips from the top 5 to
+    the top 10. On q40, the first answer drops from #1 to #2, a near tie between two project cards.
+    Semantic's item order for q40's top four is unchanged, but a few chunks beneath it swapped
+    places, and at RRF k = 10 with vectors weighted 3, that is enough to reorder a near tie.
+    (`hybrid+graph` gains on one question and loses a rank on three.)
+  - Both hybrid intervals touch 0 from below. When one question moves and every other difference is
+    exactly 0, about 36% of the 2,000 resamples miss that question, which pins the upper bound at 0.
+  - So this set can't tell the two indexes apart, and the direction is slightly down. That is an
+    honest boundary, not "no difference".
+- **Speed.** About 3.6 chunks/s, or ~1,040 est. tokens/s, in requests of 32 sent one at a time. The
+  281 chunks tonight's offline sync left took 74 s. The whole corpus would take ~31 min; Wanda does
+  it in ~2.
+
+**Fallback, then heal.** A local vector is a stand-in, not a replacement. `chunks.embed_model` tags it
+`local:<key>` while `meta.embed_model` stays `qwen3-embedding-4b`, and the next sync that reaches
+Wanda re-embeds exactly those chunks. That is what makes the edge result above acceptable: Gate B
+measured 100% local vectors, while a real offline sync makes a few percent (281 of 6,739 tonight)
+until Wanda answers again. The index goes back to one runtime, and the eval keeps measuring what
+ships.
+
 ## Predict
 
 Answer these before running anything.
@@ -223,6 +303,18 @@ Answer these before running anything.
    - Compute by hand what `'unit'` scaling makes of a component of 0.013, the median |x|, then what
      per-vector scaling makes of it.
    - Edit `RESCORE_DEPTHS` to `[10, 20]`. How few binary candidates can the rescore get by with?
+6. **A second runtime.** Load the GGUF (`lms load <key> -c 8192 -y`, where `lms ls` shows the key)
+   and run `npm run lab:embed-parity`.
+   - Which section agrees least with Wanda? Are its chunks the long ones or the short ones?
+   - Predict the "local query" row before you read it. A question is one sentence: does a small
+     change in its vector matter more or less than the same change in a 700-token chunk's vector?
+   - Then take it end to end on a scratch copy, with every vector local:
+
+     ```bash
+     S=$(mktemp -d)
+     npm run lab:embed-parity -- --all --write $S/local.db
+     STAR_DB_PATH=$S/local.db npm run eval -- --no-save --compare eval/results/2026-09-29-local-embed-base.json
+     ```
 
 ## Quiz
 
@@ -264,6 +356,24 @@ Answer these before running anything.
    shifts, which breaks the calibration the tooltips quote. The container would also need
    `EMBED_DIMS` kept in step, or its queries fail over to keyword search. The 48 MB saved doesn't
    matter at today's size, and if it ever does, int8 saves more at almost no loss.</details>
+7. The MLX build of Qwen3-Embedding-4B has the same weights as the GGUF. Why couldn't LM Studio use
+   it as the embedder?
+   <details><summary>Answer</summary>The limit is the engine, not the weights. Embedding means
+   running the network once and pooling a hidden state (here the last token's) instead of sampling
+   the next token. LM Studio implements that only in its llama.cpp engine, which reads GGUF; its MLX
+   engine declares `"domains": ["llm"]` and only generates. The "Domain Type" override that turns a
+   model into a text-embedding model exists only for GGUF, so the MLX download loads as a chat model.
+   Serving it would take a runtime of its own, such as a small mlx-lm server that does the
+   last-token pooling itself.</details>
+8. Gate B says the eval can't tell an all-local index from Wanda's. Why does the fallback still tag
+   its vectors and hand them back to Wanda at the next sync?
+   <details><summary>Answer</summary>"Can't tell apart with 45 questions" is not "the same": an
+   interval that doesn't sit below zero is the absence of evidence of a loss, at this set's
+   resolution. Healing costs Wanda a few seconds per offline sync, and it keeps three things true.
+   The index that ships stays one runtime, so the eval keeps measuring what users get. A later
+   change to either side (a new GGUF, a llama.cpp update, another precision on Wanda) can't drift
+   the mix unnoticed. And `meta.embed_model` stays an honest description of every vector in the
+   table.</details>
 
 ## Read
 
@@ -290,9 +400,12 @@ Paste this into a fresh Claude session:
 > `eval/questions.example.jsonl` for the format), `scripts/lib/eval-set.ts` (`loadQuestionSet`,
 > `questionVectors`, `scoreRanking`), `scripts/eval-retrieval.ts` (the four systems, the two scopes,
 > `bootstrap`, `compare`), `scripts/lab/quantization.ts`, `scripts/lab/mrl-truncation.ts`,
-> `scripts/lib/vec-lab.ts`, and `truncateAndNormalise` in `src/lib/llm/embed.ts`. Walk me through it
-> one concept at a time: how the question set and its expected items were built; hit@k, recall@k and
-> MRR; why there is a sessions-only scope; the paired bootstrap interval; why RRF let a lone VEC #1
-> lose on q10; int8 scaling per vector against `'unit'`; binary quantisation and rescoring;
-> Matryoshka truncation; and why `EMBED_DIMS` stayed at 2,560. Ask me to predict before you reveal,
-> show the exact code, and quiz me at the end. Don't change any files.
+> `scripts/lib/vec-lab.ts`, `truncateAndNormalise` in `src/lib/llm/embed.ts`,
+> `scripts/lab/embed-parity.ts`, `getLocalEmbedConfig` in `src/lib/llm/config.ts`, and the `--local`
+> path in `scripts/embed.ts`. Walk me through it one concept at a time: how the question set and its
+> expected items were built; hit@k, recall@k and MRR; why there is a sessions-only scope; the paired
+> bootstrap interval; why RRF let a lone VEC #1 lose on q10; int8 scaling per vector against
+> `'unit'`; binary quantisation and rescoring; Matryoshka truncation; why `EMBED_DIMS` stayed at
+> 2,560; and the second runtime: model quantisation against vector quantisation, last-token pooling
+> and the EOS token, the two pre-registered gates, and why the local vectors are healed. Ask me to
+> predict before you reveal, show the exact code, and quiz me at the end. Don't change any files.

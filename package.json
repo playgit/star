@@ -32,6 +32,7 @@
     "lab:chunks": "tsx scripts/lab/chunk-stats.ts",
     "lab:quant": "tsx scripts/lab/quantization.ts",
     "lab:mrl": "tsx scripts/lab/mrl-truncation.ts",
+    "lab:embed-parity": "tsx scripts/lab/embed-parity.ts",
     "lab:kg-norm": "tsx scripts/lab/kg-norm-check.ts",
     "lab:redact": "tsx scripts/lab/redact-check.ts",
     "lab:redact-people": "tsx scripts/lab/redact-people-check.ts",

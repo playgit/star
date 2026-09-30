@@ -4,11 +4,11 @@
 #   1 ingest          scan new/changed *.md into SQLite            (no LLM needed)
 #   2 enrich          LLM pass via LM Studio      — SKIPPED when nothing is pending
 #   3 knowledge:sync  load knowledge/**/*.md into the DB
-#   4 embed           chunk + embed via Wanda     — SKIPPED when nothing is pending
-#     atlas           re-map the portfolio (UMAP + k-means + labels) — only after embed ran
+#   4 embed           chunk + embed via Wanda (LM Studio when Wanda is out of reach) — SKIPPED when nothing is pending
+#     atlas           re-map the portfolio (UMAP + k-means + labels) — only after a Wanda embed ran
 #   5 graph           extract entities + build kg_* tables — SKIPPED when nothing is pending/stale
 #   6 redact:check    the privacy guard — a private hostname here STOPS the push
-#   7 push:db         rsync the enriched star.db to the devserver + reload
+#   7 push:db         rsync the enriched star.db to the devserver + reload — SKIPPED when it is out of reach
 #
 # Two entry points, one implementation: `npm run sync` from a terminal, or
 # double-click ~/Desktop/Star.command (-> scripts/star-command.sh, which just
@@ -23,9 +23,12 @@
 # Wanda (embeddings, and step 5's graph extraction) is only reachable on the VPN,
 # so both steps degrade instead of failing: `embed --plan` (no network) says how
 # many chunks are pending, and step 5 counts sessions without a current kg_raw row
-# the same way; when Wanda doesn't answer we warn, leave the work pending and push
-# anyway. Search and the graph on the box keep working; the new text is just
-# keyword-only (or graph-less) until the next sync.
+# the same way. When Wanda doesn't answer, step 4 embeds the chunks that have no
+# vector through LM Studio's copy of the same model (`embeddings.local`, measured
+# against Wanda in docs/lab/05) and tags them local:<key>; the next sync that
+# reaches Wanda re-embeds exactly those. Step 5 leaves its work pending, and the
+# new text is graph-less until the next sync. The devserver sits behind the same
+# VPN, so step 7 asks before pushing and, off it, skips the push and says so.
 #
 # Step 6 is the one gate that is NOT allowed to degrade. Every write path redacts
 # (.planning/hostname-redaction PLAN §2), so a leak in the DB means a seam was
@@ -51,6 +54,8 @@ SCAN_ROOTS="$(node -p "require('./${CONFIG}').roots.map(r=>r.path).join(' ')")"
 LMS_BASE="$(node -p "require('./${CONFIG}').lmstudio.baseUrl")"   # .../v1
 LMS_ORIGIN="${LMS_BASE%/v1}"
 MODEL="$(node -p "require('./${CONFIG}').lmstudio.model || ''")"
+# Step 4's stand-in for Wanda: the LM Studio key of the same embedding model (empty = no fallback).
+LOCAL_EMBED_MODEL="$(node -p "require('./${CONFIG}').embeddings?.local?.model || ''")"
 
 # Did WE cause LM Studio's RAM use? Drives the default of the teardown prompt.
 SERVER_STARTED_BY_US=0
@@ -60,11 +65,19 @@ ENRICH_RAN=0
 # fresh vectors hang off it); EMBED_BEHIND says why chunks were left without vectors.
 EMBED_RAN=0
 EMBED_BEHIND=""
+# The local fallback: EMBED_LOCAL_RAN=1 once `embed --local` has run; EMBED_LOCAL_NOTE counts the
+# chunks whose vectors LM Studio made, for the closing nudge.
+EMBED_LOCAL_RAN=0
+EMBED_LOCAL_NOTE=0
 # Step 5: set when graph:build's embedding-merge count moved, so the closing nudge can say so.
 MERGES_CHANGED=""
 # Step 6: set when the redaction guard refused the push, so the run still tears LM Studio
 # down and then exits non-zero at the very end.
 PUSH_BLOCKED=0
+# Step 7: SKIPPED = the devserver was out of reach (off the VPN, a normal state: exit 0 with a
+# nudge); FAILED = push:db itself failed (exit 1, after the teardown).
+PUSH_SKIPPED=0
+PUSH_FAILED=0
 
 # Count on-disk session files (canonical location: each project's
 # .planning/sessions/). *.local.md are credentials and never ingested.
@@ -88,6 +101,28 @@ pending_count() {
           + (SELECT COUNT(*) FROM projects WHERE enriched_at IS NULL);" 2>/dev/null || echo 0
 }
 lms_up() { curl -sf --max-time 3 "${LMS_ORIGIN}/v1/models" >/dev/null 2>&1; }
+# Bring LM Studio's server up if it isn't answering. Returns 1 (reason on stderr) rather than
+# exiting: step 2 can't go on without it, but step 4's fallback can.
+# Must be :1235 — OrbStack owns :1234 and answers with 404s that look like a broken LM Studio.
+ensure_lms_server() {
+  if lms_up; then return 0; fi
+  echo "> LM Studio not answering at ${LMS_ORIGIN} - starting it ..."
+  command -v lms >/dev/null 2>&1 \
+    || { echo "X 'lms' CLI not on PATH. Start it by hand: lms server start --port 1235" >&2; return 1; }
+  lms server start --port "${LMS_ORIGIN##*:}" \
+    || { echo "X could not start LM Studio (try: lms server start --port 1235)" >&2; return 1; }
+  SERVER_STARTED_BY_US=1
+  for _ in $(seq 1 20); do lms_up && break; sleep 1; done
+  lms_up || { echo "X LM Studio still not answering at ${LMS_ORIGIN}" >&2; return 1; }
+}
+# "<state> <type>" of one model, e.g. "loaded embeddings" or "not-loaded llm"; empty when LM Studio
+# doesn't list it. /v1/models lists *downloaded* models, so only /api/v0/models knows what is
+# resident (and whether a model is a chat or an embedding model).
+lms_model() {
+  curl -sf --max-time 5 "${LMS_ORIGIN}/api/v0/models" \
+    | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const m=JSON.parse(s).data.find(m=>m.id===process.argv[1]);console.log(m?m.state+' '+m.type:'')}catch{console.log('')}})" \
+      "$1" 2>/dev/null || true
+}
 # The embeddings key, resolved the way embed.ts resolves it: real env first, then
 # .env.local (util.parseEnv is the parser process.loadEnvFile uses), EMBED_API_KEY
 # before COPILOT_API_KEY. It only ever lands in a variable, never on screen.
@@ -101,8 +136,10 @@ embed_key() {
     process.stdout.write(pick("EMBED_API_KEY") ?? pick("COPILOT_API_KEY") ?? cfg ?? "");
   '
 }
-# Pending chunks, from embed.ts --plan's last `pending=<n>` line (0 if absent).
-plan_pending() { printf '%s\n' "$1" | sed -n 's/^pending=//p' | tail -1; }
+# One machine line of embed.ts --plan, e.g. `plan_line "$OUT" unembedded` (empty if absent).
+plan_line() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | tail -1; }
+# Pending chunks, from embed.ts --plan's last `pending=<n>` line (empty if absent).
+plan_pending() { plan_line "$1" pending; }
 
 # --- 1. Ingest ------------------------------------------------------------------
 echo "> Sessions before ingest:  $(disk_count) *.md on disk | $(db_count) rows in DB (DB >= disk: git-derived have no file)"
@@ -159,29 +196,14 @@ if [ "${PENDING}" -eq 0 ]; then
   fi
 else
   echo "> [2/7] ${PENDING} row(s) need enriching - bringing LM Studio up ..."
-
-  # Must be :1235 — OrbStack owns :1234 and answers with 404s that look like a
-  # broken LM Studio.
-  if ! lms_up; then
-    echo "> LM Studio not answering at ${LMS_ORIGIN} - starting it ..."
-    command -v lms >/dev/null 2>&1 \
-      || { echo "X 'lms' CLI not on PATH. Start it by hand: lms server start --port 1235" >&2; exit 1; }
-    lms server start --port "${LMS_ORIGIN##*:}" \
-      || { echo "X could not start LM Studio (try: lms server start --port 1235)" >&2; exit 1; }
-    SERVER_STARTED_BY_US=1
-    for _ in $(seq 1 20); do lms_up && break; sleep 1; done
-    lms_up || { echo "X LM Studio still not answering at ${LMS_ORIGIN}" >&2; exit 1; }
-  fi
+  ensure_lms_server || exit 1
   echo "  OK - LM Studio up at ${LMS_ORIGIN}"
 
-  # /v1/models lists *downloaded* models, so it says nothing about what is resident.
-  # Ask /api/v0/models for the load state: firing enrich at a cold model makes every
-  # in-flight request come back as a 500 HTML error page while it JIT-loads.
+  # Ask for the load state first: firing enrich at a cold model makes every in-flight
+  # request come back as a 500 HTML error page while it JIT-loads.
   if [ -n "${MODEL}" ]; then
-    STATE="$(curl -sf --max-time 5 "${LMS_ORIGIN}/api/v0/models" \
-      | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const m=JSON.parse(s).data.find(m=>m.id===process.argv[1]);console.log(m?m.state:'')}catch{console.log('')}})" \
-        "${MODEL}" 2>/dev/null)"
-    if [ "${STATE}" = "loaded" ]; then
+    STATE="$(lms_model "${MODEL}")"
+    if [ "${STATE%% *}" = "loaded" ]; then
       echo "  OK - ${MODEL} already loaded"
     else
       echo "> Loading ${MODEL} (first run of the day takes a minute) ..."
@@ -208,21 +230,91 @@ echo "> [3/7] Syncing knowledge docs ..."
 npm run --silent knowledge:sync
 echo
 
-# --- 4. Embed (only if chunks are pending AND Wanda answers) --------------------
+# --- 4. Embed (only if chunks are pending; Wanda, or LM Studio when Wanda is out of reach)
 # `embed --plan` reconciles the chunks table against sessions/projects/knowledge
-# (bookkeeping, no network) and ends with a machine line `pending=<n>`; zero means
-# every chunk already has its vector, so Wanda is never contacted. It runs after
-# enrich and knowledge:sync on purpose: their rewrites change chunk text, and one
-# reconcile then covers them all.
+# (bookkeeping, no network) and ends with machine lines: `unembedded=<n>` (no vector at
+# all), `local=<n>` (a vector LM Studio made, waiting for Wanda) and, last, `pending=<n>`:
+# what a Wanda run takes, both kinds. Zero means every chunk already has its Wanda
+# vector, so Wanda is never contacted. It runs after enrich and knowledge:sync on
+# purpose: their rewrites change chunk text, and one reconcile then covers them all.
+
+# The fallback when Wanda is out of reach: the same model through LM Studio. It only fills
+# chunks with no vector, each tagged local:<key>, and nothing in it is fatal: any failure
+# leaves them pending, as they were before the fallback existed. It leaves LM Studio as it
+# found it - the model unloaded, and the server stopped, if this step brought them up.
+embed_locally() {
+  if [ "${UNEMBEDDED}" -eq 0 ]; then
+    echo "  ${LOCAL_VECS} chunk(s) keep their LM Studio vectors until Wanda answers."
+    EMBED_LOCAL_NOTE="${LOCAL_VECS}"
+    return 0
+  fi
+  if [ -z "${LOCAL_EMBED_MODEL}" ]; then
+    echo "  No embeddings.local in ${CONFIG} to fall back on - ${UNEMBEDDED} chunk(s) left unembedded; pushing anyway." >&2
+    EMBED_BEHIND="${UNEMBEDDED} chunk(s) left unembedded (Wanda unreachable)"
+    return 0
+  fi
+  echo "> Embedding the ${UNEMBEDDED} chunk(s) that have no vector with LM Studio instead (${LOCAL_EMBED_MODEL}) ..."
+  local server_before="${SERVER_STARTED_BY_US}" state="" loaded_here=0 after=""
+  if ! ensure_lms_server; then
+    EMBED_BEHIND="${UNEMBEDDED} chunk(s) left unembedded (Wanda unreachable, LM Studio not up)"
+    return 0
+  fi
+  state="$(lms_model "${LOCAL_EMBED_MODEL}")"
+  if [ -z "${state}" ]; then
+    echo "  WARN LM Studio has no ${LOCAL_EMBED_MODEL} (lms ls lists the keys)." >&2
+  elif [ "${state#* }" != "embeddings" ]; then
+    echo "  WARN LM Studio lists ${LOCAL_EMBED_MODEL} as '${state#* }', not as an embedding model. For a GGUF:" >&2
+    echo "       My Models -> gear -> Domain Type -> Text Embedding (an MLX build can't be switched)." >&2
+  else
+    if [ "${state%% *}" != "loaded" ]; then
+      # Load it here, never through the first request (the pool must not be what triggers a
+      # load). --ttl frees it even if this run dies before the unload below.
+      echo "> Loading ${LOCAL_EMBED_MODEL} ..."
+      if lms load "${LOCAL_EMBED_MODEL}" -c 8192 --ttl 900 -y; then loaded_here=1; fi
+    fi
+    if npm run --silent embed -- --local; then
+      EMBED_LOCAL_RAN=1
+    else
+      echo "  WARN embed --local failed (above)." >&2
+    fi
+    if [ "${loaded_here}" -eq 1 ] && [ "${STAR_UNLOAD:-}" != "0" ]; then
+      lms unload "${LOCAL_EMBED_MODEL}" >/dev/null 2>&1 || echo "  WARN lms unload ${LOCAL_EMBED_MODEL} failed." >&2
+    fi
+  fi
+  if [ "${server_before}" -eq 0 ] && [ "${SERVER_STARTED_BY_US}" -eq 1 ] && [ "${STAR_UNLOAD:-}" != "0" ]; then
+    lms server stop >/dev/null 2>&1 || true
+    SERVER_STARTED_BY_US=0
+    echo "> LM Studio server stopped (this step started it)."
+  fi
+  # Failed batches, or a model that was never there, leave chunks without a vector.
+  after="$(npm run --silent embed -- --plan 2>/dev/null || true)"
+  UNEMBEDDED="$(plan_line "${after}" unembedded)"
+  UNEMBEDDED="${UNEMBEDDED:-0}"
+  EMBED_LOCAL_NOTE="$(plan_line "${after}" local)"
+  EMBED_LOCAL_NOTE="${EMBED_LOCAL_NOTE:-0}"
+  if [ "${UNEMBEDDED}" -ne 0 ]; then
+    EMBED_BEHIND="${UNEMBEDDED} chunk(s) left unembedded (Wanda unreachable, and the LM Studio fallback didn't cover them)"
+  fi
+  return 0
+}
+
 PENDING_EMBED=0
+UNEMBEDDED=0
+LOCAL_VECS=0
 if PLAN_OUT="$(npm run --silent embed -- --plan 2>&1)"; then
   PENDING_EMBED="$(plan_pending "${PLAN_OUT}")"
   PENDING_EMBED="${PENDING_EMBED:-0}"
-  EMBED_BASE="$(printf '%s\n' "${PLAN_OUT}" | sed -n 's/^endpoint=//p' | tail -1)"
+  UNEMBEDDED="$(plan_line "${PLAN_OUT}" unembedded)"
+  UNEMBEDDED="${UNEMBEDDED:-0}"
+  LOCAL_VECS="$(plan_line "${PLAN_OUT}" local)"
+  LOCAL_VECS="${LOCAL_VECS:-0}"
+  EMBED_BASE="$(plan_line "${PLAN_OUT}" endpoint)"
   if [ "${PENDING_EMBED}" -eq 0 ]; then
     echo "> [4/7] Nothing to embed - skipping Wanda."
   else
-    echo "> [4/7] ${PENDING_EMBED} chunk(s) need embedding - checking Wanda ..."
+    HEALING=""
+    if [ "${LOCAL_VECS}" -ne 0 ]; then HEALING=" (${LOCAL_VECS} of them LM Studio vectors, back to Wanda)"; fi
+    echo "> [4/7] ${PENDING_EMBED} chunk(s) need embedding${HEALING} - checking Wanda ..."
     EMBED_KEY="$(embed_key)"
     if [ -z "${EMBED_KEY}" ]; then
       echo "X No key for the embeddings endpoint: set COPILOT_API_KEY (or EMBED_API_KEY) in .env.local." >&2
@@ -243,8 +335,8 @@ if PLAN_OUT="$(npm run --silent embed -- --plan 2>&1)"; then
       PENDING_EMBED="${PENDING_EMBED:-0}"
       [ "${PENDING_EMBED}" -eq 0 ] || EMBED_BEHIND="${PENDING_EMBED} chunk(s) still pending after the run"
     elif [ "${HTTP_CODE}" = "000" ]; then
-      echo "  WARN Wanda not reachable at ${EMBED_BASE} (VPN?) - ${PENDING_EMBED} chunk(s) left unembedded; pushing anyway." >&2
-      EMBED_BEHIND="${PENDING_EMBED} chunk(s) left unembedded (Wanda unreachable)"
+      echo "  WARN Wanda not reachable at ${EMBED_BASE} (VPN?)." >&2
+      embed_locally
     else
       echo "  WARN Wanda answered HTTP ${HTTP_CODE} at ${EMBED_BASE}/models (bad key?) - ${PENDING_EMBED} chunk(s) left unembedded; pushing anyway." >&2
       EMBED_BEHIND="${PENDING_EMBED} chunk(s) left unembedded (Wanda answered HTTP ${HTTP_CODE})"
@@ -258,18 +350,21 @@ else
   EMBED_BEHIND="embed --plan failed (see the warning above)"
 fi
 
-# --- 4b. Atlas (only when fresh vectors landed, or there is no map yet) ----------
+# --- 4b. Atlas (only when fresh Wanda vectors landed, or there is no map yet) ----
 # The map is rebuilt from the card vectors (a few seconds, seeded). Unchanged
 # vectors would give the same map, so it waits for step 4 to embed something. It
 # asks the copilot's chat endpoint (Wanda, which embed just reached) to name the
 # clusters that changed; unchanged ones keep their names. A failure only warns:
-# the previous map ships.
+# the previous map ships. A local embed doesn't count: with Wanda out of reach every
+# changed cluster would get a stand-in name, and the heal run re-maps anyway.
 ATLAS_POINTS="$(sqlite3 "${LOCAL_DB}" "SELECT COUNT(*) FROM atlas_points;" 2>/dev/null || echo 0)"
 if [ "${EMBED_RAN}" -eq 1 ] || [ "${ATLAS_POINTS:-0}" -eq 0 ]; then
   echo "> [4/7] Re-mapping the atlas ..."
   if ! npm run --silent atlas; then
     echo "  WARN atlas failed (above) - pushing the previous map." >&2
   fi
+elif [ "${EMBED_LOCAL_RAN}" -eq 1 ]; then
+  echo "> [4/7] Atlas left as it is: Wanda names its clusters. The sync that re-embeds the local chunks re-maps it."
 fi
 echo
 
@@ -394,13 +489,25 @@ fi
 echo
 
 # --- 7. Push to devserver --------------------------------------------------------
-if [ "${PUSH_BLOCKED}" -eq 0 ]; then
-  echo "> [7/7] Pushing DB to devserver ..."
-  npm run --silent push:db
-  echo
-  echo "OK Sync complete. Live at https://kampoc.gsq.internal:3050"
-else
+# The devserver sits behind the same VPN as Wanda. Off it, push:db can only fail, and a
+# bare failure here under set -e used to end the run before the nudges and the LM Studio
+# teardown. So ask first: a BatchMode ssh that runs `true` (push-db.sh's default host)
+# answers in a second on the VPN and fails in under one off it.
+devbox_up() { ssh -o BatchMode=yes -o ConnectTimeout=8 devserver true >/dev/null 2>&1; }
+if [ "${PUSH_BLOCKED}" -ne 0 ]; then
   echo "> [7/7] Skipped - see the guard above."
+elif ! devbox_up; then
+  PUSH_SKIPPED=1
+  echo "> [7/7] WARN the devserver isn't reachable (VPN?) - NOT pushed; the laptop's DB is up to date." >&2
+else
+  echo "> [7/7] Pushing DB to devserver ..."
+  if npm run --silent push:db; then
+    echo
+    echo "OK Sync complete. Live at https://kampoc.gsq.internal:3050"
+  else
+    PUSH_FAILED=1
+    echo "X [7/7] push:db failed (above) - the box still serves the previous DB." >&2
+  fi
 fi
 
 # --- Nudge: chunks left without vectors? ----------------------------------------
@@ -409,6 +516,19 @@ if [ -n "${EMBED_BEHIND}" ]; then
   echo "!  Embeddings are behind: ${EMBED_BEHIND}."
   echo "   Semantic search on the box won't see that text yet. Fix the cause above (usually: get on"
   echo "   the VPN), then re-run: npm run sync"
+fi
+
+# --- Nudge: vectors LM Studio made? ---------------------------------------------
+if [ "${EMBED_LOCAL_NOTE}" != "0" ]; then
+  echo
+  echo "!  ${EMBED_LOCAL_NOTE} chunk(s) carry vectors LM Studio made while Wanda was out of reach."
+  echo "   They are searchable; the next sync that reaches Wanda re-embeds them and re-maps the atlas."
+fi
+
+# --- Nudge: not pushed? -----------------------------------------------------------
+if [ "${PUSH_SKIPPED}" -eq 1 ]; then
+  echo
+  echo "!  NOT pushed: the devserver was out of reach. Back on the VPN, run: npm run sync"
 fi
 
 # --- Nudge: did entity resolution merge differently? ----------------------------
@@ -478,5 +598,10 @@ fi
 if [ "${PUSH_BLOCKED}" -ne 0 ]; then
   echo
   echo "X Sync incomplete: the redaction guard blocked the push (step 6)." >&2
+  exit 1
+fi
+if [ "${PUSH_FAILED}" -ne 0 ]; then
+  echo
+  echo "X Sync incomplete: push:db failed (step 7)." >&2
   exit 1
 fi

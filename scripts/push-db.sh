@@ -31,8 +31,11 @@ PEOPLE_LIST="config/redact-people.local.json"
   exit 1
 }
 
-SNAP="$(mktemp -t star-push).db"
-trap 'rm -f "$SNAP"' EXIT
+# mktemp creates the stub; the snapshot sits beside it as <stub>.db. Remove both, and any
+# sidecar the checks leave beside the snapshot, or every failed push leaves files in $TMPDIR.
+STUB="$(mktemp -t star-push)"
+SNAP="${STUB}.db"
+trap 'rm -f "$STUB" "$SNAP" "$SNAP-shm" "$SNAP-wal" "$SNAP-journal"' EXIT
 
 echo "▸ Snapshotting $LOCAL_DB (consistent copy)…"
 sqlite3 "$LOCAL_DB" ".backup '$SNAP'"

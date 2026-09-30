@@ -42,6 +42,7 @@ interface FileConfig {
     batchSize: number;
     concurrency: number;
     timeoutMs: number;
+    local: Partial<{ baseUrl: string; model: string; standsInFor: string; batchSize: number; concurrency: number }>;
   }>;
   copilot?: { baseUrl?: string };
 }
@@ -83,6 +84,34 @@ export function getEmbedConfig(): EmbedConfig {
     queryInstruct: process.env.EMBED_QUERY_INSTRUCT || DEFAULT_QUERY_INSTRUCT,
   };
   return cache;
+}
+
+export interface LocalEmbedConfig extends EmbedConfig {
+  /** The primary model whose index these vectors may fill gaps in (embed.ts refuses anything else). */
+  standsInFor: string;
+}
+
+/**
+ * The laptop's stand-in embedder, `embeddings.local` in config/portfolio.json: the primary's model
+ * served by LM Studio, which `npm run embed -- --local` (sync-data.sh step 4) uses when Wanda is out
+ * of reach. Null when the block is absent, as it always is in the container.
+ *
+ * It inherits the width, timeouts and query instruction from getEmbedConfig(), so its vectors are
+ * stored exactly like the primary's, and it never carries an API key: COPILOT_API_KEY must not go to
+ * localhost. Whether its vectors can stand in is a measurement (npm run lab:embed-parity, docs/lab/05),
+ * not something this knows.
+ */
+export function getLocalEmbedConfig(): LocalEmbedConfig | null {
+  const l = readFileConfig().embeddings?.local;
+  if (!l?.baseUrl || !l.model) return null;
+  const primary = getEmbedConfig();
+  return {
+    ...primary,
+    endpoint: { baseUrl: l.baseUrl, model: l.model },
+    batchSize: l.batchSize ?? primary.batchSize,
+    concurrency: l.concurrency ?? 1,
+    standsInFor: l.standsInFor ?? "",
+  };
 }
 
 /**
