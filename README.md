@@ -2,7 +2,8 @@
 
 A locally-hosted dashboard of everything worked on and delivered across `~/_Dev` and `~/_PRJ`.
 It ingests the `/wrapup`-style session summaries from every project's `.planning/sessions/`
-folder into SQLite, enriches them with value-language summaries via a local LLM (LM Studio),
+folder (and the `.planning/archive/<roadmap>/sessions/` folders `/archive-roadmap` retires them
+to) into SQLite, enriches them with value-language summaries via a local LLM (LM Studio),
 and presents it all as a searchable, drill-down dashboard: contribution graph, project cards,
 technology map, and per-session detail.
 
@@ -118,23 +119,28 @@ measurements say it bought (chunking alone was the biggest retrieval win; hybrid
 robustness win rather than a ranking win; graph context makes ranked retrieval *worse*;
 fine-tuning bought format and no knowledge). It ends with a whole-course walkthrough prompt.
 
-Re-run `ingest` any time — it upserts by file path, prunes sessions whose files vanished, and
-never touches LLM-enriched columns. **New session files enter the DB only via `ingest`, and only
-then can `enrich` see them — so after adding sessions the order is always `ingest` → `enrich`.**
+Re-run `ingest` any time — it upserts by file path and never touches LLM-enriched columns. It reads
+live logs (`.planning/sessions/`) and archived ones (`.planning/archive/<roadmap>/sessions/`, where
+`/archive-roadmap` moves them), follows symlinked projects, and when a log moves its row moves with it
+(same id, enrichment, chunks and graph). A row whose file has vanished is **held**, not deleted: ingest
+lists it and `npm run sync` warns, until `npm run ingest -- --prune` confirms it went on purpose.
+**New session files enter the DB only via `ingest`, and only then can `enrich` see them — so after
+adding sessions the order is always `ingest` → `enrich`.**
 
 `enrich` only processes rows with `enriched_at IS NULL`, so it is a silent no-op when everything is
 already enriched *or* when new `.md` files on disk haven't been ingested yet. An `enrich` that
 "does nothing" is almost always the latter — run `ingest` first. To check whether the DB is in
-sync with disk, compare the on-disk session count to the DB rows:
+sync with disk, compare the logs ingest read (its summary line) to the DB rows:
 
 ```bash
-# rough disk count (excludes *.local.md and the star repo itself)
-find ~/_Dev ~/_PRJ -path '*/.planning/sessions/*.md' ! -name '*.local.md' ! -path '*/star/*' | grep -v '/.obsidian/' | wc -l
-# DB rows
-node -e "console.log(require('better-sqlite3')('data/star.db',{readonly:true}).prepare('select count(*) c from sessions').get().c)"
+npm run ingest            # "session logs read: L live + A archived; … (N new, M moved); P pruned[, H HELD]"
+# DB rows = L + A + git-derived rows (no file) + held rows
+node -e "console.log(require('better-sqlite3')('data/star.db',{readonly:true}).prepare('select source, count(*) c from sessions group by source').all())"
 ```
 
-If the numbers differ, run `ingest`.
+Lost sessions (a DB built while logs were missing) come back from any snapshot that still holds
+them — an `/export` `.sqlite` or a `.backup`: `npm run restore:sessions -- --from <file>` (dry run),
+then `--apply`, then `npm run sync`.
 
 ## Configuration — `config/portfolio.json`
 
@@ -150,10 +156,12 @@ If the numbers differ, run `ingest`.
 
 ## How it works
 
-1. **`scripts/ingest.ts`** walks each root, and for every project directory:
+1. **`scripts/ingest.ts`** walks each root, and for every project directory (symlinked ones included, aliases of
+   another project skipped — `scripts/lib/session-files.ts`):
    - mines `README.md`/`CLAUDE.md` for name + description (skipping credential-ish noise),
      and manifest files (`package.json`, `pyproject.toml`, `go.mod`, Dockerfiles) for headline tech
-   - parses every `.planning/sessions/YYYY-MM-DD-*.md` with `src/lib/parse-session.ts`
+   - parses every `.planning/sessions/YYYY-MM-DD-*.md` and `.planning/archive/*/sessions/*.md` with
+     `src/lib/parse-session.ts`
      (title, date, branch, commit, Summary/Changes/Decisions/Remaining Work sections,
      `path — description` change bullets), skipping `*.local.md`
    - **redacts private hostnames, emails and IP literals** (`src/lib/redact.ts`) — between

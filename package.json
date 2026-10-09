@@ -9,6 +9,7 @@
     "lint": "eslint",
     "ingest": "tsx scripts/ingest.ts",
     "ingest:git": "tsx scripts/ingest.ts --git-sessions",
+    "restore:sessions": "tsx scripts/restore-sessions.ts",
     "enrich": "tsx scripts/enrich.ts",
     "knowledge:sync": "tsx scripts/knowledge-sync.ts",
     "knowledge:stale": "tsx scripts/knowledge-stale.ts",
@@ -38,6 +39,7 @@
     "lab:redact-people": "tsx scripts/lab/redact-people-check.ts",
     "lab:kg-merges": "tsx scripts/lab/kg-merges.ts",
     "lab:kg-resolve": "tsx scripts/lab/kg-resolve-check.ts",
+    "lab:session-moves": "tsx scripts/lab/session-moves-check.ts",
     "people:survey": "tsx scripts/people-survey.ts"
   },
   "dependencies": {

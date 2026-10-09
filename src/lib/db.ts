@@ -154,7 +154,8 @@ function initSchema(db: Database.Database) {
     resumption TEXT,
     word_count INTEGER NOT NULL DEFAULT 0,
     tech TEXT NOT NULL DEFAULT '[]',
-    -- 'wrapup' = parsed from .planning/sessions/*.md; 'git' = synthesized from commit history
+    -- 'wrapup' = parsed from .planning/sessions/*.md or .planning/archive/*/sessions/*.md;
+    -- 'git' = synthesized from commit history
     source TEXT NOT NULL DEFAULT 'wrapup',
     -- LLM-enriched fields
     headline TEXT,

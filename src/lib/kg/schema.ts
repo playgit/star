@@ -69,7 +69,8 @@ export const KG_DDL = `
   CREATE INDEX IF NOT EXISTS idx_kg_mentions_session ON kg_mentions(session_id);
 
   -- The LLM's reply per session (scripts/extract-graph.ts), checked against the session's text,
-  -- so the graph can be rebuilt without re-asking. graph:build never deletes these.
+  -- so the graph can be rebuilt without re-asking. graph:build never deletes these, but deleting
+  -- the session does (ON DELETE CASCADE), which is why ingest only prunes a session with --prune.
   CREATE TABLE IF NOT EXISTS kg_raw (
     session_id INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
     prompt_version TEXT NOT NULL,

@@ -39,6 +39,7 @@ import crypto from "crypto";
 import { execFileSync } from "child_process";
 import Database from "better-sqlite3";
 import { loadLocalEnv } from "./lib/env";
+import { projectDirs, sessionFiles } from "./lib/session-files";
 import { DB_PATH, loadVec } from "../src/lib/db";
 import { chatComplete, parseJsonReply, pool, type Endpoint } from "../src/lib/llm/client";
 import { GENERIC_LOCAL_PARTS, classifyDomain } from "../src/lib/redact";
@@ -350,29 +351,20 @@ interface PortfolioConfig {
 }
 const portfolio = JSON.parse(fs.readFileSync("config/portfolio.json", "utf8")) as PortfolioConfig;
 
-/** scripts/ingest.ts's walk: each project's `.planning/sessions/*.md`, never `*.local.md`. */
+/**
+ * scripts/ingest.ts's walk (scripts/lib/session-files.ts): each project's `.planning/sessions/*.md` and
+ * `.planning/archive/<roadmap>/sessions/*.md`, never `*.local.md`. An archived log's identifier
+ * includes its archive folder, because that folder name lands in `sessions.file_path` as well.
+ */
 function sourceDocs(ingested: Set<string>): { docs: Doc[]; uningested: string[] } {
   const docs: Doc[] = [];
   const uningested: string[] = [];
-  for (const root of portfolio.roots) {
-    if (!fs.existsSync(root.path)) continue;
-    for (const entry of fs.readdirSync(root.path, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".") || portfolio.skipEntries.includes(entry.name)) continue;
-      const dir = path.join(root.path, entry.name, ".planning", "sessions");
-      if (!fs.existsSync(dir)) continue;
-      for (const f of fs.readdirSync(dir).sort()) {
-        if (!f.endsWith(".md") || f.endsWith(".local.md")) continue;
-        const file = path.join(dir, f);
-        let text: string;
-        try {
-          text = fs.readFileSync(file, "utf8");
-        } catch {
-          continue;
-        }
-        docs.push({ surface: "sources", where: `source:${root.label}/${entry.name}/${f}`, text, ident: false });
-        docs.push({ surface: "db_ident", where: `source-path:${root.label}/${entry.name}/${f}`, text: `${entry.name}/${f}`, ident: true });
-        if (!ingested.has(file)) uningested.push(file);
-      }
+  for (const d of projectDirs(portfolio).dirs) {
+    for (const f of sessionFiles(d.path).files) {
+      const rel = `${d.slug}/${f.archive ? `${f.archive}/` : ""}${f.name}`;
+      docs.push({ surface: "sources", where: `source:${d.rootLabel}/${rel}`, text: f.content, ident: false });
+      docs.push({ surface: "db_ident", where: `source-path:${d.rootLabel}/${rel}`, text: rel, ident: true });
+      if (!ingested.has(f.path)) uningested.push(f.path);
     }
   }
   return { docs, uningested };

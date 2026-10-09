@@ -13,6 +13,7 @@ import type Database from "better-sqlite3";
 import { embedBatch, withRetry } from "../../src/lib/llm/client";
 import { getEmbedConfig } from "../../src/lib/llm/config";
 import { fromBlob, queryText, toBlob } from "../../src/lib/llm/embed";
+import { canonicalSessionPath } from "./session-files";
 
 export const QUESTIONS_FILE = path.join("eval", "questions.jsonl");
 const CACHE_FILE = path.join("eval", ".cache", "embeddings.json");
@@ -42,7 +43,13 @@ export interface QuestionSet {
   warnings: string[];
 }
 
-/** Session file → id. Files are stored relative to their scan root, so the set survives a move of the roots. */
+/**
+ * Session file → id. Files are stored relative to their scan root, so the set survives a move of the roots.
+ * A log /archive-roadmap retired is also found under the path it was written at
+ * (`x/.planning/sessions/f.md` for `x/.planning/archive/<roadmap>/sessions/f.md`), so archiving never
+ * breaks a question. An exact path always wins, and a written-at path that two rows claim resolves to
+ * neither, which leaves the question's `expect.sessions` id to decide.
+ */
 function sessionFileIndex(db: Database.Database): Map<string, number> {
   let roots: string[] = [];
   try {
@@ -52,10 +59,15 @@ function sessionFileIndex(db: Database.Database): Map<string, number> {
     /* no config: only exact file_path matches (git://…) resolve */
   }
   const out = new Map<string, number>();
-  for (const r of db.prepare(`SELECT id, file_path FROM sessions`).all() as { id: number; file_path: string }[]) {
+  const writtenAt = new Map<string, number[]>();
+  for (const r of db.prepare(`SELECT id, file_path FROM sessions ORDER BY id`).all() as { id: number; file_path: string }[]) {
     const root = roots.find((p) => r.file_path.startsWith(p));
-    out.set(root ? r.file_path.slice(root.length) : r.file_path, r.id);
+    const rel = root ? r.file_path.slice(root.length) : r.file_path;
+    out.set(rel, r.id);
+    const canon = canonicalSessionPath(rel);
+    if (canon !== rel) writtenAt.set(canon, [...(writtenAt.get(canon) ?? []), r.id]);
   }
+  for (const [rel, ids] of writtenAt) if (!out.has(rel) && ids.length === 1) out.set(rel, ids[0]);
   return out;
 }
 

@@ -1,7 +1,8 @@
 # Star — Portfolio Dashboard
 
 Locally-hosted dashboard of everything worked on across `~/_Dev` and `~/_PRJ`. Ingests
-`/wrapup`-style session summaries from each project's `.planning/sessions/` into SQLite,
+`/wrapup`-style session summaries from each project's `.planning/sessions/` (and
+`.planning/archive/<roadmap>/sessions/`, where `/archive-roadmap` retires them) into SQLite,
 enriches them with value-language copy via a local LLM (LM Studio), serves a dark-first
 Next.js UI. Read `README.md` for the full architecture and page map.
 
@@ -14,7 +15,8 @@ npm run lint       # eslint
 npx tsc --noEmit   # typecheck
 
 # the individual steps npm run sync chains, for when you want just one:
-npm run ingest     # scan + parse + load DB (deterministic, safe to re-run)
+npm run ingest     # scan + parse + load DB (deterministic, safe to re-run). Live + archived logs; a moved log
+                   #   keeps its row; a row whose file is gone is HELD, never deleted without --prune
 npm run enrich     # LLM pass via LM Studio (resumable; --force / --limit N / --sessions-only)
 npm run knowledge:sync   # load knowledge/**/*.md (briefs/overview/themes/FAQ) into the DB
 npm run knowledge:stale  # which project briefs have fallen behind the sessions (--json)
@@ -70,6 +72,12 @@ npm run redact -- --people-files <paths>  # listed names + name-shaped candidate
                    #   names); exit 1 on a listed hit. Run it over staged files and knowledge/ before a commit
 npm run lab:redact-people  # the people rule on fictional names: grammar, handles, word guards (pure, no DB)
 npm run people:survey  # the discovery survey that built the people list (--no-llm / --fetch-dict)
+
+npm run restore:sessions -- --from <snapshot.sqlite> [--apply]  # put back session rows a snapshot (an /export
+                   #   .sqlite, a .backup) holds and the DB lost, under their ids, with enrichment + kg_raw.
+                   #   Only logs still on disk; dry run by default. Run it BEFORE an ingest sees the moved logs
+npm run lab:session-moves  # which row a moved log takes over, which folders are projects (symlinks, aliases),
+                   #   which files are logs (offline, no DB; real symlinks in a temp dir)
 ```
 
 The LoRA lab is Python, not npm — `lab/lora/` is a separate `uv` project (CPython 3.12, MLX) that
@@ -276,12 +284,37 @@ the model resolves names without a tool round.
 - **`ingest` before `enrich`, always** — new session files enter the DB only via `ingest`, and
   `enrich` only touches rows with `enriched_at IS NULL`. So `enrich` silently does nothing when the
   DB is stale (new `.md` on disk, not yet ingested) or already fully enriched — it is NOT broken.
-  Check disk↔DB drift by comparing the on-disk session-file count (`*.md`, excluding `*.local.md`)
-  against `SELECT COUNT(*) FROM sessions`. `npm run sync` enforces the order and reports that
-  drift on every run, which is why it is the preferred entry point over running the steps by hand.
+  Ingest's summary line is the disk count: `session logs read: L live + A archived`, from the same
+  walk it ingests with. DB rows = those + git-derived rows (no file) + any rows it HELD. `npm run sync`
+  enforces the order and prints both on every run, which is why it is the preferred entry point
+  over running the steps by hand. (A raw `find` overcounts: it can't see skipEntries or aliases.)
+- **Archived roadmaps stay in, and a moved log keeps its row** (`scripts/lib/session-files.ts`). Before
+  2026-10-09, ingest read only `.planning/sessions/` and pruned every row whose file was gone, so each
+  `/archive-roadmap` (`git mv` to `.planning/archive/<roadmap>/sessions/`, same name, same bytes) deleted
+  its sessions. The cascade took `kg_raw` and the embed reconcile took the chunks: 305 sessions were lost,
+  203 came back from the 30 Sept `/export` via `restore:sessions`, and 102 were re-enriched. Now:
+  - Ingest reads `.planning/archive/*/sessions/*.md` too (only `sessions/` dirs: never DIGEST/PLAN/TRACKER/
+    prompts), so archived logs also count for `hasWrapupSessions` and never flip a project to git mode.
+  - `planMoves` re-points a moved row before the upserts, keeping its id, enrichment, chunks and kg_raw. It
+    matches on a fingerprint of the stored ingest-owned columns, not on (title, date), and falls back to
+    "the old file is gone and the name is unique". Anything ambiguous is reported, never guessed. It covers
+    name reuse (a new log written at an archived log's old path).
+  - **The hold-all guard**: a row whose file is gone is deleted only by `npm run ingest -- --prune`.
+    Otherwise it is kept, listed per project with a reason, and counted in `meta.prune_held`, which
+    `sync-data.sh` turns into a WARN plus a closing nudge. A held row still counts everywhere. Don't
+    route around it: put the file back, or `--prune` if it went on purpose.
+  - Symlinked projects are followed (the `~/_Dev/gx10-*` repos live in `~/gx10/` since 5 Oct, and were
+    silently unscanned until this fix). A link that resolves to another project is an alias and is
+    skipped (`open-translate` → `sovereign-translate`). A broken link's rows are held. A missing scan
+    root stops ingest before it writes anything.
+  - The roadmap folder name now lands in `sessions.file_path`, a guarded column. A roadmap named after a
+    person would block the push: rename the folder.
+  - **Never run `/build-knowledge` while sessions are missing.** It reads only the DB and would rewrite a
+    project's brief from the shortened history. Restore first.
 - **Redaction is in the write path, so `npm run ingest` is the sweep — except for rows with no
-  source.** Ingest walks the disk, so a project deleted from `~/_Dev` (matomo, matomo-tags) and a
-  sticky git-derived session with no `.md` are never revisited and keep whatever text they last had.
+  source.** Ingest walks the disk, so a project deleted from `~/_Dev` (matomo, matomo-tags), a
+  sticky git-derived session with no `.md`, and a row the prune guard HELD are never revisited and keep
+  whatever text they last had.
   `npm run redact -- --sweep [--apply]` is the instrument for exactly those: it rewrites ingest-owned
   text columns in place, never the enrich-owned ones (`--stale-enriched --apply` NULLs `enriched_at`
   so the model redoes those properly) and never `chunks` / `kg_*`, where editing text without
@@ -350,9 +383,9 @@ the model resolves names without a tool round.
   KNN filtered by a real project id never matches them.
 - Data quirk: the lone 2025-02-25 session (it-assets) is a suspected typo for 2026-02-25;
   kept as found, and the overview contribution graph caps at 53 weeks because of it.
-- **Star indexes itself.** `skipEntries` in `config/portfolio.json` is `[".obsidian"]`, so this repo is a
-  project row (`star`) and its `.planning/sessions/*.md` are ingested, embedded and graphed like any
-  other's. Anything written into a Star session log reaches the DB, and it and every commit message
+- **Star indexes itself.** `skipEntries` in `config/portfolio.json` (`[".obsidian", "starnest2", "starnest"]`)
+  doesn't list it, so this repo is a project row (`star`) and its session logs (live and archived) are
+  ingested, embedded and graphed like any other's. Anything written into a Star session log reaches the DB, and it and every commit message
   reach the public `origin`. That is why the name-redaction roadmap (`.planning/name-redaction/`) keeps
   names out of both.
 - **Never name an individual other than Kam** in anything checked in or written into the DB's sources:

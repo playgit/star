@@ -50,6 +50,7 @@ import Database from "better-sqlite3";
 import { loadLocalEnv } from "./lib/env";
 import { givenNames, peopleRule, peopleRuleOrExit } from "./lib/redactor";
 import { PeopleCollector, printPeopleSummary, writeWordingReport, type Surface } from "./lib/people-report";
+import { loadPortfolio, projectDirs, sessionFiles } from "./lib/session-files";
 import { findPeopleLeaks, findPersonCandidates, type CompiledPeople } from "../src/lib/redact-people";
 import { DB_PATH, rebuildFts, rebuildKnowledgeFts } from "../src/lib/db";
 import {
@@ -306,14 +307,10 @@ function scanDb(db: Database.Database, c: Collector): void {
 
 // --- the on-disk sources ------------------------------------------------------------------------
 
-interface PortfolioConfig {
-  roots: { label: string; path: string }[];
-  skipEntries: string[];
-}
-
 /**
- * The session sources scripts/ingest.ts reads (`:237-241`) — each project's
- * `.planning/sessions/*.md`, never `*.local.md` (those are credentials) — plus this repo's own
+ * The session sources scripts/ingest.ts reads, through the same walk (scripts/lib/session-files.ts):
+ * each project's `.planning/sessions/*.md` and `.planning/archive/<roadmap>/sessions/*.md`, symlinked
+ * projects included, never `*.local.md` (those are credentials). Plus this repo's own
  * knowledge/**\/*.md. Read only; PLAN §3 decided these files are not rewritten.
  *
  * README.md and CLAUDE.md are deliberately **not** scanned whole. Only their first paragraph
@@ -323,21 +320,9 @@ interface PortfolioConfig {
  * third-party forks.
  */
 function sourceFiles(): { repo: string; file: string }[] {
-  const config = JSON.parse(fs.readFileSync("config/portfolio.json", "utf8")) as PortfolioConfig;
   const out: { repo: string; file: string }[] = [];
-  for (const root of config.roots) {
-    if (!fs.existsSync(root.path)) continue;
-    for (const entry of fs.readdirSync(root.path, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith(".") || config.skipEntries.includes(entry.name)) continue;
-      const proj = path.join(root.path, entry.name);
-      const sessions = path.join(proj, ".planning", "sessions");
-      if (fs.existsSync(sessions)) {
-        for (const f of fs.readdirSync(sessions).sort()) {
-          if (!f.endsWith(".md") || f.endsWith(".local.md")) continue;
-          out.push({ repo: `${root.label}/${entry.name}`, file: path.join(sessions, f) });
-        }
-      }
-    }
+  for (const d of projectDirs(loadPortfolio()).dirs) {
+    for (const f of sessionFiles(d.path).files) out.push({ repo: `${d.rootLabel}/${d.slug}`, file: f.path });
   }
   const walk = (dir: string) => {
     if (!fs.existsSync(dir)) return;

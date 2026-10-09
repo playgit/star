@@ -48,9 +48,8 @@ cd "$(dirname "$0")/.."
 LOCAL_DB="data/star.db"
 CONFIG="config/portfolio.json"
 
-# Single source of truth for both is config/portfolio.json — don't hardcode either
-# here, or they drift the day a root moves or LM Studio changes port.
-SCAN_ROOTS="$(node -p "require('./${CONFIG}').roots.map(r=>r.path).join(' ')")"
+# Single source of truth is config/portfolio.json — don't hardcode it here, or it
+# drifts the day LM Studio changes port. (The scan roots are ingest's business alone.)
 LMS_BASE="$(node -p "require('./${CONFIG}').lmstudio.baseUrl")"   # .../v1
 LMS_ORIGIN="${LMS_BASE%/v1}"
 MODEL="$(node -p "require('./${CONFIG}').lmstudio.model || ''")"
@@ -78,19 +77,22 @@ PUSH_BLOCKED=0
 # nudge); FAILED = push:db itself failed (exit 1, after the teardown).
 PUSH_SKIPPED=0
 PUSH_FAILED=0
+# Step 1: session rows ingest kept although their file is gone (its hold-all guard); 0 = none.
+PRUNE_HELD=0
 
-# Count on-disk session files (canonical location: each project's
-# .planning/sessions/). *.local.md are credentials and never ingested.
-# NB: this is a "did my new files get picked up?" delta signal, not a 1:1 check —
-# the DB row count is normally HIGHER because git-derived sessions have no .md.
-# Watch the disk count change across ingest, not disk-vs-DB parity.
-disk_count() {
-  # shellcheck disable=SC2086  # SCAN_ROOTS is a deliberate word-split list of paths
-  find ${SCAN_ROOTS} \
-    -type f -path '*/.planning/sessions/*.md' ! -name '*.local.md' 2>/dev/null | wc -l | tr -d ' '
-}
+# The DB's session rows. What ingest read from disk (live logs + the ones /archive-roadmap
+# retired, *.local.md never) is its own summary line: it walks the disk, so it is exact,
+# where a `find` here could never mirror its rules (symlinked projects, aliases, skipEntries).
+# DB rows = those logs + git-derived rows (no file) + any rows held below.
 db_count() {
   [ -f "${LOCAL_DB}" ] && sqlite3 "${LOCAL_DB}" "SELECT COUNT(*) FROM sessions;" 2>/dev/null || echo 0
+}
+# Rows ingest kept although their file is gone. It deletes one only with --prune, so a vanished
+# log is a decision, never a silent loss (the old prune turned every archived roadmap into one).
+# A plain SELECT: meta_value would push the count through datetime().
+prune_held() {
+  [ -f "${LOCAL_DB}" ] || { echo 0; return; }
+  sqlite3 "${LOCAL_DB}" "SELECT value FROM meta WHERE key = 'prune_held';" 2>/dev/null || echo 0
 }
 # enrich only touches rows with enriched_at IS NULL, for sessions AND projects.
 # Zero here means enrich would be a no-op, so LM Studio is pure cost.
@@ -142,10 +144,16 @@ plan_line() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | tail -1; }
 plan_pending() { plan_line "$1" pending; }
 
 # --- 1. Ingest ------------------------------------------------------------------
-echo "> Sessions before ingest:  $(disk_count) *.md on disk | $(db_count) rows in DB (DB >= disk: git-derived have no file)"
+echo "> Sessions before ingest: $(db_count) rows in DB"
 echo "> [1/7] Ingesting session files ..."
 npm run --silent ingest
-echo "> Sessions after ingest:   $(disk_count) *.md on disk | $(db_count) rows in DB"
+echo "> Sessions after ingest:  $(db_count) rows in DB (the logs ingest read are on its summary line)"
+PRUNE_HELD="$(prune_held)"
+PRUNE_HELD="${PRUNE_HELD:-0}"
+if [ "${PRUNE_HELD}" != "0" ]; then
+  echo "> WARN ${PRUNE_HELD} session row(s) kept although their file is gone - listed above. They still count." >&2
+  echo "       Moved where ingest doesn't read? Put it back. Deleted on purpose? npm run ingest -- --prune" >&2
+fi
 
 # Advisory only — the hard gate is step 6. This is the early warning, so a new client
 # domain surfaces next to the ingest that introduced it rather than 20 minutes later.
@@ -529,6 +537,14 @@ fi
 if [ "${PUSH_SKIPPED}" -eq 1 ]; then
   echo
   echo "!  NOT pushed: the devserver was out of reach. Back on the VPN, run: npm run sync"
+fi
+
+# --- Nudge: session rows whose file is gone? -------------------------------------
+if [ "${PRUNE_HELD}" != "0" ]; then
+  echo
+  echo "!  ${PRUNE_HELD} session row(s) were kept although their file is gone (ingest listed them)."
+  echo "   Nothing was deleted, and they still count. Deleted on purpose? npm run ingest -- --prune,"
+  echo "   then npm run sync. Moved? Put the file back, or where ingest reads (see CLAUDE.md)."
 fi
 
 # --- Nudge: did entity resolution merge differently? ----------------------------
