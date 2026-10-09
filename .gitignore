@@ -54,3 +54,8 @@ eval/.cache/
 
 # autopilot run logs (the planning plugin writes them while sessions run; /archive-roadmap reads them from disk)
 .planning/*/autopilot/
+
+# showcase: renders, caches and sign-ins
+showcase/out/
+showcase/.cache/
+showcase/.auth/

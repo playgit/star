@@ -1,0 +1,183 @@
+{
+  "clips": [
+    {
+      "beat": "open",
+      "durationMs": 3240,
+      "file": "845bd81a0c19ca04.mp3",
+      "hash": "845bd81a0c19ca04",
+      "n": 0,
+      "synth": "0ee1f122286bc4a1900a291740e4761c7601448397eb5ed6f629e6922f11209d",
+      "take": 0,
+      "text": "A year of work is spread across dozens of projects.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "open",
+      "durationMs": 2762,
+      "file": "aa76bb07dcb18c27.mp3",
+      "hash": "aa76bb07dcb18c27",
+      "n": 1,
+      "synth": "611b58ea9dbae41e80d4fe966ddfdda96387281bd3bfa6361727b8bc40c01df2",
+      "take": 0,
+      "text": "Most of what it delivered is soon forgotten.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "open",
+      "durationMs": 2883,
+      "file": "a79373be11fedff8.mp3",
+      "hash": "a79373be11fedff8",
+      "n": 2,
+      "synth": "0dd05c92363b0b7f307524e1864666629967b2efc6dc288f87290a30293c9d92",
+      "take": 0,
+      "text": "Nobody can see it, and nobody can find it.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "glance",
+      "durationMs": 4818,
+      "file": "e61e0daee81b173b.mp3",
+      "hash": "e61e0daee81b173b",
+      "n": 0,
+      "synth": "0b4ae8b1d2d2eb34792b4d782c026dd8a0f35dcd22c312fadd513f2dde46d1e1",
+      "take": 0,
+      "text": "Star gathers every working session, from every project, into one place.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "glance",
+      "durationMs": 3798,
+      "file": "323deee20de3e1e7.mp3",
+      "hash": "323deee20de3e1e7",
+      "n": 1,
+      "synth": "866e4d11e8557c0c7ee37a2f8ffcb4b2e6cd74965b2e629bf17263c4f6ec4397",
+      "take": 0,
+      "text": "Projects, sessions and active days add up on their own.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "rhythm",
+      "durationMs": 3237,
+      "file": "791384d623beff72.mp3",
+      "hash": "791384d623beff72",
+      "n": 0,
+      "synth": "d294171c6cf3eae308e4534b9977c19b78473af95ebf1112c58a6e6bd825bc74",
+      "take": 0,
+      "text": "Here, day by day, is the rhythm of the work.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "rhythm",
+      "durationMs": 2510,
+      "file": "596a7920e86140b8.mp3",
+      "hash": "596a7920e86140b8",
+      "n": 1,
+      "synth": "b515c02e33003ae3d9fc0d15a9f5343f902de9b5753be9a72ad5157855b112ba",
+      "take": 0,
+      "text": "Every square opens the sessions behind it.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "ask",
+      "durationMs": 2754,
+      "file": "39c3a7a730783a48.mp3",
+      "hash": "39c3a7a730783a48",
+      "n": 0,
+      "synth": "586f8f20b8cdfbae216603e7c163d911d5234289c6b78f91cadf774529281a48",
+      "take": 0,
+      "text": "Ask a question in your own words.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "payoff",
+      "durationMs": 3913,
+      "file": "e25d5dd9cf05df21.mp3",
+      "hash": "e25d5dd9cf05df21",
+      "n": 0,
+      "synth": "290c7fc6573a67bfde46e702eb4eb371b5e874278c32fc0251dbd3354f27317a",
+      "take": 0,
+      "text": "Star finds the work that answers it, whichever project it lived in.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "payoff",
+      "durationMs": 4028,
+      "file": "9088b3a3198bec06.mp3",
+      "hash": "9088b3a3198bec06",
+      "n": 1,
+      "synth": "4a98a9a66c5332109dfc17bb8b2e715f47982dbe733eb85a06eda3735e21a371",
+      "take": 0,
+      "text": "Each answer is a real session, told as the value it delivered.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "payoff",
+      "durationMs": 2594,
+      "file": "c1569bf50ec7e035.mp3",
+      "hash": "c1569bf50ec7e035",
+      "n": 2,
+      "synth": "c8e370ccf502484660a4348f06dc7b6db6903c43ac8ef094196ff4b80d10a910",
+      "take": 0,
+      "text": "The date, the project, and what changed.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "payoff",
+      "durationMs": 4430,
+      "file": "5b3a8cd438139806.mp3",
+      "hash": "5b3a8cd438139806",
+      "n": 3,
+      "synth": "1862f0c85af6059ad99be0ab94e95f7ad6a4885d6a76dd431d35c38e42ac7be1",
+      "take": 0,
+      "text": "Nobody wrote a report. The record builds itself as the work happens.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "story",
+      "durationMs": 4134,
+      "file": "a418201a88096dd0.mp3",
+      "hash": "a418201a88096dd0",
+      "n": 0,
+      "synth": "7163ee5fc584fc406f72c7f8202c6f054254871da5506ff3b9e4f863183e72d6",
+      "take": 0,
+      "text": "Star turns everyday work into a record of value anyone can see.",
+      "voice": "narrator"
+    },
+    {
+      "beat": "story",
+      "durationMs": 4449,
+      "file": "fb7cee94d6e00b46.mp3",
+      "hash": "fb7cee94d6e00b46",
+      "n": 1,
+      "synth": "aa18444e786dc61c1865ca4156995c0ecce9df05f858f64d11a8c820946f1951",
+      "take": 0,
+      "text": "Every session and every project, with no extra effort from anyone.",
+      "voice": "narrator"
+    }
+  ],
+  "id": "bcb50943",
+  "narrationMs": 49550,
+  "post": {
+    "chain": 3,
+    "codec": "mp3",
+    "kbps": 64,
+    "leadMs": 30,
+    "limitDb": -1.5,
+    "lufs": -16,
+    "sampleRate": 24000,
+    "tailMs": 80,
+    "trimDb": -50
+  },
+  "tour": "star-pitch",
+  "v": 1,
+  "voices": {
+    "draft": {
+      "provider": "say",
+      "voice": "Daniel"
+    },
+    "narrator": {
+      "model": "google/gemini-3.8-flash-tts",
+      "voice": "Charon"
+    }
+  }
+}

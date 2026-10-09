@@ -1,0 +1,50 @@
+{
+  "$schema": "./.schema/config.schema.json",
+  "showcase": 1,
+  "app": {
+    "build": "npm run build",
+    "start": "npx next start --port {port}",
+    "url": "http://127.0.0.1:{port}",
+    "health": "/api/copilot/config",
+    "snapshot": "cp showcase/.cache/snapshot.db showcase/.cache/take.db",
+    "env": {
+      "STAR_DB_PATH": "showcase/.cache/take.db",
+      "STAR_READONLY": "1",
+      "COPILOT_ENABLED": "0"
+    }
+  },
+  "browser": {
+    "scale": 1.5,
+    "colorScheme": "dark",
+    "locale": "en-GB",
+    "timezone": "Europe/London",
+    "gpu": "preferred",
+    "clock": {
+      "fixed": "2026-10-09T10:00:00+01:00"
+    },
+    "block": [],
+    "hide": []
+  },
+  "voice": {
+    "narrator": {
+      "model": "google/gemini-3.8-flash-tts",
+      "voice": "Charon",
+      "approved": "2026-10-09"
+    },
+    "draft": {
+      "provider": "say",
+      "voice": "Daniel"
+    },
+    "lexicon": {},
+    "dir": "showcase/voice"
+  },
+  "film": {
+    "fps": 30,
+    "pointer": true,
+    "cards": true,
+    "tolerance": 0.1
+  },
+  "privacy": {
+    "deny": []
+  }
+}

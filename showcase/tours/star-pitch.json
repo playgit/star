@@ -1,0 +1,247 @@
+{
+  "$schema": "../.schema/tour.schema.json",
+  "showcase": 1,
+  "id": "star-pitch",
+  "title": "Star: every working session, on the record",
+  "meta": {
+    "kind": "pitch",
+    "audience": "executives",
+    "afterwards": "champion",
+    "takeaway": "Every working session becomes a visible, searchable record of value delivered, at no extra effort.",
+    "language": "en-GB",
+    "length": {
+      "targetSec": 60
+    },
+    "rules": {
+      "spokenNumbers": "on-screen-only"
+    },
+    "approved": {
+      "storyboard": "2026-10-09",
+      "narrator": "2026-10-09",
+      "final": "2026-10-09"
+    }
+  },
+  "anchors": {
+    "hero": {
+      "css": "section",
+      "text": "logged work sessions"
+    },
+    "tiles": {
+      "css": "section",
+      "text": "active days"
+    },
+    "graph": {
+      "css": "section",
+      "text": "Contribution graph"
+    },
+    "query": {
+      "role": "textbox",
+      "name": "e.g. how did I handle"
+    },
+    "summary": {
+      "css": "p",
+      "text": {
+        "pattern": "results? · keyword"
+      }
+    },
+    "results": {
+      "role": "link",
+      "name": "Inline transcript reattribution"
+    }
+  },
+  "steps": [
+    {
+      "id": "open",
+      "title": "The problem, in their words",
+      "path": "/",
+      "beats": [
+        {
+          "id": "open",
+          "card": {
+            "title": "Where did a year of work go?",
+            "lines": [
+              "Hundreds of working sessions, across dozens of projects",
+              "Delivered, and then invisible"
+            ]
+          },
+          "narration": [
+            "A year of work is spread across dozens of projects.",
+            "Most of what it delivered is soon forgotten.",
+            "Nobody can see it, and nobody can find it."
+          ],
+          "actions": [],
+          "dwellMs": 400
+        }
+      ]
+    },
+    {
+      "id": "overview",
+      "title": "Everything in one place",
+      "path": "/",
+      "ready": {
+        "kind": "visible",
+        "anchor": "@hero"
+      },
+      "beats": [
+        {
+          "id": "glance",
+          "narration": [
+            {
+              "text": "Star gathers every working session, from every project, into one place.",
+              "after": "hero"
+            },
+            {
+              "text": "Projects, sessions and active days add up on their own.",
+              "after": "tiles"
+            }
+          ],
+          "actions": [
+            {
+              "id": "hero",
+              "kind": "spotlight",
+              "target": "@hero"
+            },
+            {
+              "id": "hero-seen",
+              "kind": "hold",
+              "ms": 1200
+            },
+            {
+              "id": "tiles",
+              "kind": "spotlight",
+              "target": "@tiles"
+            },
+            {
+              "id": "tiles-seen",
+              "kind": "hold",
+              "ms": 1500
+            }
+          ]
+        },
+        {
+          "id": "rhythm",
+          "narration": [
+            {
+              "text": "Here, day by day, is the rhythm of the work.",
+              "after": "graph"
+            },
+            "Every square opens the sessions behind it."
+          ],
+          "actions": [
+            {
+              "id": "graph",
+              "kind": "spotlight",
+              "target": "@graph"
+            },
+            {
+              "id": "graph-seen",
+              "kind": "hold",
+              "ms": 2000
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Ask in your own words",
+      "path": "/search?mode=keyword",
+      "ready": {
+        "kind": "visible",
+        "anchor": "@query"
+      },
+      "beats": [
+        {
+          "id": "ask",
+          "narration": [
+            {
+              "text": "Ask a question in your own words.",
+              "after": "type"
+            }
+          ],
+          "actions": [
+            {
+              "id": "type",
+              "kind": "type",
+              "target": "@query",
+              "text": "meeting transcripts"
+            },
+            {
+              "id": "go",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Search",
+                "exact": true
+              },
+              "navigates": true,
+              "effect": "write",
+              "done": {
+                "kind": "url",
+                "path": "/search",
+                "params": {
+                  "q": "meeting transcripts"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "payoff",
+          "ready": {
+            "kind": "visible",
+            "anchor": "@summary"
+          },
+          "narration": [
+            "Star finds the work that answers it, whichever project it lived in.",
+            {
+              "text": "Each answer is a real session, told as the value it delivered.",
+              "after": "results"
+            },
+            "The date, the project, and what changed.",
+            "Nobody wrote a report. The record builds itself as the work happens."
+          ],
+          "actions": [
+            {
+              "id": "list",
+              "kind": "hold",
+              "ms": 3000
+            },
+            {
+              "id": "results",
+              "kind": "spotlight",
+              "target": "@results"
+            },
+            {
+              "id": "results-seen",
+              "kind": "hold",
+              "ms": 2500
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "close",
+      "title": "The one-line story",
+      "beats": [
+        {
+          "id": "story",
+          "card": {
+            "title": "Star turns everyday work into a record of value",
+            "lines": [
+              "Every session, every project, in one searchable place",
+              "No extra effort from anyone"
+            ]
+          },
+          "narration": [
+            "Star turns everyday work into a record of value anyone can see.",
+            "Every session and every project, with no extra effort from anyone."
+          ],
+          "actions": [],
+          "dwellMs": 2500
+        }
+      ]
+    }
+  ]
+}
