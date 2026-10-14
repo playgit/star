@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The showcase tour runtime, vendored by `showcase runtime vendor` (generated, never edited):
+    "src/showcase/runtime/**",
   ]),
 ]);
 

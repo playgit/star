@@ -5,7 +5,7 @@ import { StatTile, SectionHeading } from "@/components/ui";
 import { ProjectCard, SessionItem } from "@/components/cards";
 import { InfiniteSessions } from "@/components/InfiniteSessions";
 import { BoltIcon, CalendarDaysIcon, ClockIcon, CpuChipIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
-import { ArrowRightIcon } from "@heroicons/react/16/solid";
+import { ArrowRightIcon, PlayIcon } from "@heroicons/react/16/solid";
 
 export const dynamic = "force-dynamic";
 
@@ -22,11 +22,21 @@ export default function Overview() {
 
   return (
     <div className="flex flex-col gap-10">
-      <section>
-        <h1 className="text-2xl font-semibold tracking-tight text-ink">Everything I’ve worked on <span className="text-ink-2">(that’s tracked in git)</span></h1>
-        <p className="mt-1 text-[14px] text-ink-2">
-          {stats.sessions} logged work sessions across {stats.projects} projects, {stats.first} → {stats.last}.
-        </p>
+      <section className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Everything I’ve worked on <span className="text-ink-2">(that’s tracked in git)</span></h1>
+          <p className="mt-1 text-[14px] text-ink-2">
+            {stats.sessions} logged work sessions across {stats.projects} projects, {stats.first} → {stats.last}.
+          </p>
+        </div>
+        {/* The in-app tour (src/showcase/): the link starts it, and the runtime takes it off the URL. */}
+        <Link
+          href="/?showcase=star-pitch"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-hairline bg-surface-1 px-3.5 py-1.5 text-sm text-ink-2 transition-colors hover:border-accent/40 hover:bg-surface-2 hover:text-ink"
+        >
+          <PlayIcon className="size-4 text-accent" aria-hidden="true" />
+          Take the tour
+        </Link>
       </section>
 
       <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">

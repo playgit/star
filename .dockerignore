@@ -14,6 +14,10 @@ config
 lab
 eval
 
+# showcase's tour sources, config, renders and its 155 MB take snapshot. The image serves the tour from
+# public/showcase/ and src/showcase/, which stay in.
+showcase
+
 # the copilot reads knowledge from star.db, never from disk; docs/ is the lab notes. Keep both out of
 # the build context (and so its cache). help_content/ is read at runtime, so it stays in.
 knowledge

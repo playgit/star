@@ -36,7 +36,7 @@
       "voice": "Daniel"
     },
     "lexicon": {},
-    "dir": "showcase/voice"
+    "dir": "public/showcase/voice"
   },
   "film": {
     "fps": 30,

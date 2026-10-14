@@ -512,6 +512,25 @@ the model resolves names without a tool round.
 - **OrbStack owns :3000 too**, not just :1234. `npm run dev` therefore lands on :3001 and a hard-coded
   `localhost:3000` gets OrbStack's 404 — the same false symptom as the LM Studio port. `retrieve.py`
   probes 3000–3003 (or `STAR_APP_URL`) instead of trusting the default.
+- **The in-app tour is vendored, not written here.** `src/showcase/runtime/` and
+  `src/showcase/ShowcaseTour.tsx` come from `showcase runtime vendor` (the `showcase` plugin in
+  cc-star-skills) and are never edited: vendor again. Star's own part is
+  `src/showcase/showcase-adapter.ts`. `<ShowcaseTour />` is mounted once in `layout.tsx` and loads the
+  runtime only for `?showcase=<id>` or a tour already under way, so no other page pays for it.
+  - The tour's source is `showcase/tours/star-pitch.json`. The browser fetches the copy in
+    `public/showcase/tours/` and the clips in `public/showcase/voice/` (`voice.dir`), so **run
+    `showcase runtime vendor` after editing a tour**; `film --in-app` refuses a stale copy.
+  - The entry point is the "Take the tour" `<Link>` in the Overview hero (`/?showcase=star-pitch`;
+    `&showcaseStep=search` starts at a step). The search step is a plain GET form, so the tour crosses
+    one full page load and resumes from the tab's sessionStorage.
+  - The copilot stays out of a tour: the adapter marks `<html data-showcase-tour>` and `globals.css`
+    hides `[data-copilot]` (the launcher and the drawer).
+  - The payoff beat spotlights one session by its title (BM25 #8 for "meeting transcripts" on
+    2026-10-11). On live data that holds only while the session stays among the 30 keyword hits. If
+    the tour sticks there, re-point `anchors.results`, rehearse, and vendor again.
+  - Both films (`showcase film star-pitch`, with or without `--in-app`) play the frozen
+    `showcase/.cache/snapshot.db` with `COPILOT_ENABLED=0`. `.dockerignore` keeps `showcase/` (and that
+    155 MB snapshot) out of the build context; `public/showcase/` and `src/showcase/` are what ship.
 - **`lab/` is not part of the app.** Nothing in `src/` imports it, it is a separate `uv`/CPython-3.12
   project (MLX has no 3.14 wheels), and its `data/`, `adapters/` and `export/` are gitignored and
   regenerable — `export/` holds *fused* models at 7.5 GB each, so never stage it. They were also
@@ -594,7 +613,7 @@ Gotchas (hard-won — do not rediscover):
 - All pages are server components with `export const dynamic = "force-dynamic"`; hover
   tooltips are CSS-only (`.tip` + `data-tip`) and forms are plain GET forms. Client JS is
   confined to islands dropped into those server pages — the copilot (`src/components/copilot/`)
-  `InfiniteSessions` and the atlas map (`src/components/atlas/AtlasMap.tsx`, which reads its colour
+  `InfiniteSessions`, the in-app tour (`src/showcase/ShowcaseTour.tsx`, which renders nothing) and the atlas map (`src/components/atlas/AtlasMap.tsx`, which reads its colour
   tokens once at mount and applies its view with `ctx.setTransform`, never a CSS transform). When an island needs more server-rendered rows, have it call a
   server action that returns **rendered JSX** (see `src/app/latest-actions.ts`) rather than
   JSON: the row component stays a server component and its markdown never crosses to the client.

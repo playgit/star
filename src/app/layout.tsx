@@ -6,6 +6,7 @@ import { StarIcon } from "@heroicons/react/16/solid";
 import { CopilotProvider } from "@/components/copilot/CopilotProvider";
 import { CopilotDrawer } from "@/components/copilot/CopilotDrawer";
 import { CopilotLauncher } from "@/components/copilot/CopilotLauncher";
+import ShowcaseTour from "@/showcase/ShowcaseTour";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -74,6 +75,7 @@ export default function RootLayout({
         <CopilotLauncher />
         <CopilotDrawer />
         </CopilotProvider>
+        <ShowcaseTour />
       </body>
     </html>
   );

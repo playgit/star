@@ -270,3 +270,8 @@ mark {
   display: inline;
   color: inherit;
 }
+
+/* a showcase tour is playing (src/showcase/showcase-adapter.ts marks <html>) — the copilot stays out of it */
+html[data-showcase-tour] [data-copilot] {
+  display: none;
+}

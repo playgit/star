@@ -269,7 +269,7 @@ export function CopilotDrawer() {
     : [];
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-label="Copilot">
+    <div className="fixed inset-0 z-40 flex justify-end" role="dialog" aria-label="Copilot" data-copilot="drawer">
       <button
         type="button"
         aria-label="Close copilot"
