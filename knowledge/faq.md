@@ -1,69 +1,156 @@
 ---
 kind: faq
 title: Portfolio FAQ
-generated: 2026-09-21
+generated: 2026-10-27
 ---
 
 ## What is this portfolio, in one paragraph?
 
-It is the tracked software output of one person working AI-assisted: 1,158 recorded sessions across 195 active days, covering 106 non-fork projects, 66 of which have session histories. The work runs from December 2025 to September 2026 and spans enterprise applications, self-hosted AI infrastructure, meeting and speech tooling, document pipelines, and facilitation systems for leadership programmes. Every session ends with a written summary of what was done, decided and left open, and this dashboard is built on that record.
+It is the tracked software output of one person, Kam, working AI-assisted: 1,571 recorded sessions
+over 224 active days, covering 113 non-fork projects, 70 of which have session histories. The work
+runs from December 2025 to October 2026 and spans enterprise applications, self-hosted AI
+infrastructure, meeting and speech tooling, document pipelines and the software for leadership
+programmes. Every session ends with a written summary of what was done, decided and left open, and
+this dashboard is built on that record.
 
 ## What are the flagship projects?
 
-[NexusOS](/projects/nexusos) is the largest at 181 sessions — an enterprise operating-model platform modelling ~200 positions and ~4,700 contracts with a change-cascade analyser. [IT Asset Consolidator](/projects/it-assets) follows at 110, merging dozens of site asset spreadsheets into one reviewed dataset. [Capacity Crunch](/projects/sls-2026) has grown to 96, a leadership-programme game plus an LLM-coached diagnosis room. [marvin-base](/projects/marvin-base) (71) and [FasterPPT](/projects/pptx-harness) (70) are the GPU platform runbook and the local document-to-deck pipeline, and [House Rules](/projects/pokeriment) at 67 rounds out the top six.
+[SLS 2026](/projects/sls-2026) is the largest at 261 sessions: the game, AI coach and room software
+that ran a five-day senior-leadership summit in October 2026. [NexusOS](/projects/nexusos) follows
+at 181, an operating-model platform for about 200 positions and 4,700 contracts, then
+[IT Asset Consolidator](/projects/it-assets) at 110. [Action Tracker](/projects/action-tracker) (91)
+was built and deployed for a pilot within a month, and [RISE Interactive](/projects/RISE-interactive)
+(88) assesses AI maturity across 29 roles. [marvin-base](/projects/marvin-base) (75),
+[FasterPPT](/projects/pptx-harness) (70) and [House Rules](/projects/pokeriment) (67) complete the top
+eight.
 
 ## What are the hardest problems that were solved?
 
-The deepest diagnostic work is in [Sovereign Translate](/projects/sovereign-translate): a Russian contract came back with every filled-in value blank, and the cause turned out to be a hybrid PDF whose boilerplate was genuine text while each filled value was an inline image — established by ruling out AcroForm fields, annotations and font encoding directly against the file. A separate bug had PDFs emitting one rectangle per glyph, shattering every line. In [gx10-platform](/projects/gx10-platform), unified memory on a DGX Spark meant apps could not simply coexist, which forced a budget ledger and a normative app contract.
+In [Sovereign Translate](/projects/sovereign-translate) a contract came back with every filled-in
+value blank; the cause was a hybrid PDF whose boilerplate was real text while each filled value was
+an image, established by ruling out form fields, annotations and font encoding against the file
+itself. In [Action Tracker](/projects/action-tracker) the hard part was getting the real request out
+of a forwarded thread without trusting the model: threads are split into authored, quoted and
+forwarded segments, and every action must quote text found in the segment it names. In
+[gx10-platform](/projects/gx10-platform), unified memory meant apps could not simply coexist, which
+forced a memory budget and a normative app contract.
 
 ## How is AI used in the workflow?
 
-Development is session-based: large builds are decomposed into roadmaps where each session fits one context window and ends at a verification gate, and every session writes a summary carrying its decisions and rationale. That practice is itself shipped as tooling in [cc-star-skills](/projects/cc-star-skills), including an autopilot loop that runs a roadmap's remaining sessions unattended and a calibration step that assigns each session its own model and effort. Several [gx10-platform](/projects/gx10-platform) benchmark sessions ran that way, unattended, on the GPU box. Separately, verification passes are run as adversarial audits — one used parallel agents doing function-by-function equivalence checks against a pre-refactor baseline and caught a wiring bug that had silently disabled a whole feature.
+Development is session-based: a large build becomes a roadmap where each session fits one context
+window, ends at a verification gate and writes a summary of its decisions and reasons.
+[cc-star-skills](/projects/cc-star-skills) ships that practice as tooling, including an autopilot
+that runs a roadmap's sessions unattended and stops wherever a person must decide, such as a
+storyboard approval or a deploy. Action Tracker's 18-session first version ran in a day that way,
+and [RISE Interactive](/projects/RISE-interactive)'s lesson tracks were drafted by parallel writers
+from one brief with the review kept central. Independent reviews of finished code before the gate
+are routine, and they regularly find real defects.
 
 ## What is the philosophy on self-hosted versus cloud AI?
 
-Strongly self-hosted. Two GPU boxes, an LLM gateway, transcription, translation, OCR and deck generation all run on owned hardware, and the data-sensitive projects are built so user content never leaves the LAN or touches disk. [Sovereign Translate](/projects/sovereign-translate) deleted its own GET endpoints because query strings leak into logs; [AI Gateway](/projects/ai-dmz) obfuscates PII before prompts reach any provider. Where a cloud service would have been easier, the requirement was usually the opposite.
+Strongly self-hosted. Two GPU boxes, a model gateway, transcription, translation, OCR and deck
+generation all run on owned hardware, and the data-sensitive projects keep content off third
+parties. [Sovereign Translate](/projects/sovereign-translate) deleted its own GET endpoints because
+query strings leak into logs, and [AI Gateway](/projects/ai-dmz) obfuscates personal data before a
+prompt reaches any provider. The exceptions are recorded with their reasons: the October summit ran
+from a cloud host that could not reach the GPU platform, so its AI coach used a provider for that
+week.
 
 ## What does the typical stack look like?
 
-Docker appears in 56 projects, Node.js in 48, TypeScript in 40, Python in 38 and React in 36. The two dominant application frames are FastAPI on the Python side and Next.js on the JavaScript side, with SQLite for single-replica services and PostgreSQL where multi-user integrity matters. Kubernetes (16 projects) shows up on the GPU cluster and for internal enterprise apps; Tailwind, Vite and shadcn/Radix carry most of the frontend work.
+Docker appears in 59 non-fork projects, Node.js in 54, TypeScript in 44, and Python and React in 40
+each. Next.js and FastAPI are the main application frames, with SQLite for single-replica services
+and PostgreSQL where multi-user integrity matters, pgvector included. Kubernetes runs the GPU
+platforms and the corporate deployments, Cloudflare Workers carries the serverless apps, and
+Tailwind, Vite and shadcn/Radix cover most frontend work.
 
 ## How do projects get deployed?
 
-Mostly onto internal hosts rather than cloud platforms: Docker Compose behind a shared TLS gateway on the devserver, k3s on the GPU boxes, and Caddy fronting the gx10 machine. Data and code are deliberately separated where it matters — this dashboard, for example, ships code through git and its enriched database by rsync, because the database is regenerable and not in version control. [ma-crm](/projects/ma-crm) is the one serverless outlier, on Cloudflare Workers with D1, KV and R2.
+Mostly onto internal hosts: Docker Compose behind a shared TLS gateway on the devserver, and k3s on
+the GPU boxes. Since autumn 2026 two apps run on the corporate Kubernetes platform (DLCP), through
+GitLab CI, a Helm chart and Argo CD with change approval; [Action Tracker](/projects/action-tracker)
+rehearsed its deploy on a local cluster shaped like DLCP and sealed its secrets before the first
+one. [Runsheet](/projects/runsheet), [ma-crm](/projects/ma-crm) and the summit's standby host run on
+Cloudflare. This dashboard ships code through git and its database by rsync, because the database
+is regenerable and not in version control.
 
 ## What testing and quality practices show up?
 
-Tests are treated as the gate on a session rather than a later chore. [Sovereign Translate](/projects/sovereign-translate) carries 437 tests, [Astrolabe](/projects/astrolabe-demo) 355 acceptance tests, [Summit](/projects/summit) ended its v2.0 milestone at 307. The more distinctive habit is proving a fix: regression tests are verified to fail against the pre-fix code by temporary revert, and thresholds are tuned against real fixtures rather than guessed — one OCR gate was retuned after measuring that the planned values fired on two documents that already worked.
+Tests are the gate on a session, not a later chore. Action Tracker carries about 2,900 API and 930
+web tests, 63 end-to-end tests and a confidentiality check, [SLS 2026](/projects/sls-2026) last
+counted 3,777 tests, and Runsheet gates on unit, Worker and 64 browser tests. The more distinctive
+habit is proving a fix: regression tests are written first and seen failing on the old code, some
+sessions mutate the code to prove a test catches the fault, and thresholds are tuned against real
+fixtures rather than guessed.
 
 ## How fast does work ship?
 
-Very fast when the scope is bounded. [ma-crm](/projects/ma-crm) was a complete platform port in one day across five planned sessions; [AI Registry](/projects/ai-registry) was built in two days and seven gated sessions; [AI Gateway](/projects/ai-dmz) had PII obfuscation, de-obfuscation and streaming working within two days. The pace has risen steadily: 179 sessions in July 2026, 183 in August, and 212 in the first twenty days of September.
+Very fast when the scope is bounded. Action Tracker's first version (18 sessions), Runsheet's MVP
+(nine sessions) and [findserver](/projects/findserver) (thirteen sessions) were each built in one
+day, and [Compass](/projects/gods-eye) took two. Earlier, [ma-crm](/projects/ma-crm) was a complete
+platform port in one day and [AI Registry](/projects/ai-registry) took two days. The pace rose from
+179 sessions in July 2026 to 367 in September, with 258 more by 26 October.
 
 ## Is this breadth at the expense of depth?
 
-The record argues otherwise: the top six projects carry nearly 600 sessions between them, and several have year-long histories with production deployments, migrations and multiple major versions. What breadth does reflect is a portfolio built around a small number of platforms — two GPU boxes and a gateway — with many applications plugging into them, so new projects start from an existing foundation rather than from scratch.
+The record argues otherwise: the top eight projects carry about 940 sessions between them, several
+with production deployments, migrations and multiple major versions. What breadth reflects is a
+portfolio built around a few platforms, two GPU boxes and their gateways, with many applications
+plugging into them, so new projects start from an existing foundation rather than from scratch.
 
 ## What security and privacy work is in the portfolio?
 
-[AI Gateway](/projects/ai-dmz) is the dedicated piece: PII obfuscation with streaming preserved, LDAP-backed RBAC with a default-deny posture on every endpoint, role-aware audit logging, and PII data compartmentalised behind its own role. Elsewhere the pattern is privacy by construction — no user text written to disk in Sovereign Translate, capability-link access with retention sweeps in [transmeet-server](/projects/transmeet-server), TOTP with lockouts and audit logs in the [M&A CRM](/projects/mama), and two independent security reviews recorded against that project.
+[Action Tracker](/projects/action-tracker) is the fullest example: it treats a database administrator
+as the adversary, encrypts each record under its own key, stores session tokens only as hashes, and
+proves its confidentiality with a check that must first catch a planted string. [Star](/projects/star)
+redacts hostnames and people's names in its write path and refuses to push a leak.
+[RISE Interactive](/projects/RISE-interactive) scopes every analytics route through one guarded
+fragment, and earlier work set the pattern: PII obfuscation in [AI Gateway](/projects/ai-dmz),
+capability links and retention in [transmeet-server](/projects/transmeet-server), and TOTP with
+lockouts and two security reviews in the [M&A CRM](/projects/mama).
 
 ## What is the session-tracking system itself?
 
-[Star](/projects/star), this dashboard, scans both source trees for `/wrapup` session files, parses them into SQLite, enriches them with a locally hosted model, and serves a dark-first Next.js UI with hybrid keyword and vector search, a semantic atlas, a knowledge graph and a copilot that reads this knowledge base. Since September 2026 it redacts hostnames in its write path and indexes its own sessions too. The knowledge base is written on the laptop by a larger model because whole-history synthesis is beyond what the small on-prem serving model can do.
+[Star](/projects/star), this dashboard, scans both source trees for `/wrapup` session logs, live and
+archived, parses them into SQLite, enriches them with a locally hosted model, and serves a dark-first
+Next.js UI with hybrid search, a semantic atlas, a knowledge graph and a copilot that reads this
+knowledge base. It redacts hostnames and people's names in its write path and indexes its own
+sessions too. The knowledge base is written on the laptop by a larger model, because whole-history
+synthesis is beyond the small on-prem serving model.
 
 ## Which projects have real users right now?
 
-[NexusOS](/projects/nexusos) runs in production against a real organisational model. [transmeet-server](/projects/transmeet-server) and the [TransMeet](/projects/transmeet) extension serve staff across two Cisco Meeting Server deployments. [Sovereign Translate](/projects/sovereign-translate) is used by internal teams, including a Risk and Fraud group whose feedback drove a round of multi-script OCR work. [ADJAICENT](/projects/adjaicent) is published unlisted on the Chrome Web Store, the [M&A CRM](/projects/mama) is live on the internal cluster, and [RISE Interactive](/projects/RISE-interactive) runs a live deployment line.
+[SLS 2026](/projects/sls-2026) ran a five-day summit for 39 participants in October 2026.
+[Action Tracker](/projects/action-tracker) is in pilot on the corporate platform, and
+[RISE Interactive](/projects/RISE-interactive) piloted its CIO rollout with 26 AI champions.
+[NexusOS](/projects/nexusos) runs in production, [transmeet-server](/projects/transmeet-server) and
+the [TransMeet](/projects/transmeet) extension serve staff in two meeting deployments, and the GPU
+platform in [marvin-base](/projects/marvin-base) answered about 24,000 model requests a week.
+[Runsheet](/projects/runsheet) is live, and Kam uses it.
 
 ## What was being worked on most recently?
 
-September 2026 centres on [Star](/projects/star)'s retrieval course and redaction work, the gx10 box's model aliases and long-context benchmarks in [gx10-platform](/projects/gx10-platform), [Capacity Crunch](/projects/sls-2026)'s v4 rooms and YODA Day 1, [RISE Interactive](/projects/RISE-interactive)'s Build-versus-Run infrastructure roles, and paste-a-transcript in [transmeet-server](/projects/transmeet-server). Several releases are packed and waiting on a human step: TransMeet v3.21.0, [ADJAICENT](/projects/adjaicent) v1.0.8 and the transmeet-server production deploy.
+October 2026 centres on [Action Tracker](/projects/action-tracker)'s deployment and pilot feedback,
+[SLS 2026](/projects/sls-2026)'s live summit week, [RISE Interactive](/projects/RISE-interactive)'s
+CIO pilot, corrected analytics and four IT-service and security roles, and
+[findserver](/projects/findserver). Several things wait on a human step: Action Tracker's real-model
+evaluation before its pilot release, RISE Interactive's push and deploy, the TransMeet extension's
+Web Store upload and a push of [cc-star-skills](/projects/cc-star-skills) to its second remote.
 
 ## How are claims about AI quality checked?
 
-By measurement, with the unflattering results kept. [Star](/projects/star) runs a hand-validated 45-question retrieval eval whose expected answers were found by SQL, never by the systems under test. It records that hybrid search could not be separated from semantic search, that graph expansion hurt ranking and that a LoRA fine-tune added no knowledge. [gx10-platform](/projects/gx10-platform) pre-registers its benchmark hypotheses, and it corrected its own earlier claim that the meeting pipeline was deterministic once a later run falsified it.
+By measurement, with the unflattering results kept. [Star](/projects/star) runs a hand-validated
+45-question retrieval eval whose expected answers were found by SQL, never by the systems under
+test; it records that hybrid search could not beat semantic search alone, that graph expansion hurt
+ranking and that a LoRA fine-tune added no knowledge. [gx10-platform](/projects/gx10-platform)
+pre-registers its benchmark hypotheses. Action Tracker's offline eval includes a deliberately wrong
+answer to prove the validators feed the score.
 
 ## What distinguishes this body of work overall?
 
-Three things recur often enough to be positions rather than habits: the AI runs on owned hardware, with gateways and runbooks treated as first-class artefacts; problems are root-caused against the actual failing artefact and fixes chosen with their cost measured rather than assumed; and delivery is planned in gated sessions, a practice disciplined enough that it was eventually extracted into a shipped toolset. The written record of decisions and rationale — which is what makes this dashboard possible at all — is a by-product of that third one.
+Five things recur often enough to be positions rather than habits. The AI runs on owned hardware,
+with gateways and runbooks treated as first-class artefacts. Problems are root-caused against the
+failing artefact, and fixes are chosen with their cost measured. Privacy and security are built
+into the mechanism, and an unmet requirement is written down as unmet. Delivery is planned in gated
+sessions, disciplined enough to be extracted into a shipped toolset, and the written record of
+decisions it leaves behind is what makes this dashboard possible at all.

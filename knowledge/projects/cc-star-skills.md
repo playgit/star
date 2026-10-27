@@ -2,67 +2,35 @@
 kind: project-brief
 title: cc-star-skills
 project: cc-star-skills
-sessions_through: 2026-09-17
-generated: 2026-09-21
+sessions_through: 2026-10-11
+generated: 2026-10-27
 ---
 
 ## What it is
 
-cc-star-skills is a Claude Code plugin marketplace. Adding the marketplace registers a
-catalogue, and each plugin installs or disables on its own. It ships two plugins: `planning`, a
-set of seven multi-session build-planning skills (`/roadmap`, `/calibrate-roadmap`, `/session`,
-`/wrapup`, `/handoff`, `/autopilot`, `/archive-roadmap`) plus the `autopilot.sh` runner, and
-`copilot`, a single wizard skill (`/build-copilot`) that embeds a tool-calling AI copilot into an
-existing web app.
+cc-star-skills is Kam's Claude Code plugin marketplace, public on GitHub; each plugin installs and toggles on its own. It ships three: `planning`, seven skills for multi-session build plans (`/roadmap`, `/calibrate-roadmap`, `/session`, `/wrapup`, `/handoff`, `/autopilot`, `/archive-roadmap`) plus the `autopilot.sh` runner; `copilot`, a `/build-copilot` wizard that embeds a tool-calling AI copilot into a web app; and `showcase`, which turns a scripted, narrated tour of a web app into a film, a live demo and an in-app tour.
 
 ## Evolution
 
-The work began with one problem: each roadmap session needs a fresh context window, so
-something outside Claude has to drive them. The first session added autopilot, a bash loop
-relaunching `claude -p "/planning:session <plan-dir>"` until the tracker is clean, with
-subscription-limit handling and a companion `/autopilot` skill. The next sessions widened it
-with a `--branch` flag, full option documentation and an interactive option-picker. The
-marketplace then grew sideways with the `copilot` plugin, packaged separately because Claude
-Code toggles plugins, not individual skills. Autopilot gained an `--effort` passthrough in the
-v1.3.0 release, and `/archive-roadmap` closed the roadmap lifecycle in v1.5.0. The latest
-session, v1.6.0, made autopilot smarter about cost and failure: `/calibrate-roadmap` rates each
-session's model and effort, and autopilot now classifies a no-progress run before deciding
-whether to retry, stop for a human or escalate, based on a real autopilot log.
+It began in July 2026 with one problem: each roadmap session needs a fresh context window, so something outside Claude has to drive them. The first session built autopilot, a bash loop that relaunches `claude -p "/planning:session <plan-dir>"` until the tracker shows nothing pending. July and August added `--branch` and `--effort` flags (v1.3.0) and the `copilot` plugin, built around a design guide from NexusOS. In September `/archive-roadmap` retired finished roadmaps (v1.5.0), and v1.6.0 made autopilot cost-aware, with per-session model and effort profiles from `/calibrate-roadmap` and a classifier for runs that make no progress. Opus 5.5 broke nothing, but v1.8.0 moved the rubric's `opus` effort one step lower.
+
+October was `showcase`, a thirteen-session roadmap run mostly under autopilot, which stopped at its by-hand checkpoints as designed. It built a Node/TypeScript toolkit: a tour format with narrative rules, an in-page runtime ported from gods-eye's Compass, a text-to-speech voice pipeline, screencast capture with mixdown and captions, and an in-app path. Star was the proving ground (a pitch film, a live demo, an in-app tour), and the six plugin bugs it surfaced were fixed in the plugin. Showcase 1.0.0 shipped on 11 October.
 
 ## Key decisions
 
-- An outer bash loop rather than an in-Claude loop, because a skill cannot outlive its
-  process and a fresh `claude -p` per session is exactly what the roadmap format wants.
-- The TRACKER.md emoji column as the loop's only signal (⬜/🟡 pending, ✅ done, ⛔ stop),
-  since the session skill guarantees no stdout sentinel or exit code. Later features kept this
-  contract intact: runtime profiles live as YAML frontmatter on the session prompt files rather
-  than a tracker column, and a new `Needs decision:` convention reuses ⛔.
-- `copilot` as a standalone plugin rather than another planning skill, since marketplace
-  toggle granularity is per-plugin.
-- Archiving into a nested `.planning/archive/<slug>/` rather than a status flag: the depth-1
-  discovery glob shared by `/session`, `/autopilot` and `autopilot.sh` stops matching, so one
-  move hides the roadmap from all three with no code change.
-- Classify a stalled run before escalating it, because the real no-progress runs that survived
-  were non-model failures (a run cut off at a tool call, one that yielded early), where a bigger
-  model would only have cost more. Experiments showed `AskUserQuestion` is not offered headless
-  and a hook deny does not end a run, so needs-human detection keys on the final message.
+- **An outer bash loop, not an in-Claude loop**: a skill cannot outlive its process, and a fresh `claude -p` per session gives each one a clean context window.
+- **The TRACKER.md emoji column is the loop's only signal** (⬜/🟡 pending, ✅ done, ⛔ stop), because the session skill guarantees no sentinel or exit code. Later features kept it: profiles live in prompt frontmatter, `Needs decision:` reuses ⛔, and archiving hides a roadmap by moving it below the depth-1 discovery glob.
+- **Classify a stalled run before escalating it**: the real no-progress runs were non-model failures (cut off at a tool call, yielded early), where a bigger model only costs more.
+- **Effort ratings belong to a model; aliases do not**: on Opus 5.5, `medium` matches or beats Opus 5's `high` on repo work in about half the tokens.
+- **One plugin per toggle**: marketplace toggles are per plugin, so `copilot` shipped as its own plugin rather than a skill inside `planning`; `showcase` ships disabled, opt-in per project.
 
 ## Current state
 
-The planning plugin is at v1.6.0: per-session runtime profiles resolve flag > frontmatter >
-default, and the no-progress ladder handles needs-human (exit 4 with a `--resume` hint),
-environment failures, early yields and genuine stalls. It was verified against a stub `claude`
-(51 unit and 78 end-to-end assertions plus a parser regression over real run files), but those
-tests live outside the repo. `main` and the tags `planning--v1.6.0`, `planning--v1.4.0` and
-`copilot--v1.0.1` are pushed to both remotes; v1.5.0 was never tagged. Users pick up changes
-with `/plugin update`.
+`planning` is at v1.8.0, `showcase` at 1.0.0 (its first published version), and `copilot` is unchanged. `main` and the tags are on GitHub; the second (GitLab) remote is still at planning v1.7.0. Autopilot takes each session's runtime from flag, frontmatter or default; a run that needs a human exits 4 with a `--resume` hint, and a genuine stall climbs to `max`, then the next model. Showcase's suite last counted 243 tests, and its four plugin evals pass.
 
 ## Open threads
 
-- Autopilot follow-ups: auto-resume of yielded or needs-human runs via `claude -p --resume`
-  (needs a stale-context policy first), a "too big — split it" hint from `compact_boundary`
-  counting, and a `--max-budget-usd` passthrough.
-- Retrofit the live roadmaps in other projects with `/calibrate-roadmap` after updating.
-- `/archive-roadmap` has still not been exercised end-to-end against a real finished roadmap.
-- The `copilot` plugin's install and wizard flow have no recorded interactive smoke test, and
-  its bundled design guide is a point-in-time copy with no link back to its source.
+- Push to the GitLab remote once it is reachable, then `/archive-roadmap` the showcase plan.
+- Re-rate live roadmaps with `/calibrate-roadmap`: profiles calibrated for Opus 5 over-spend on Opus 5.5.
+- Autopilot follow-ups since v1.6.0: auto-resume of yielded or needs-human runs, a "too big, split it" hint, and a `--max-budget-usd` passthrough.
+- Showcase's motion-gap check reacts to host load, so films and tests need a quiet machine.

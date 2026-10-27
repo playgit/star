@@ -2,64 +2,69 @@
 kind: project-brief
 title: RISE Interactive
 project: RISE-interactive
-sessions_through: 2026-09-20
-generated: 2026-09-21
+sessions_through: 2026-10-20
+generated: 2026-10-27
 ---
 
 ## What it is
 
-RISE Interactive is a web application for the RISE (Rapid Innovation in Software Execution)
-Framework, letting an organisation assess, track and improve AI maturity role by role. Each role
-carries behaviours across six dimensions and five levels, a maturity matrix, a training track and
-analytics over the results. It now holds 22 active roles, 690 behaviours, 660 maturity cells and
-798 lessons across 264 modules, on a Next.js + Prisma + PostgreSQL monorepo.
+RISE Interactive is the web application for the RISE (Rapid Innovation in Software Execution)
+Framework. A person picks the role that matches their work, assesses themselves against its
+AI-maturity behaviours (six dimensions, five levels) and gets a recommended lesson track; admins
+read the results by role, team and organisation. It carries 29 roles, from software and data to
+marketing, HR and security, on a Next.js, Prisma and PostgreSQL monorepo, and feeds its module
+catalogue to the sibling AI Hub.
 
 ## Evolution
 
-It entered this period already working, in feature-and-fix mode: analytics filters, CSV exports,
-a role × dimension scorecard, assessment bug fixes. In April it grew a public API so a sibling
-"AI Hub" app could consume the module catalogue. An eight-session "Silver adaptation" roadmap
-then lifted it to the corporate platform standard (monorepo, ECS logging, Prometheus, Zod, soft
-delete, a Helm chart proved on k3d), with a CI/CDP pipeline stalled on corporate access. Content roughly doubled
-alongside, from Business Process Management through marketing and HR families, plus an
-Exchange/EWS email transport and a public landing page with GPU-backed lesson chat. A nine-session
-team-scoping roadmap then added a team taxonomy, per-vertical scoped admin access, lesson feedback
-and a CSV round trip; a follow-up put the registration team picker behind a super-admin flag. The
-latest arc turned a client's "add a DevOps role" request into an eight-session roadmap that split
-infrastructure work on Build vs Run: a new Infrastructure & Operations role and a revived,
-rewritten Platform Engineering role, each with a full 36-lesson track, closed out with a
-wiki-ready overview of the two.
+The history opens in February 2026 with a working app in feature-and-fix mode, plus a two-hour
+AI workshop built on "RISE Mini", a cut-down copy with planted bugs. In April it gained a public
+module catalogue for AI Hub. July brought an eight-session "Silver adaptation" to the corporate
+platform standard (monorepo, ECS logging, Zod validation, soft delete, a Helm chart), a public
+landing page with a lesson chat on the internal GPU, and Exchange email.
+
+From August most work was content, run as roadmaps: marketing and HR roles; a client's "add a
+DevOps role" request, which became separate Build and Run roles; analytics and data-science
+roles; and, in October, four IT-service and security roles. The CIO rollout drove the platform
+side: team scoping with per-vertical admin access, then pickers that grew into a role explorer
+with job-title search. In
+October a pilot with the CIO's AI champions (26 registered, 17 assessed) showed that the admin
+analytics could not be read, which started an analytics-and-benchmark roadmap.
 
 ## Key decisions
 
-- **Two sharply scoped roles split on Build vs Run, not one wide DevOps role** — Platform
-  Engineering already existed as a shelved DevOps role with no lessons, so a new wide role would
-  have overlapped it almost entirely. Both shipped at full parity, because a role without a lesson
-  track returns Foundation-only recommendations, which is why Platform was shelved.
-- **Rewritten Platform behaviours and cells get fresh rows via reset migrations** — the seed upserts
-  behaviours by position, not text, so an in-place rewrite would silently re-point old answers at
-  new questions; orphaning them is the repo's established safe pattern.
-- **The registration team picker defaults off and a stale `teamId` is dropped, not rejected** —
-  the flag is a readiness switch while the real taxonomy is provisional, not a security boundary.
-- **Analytics scope is a ready-made `scope.userWhere` fragment handed to every calculator**, so a
-  route cannot forget the team clause.
-- **The two-level team depth ceiling is a database trigger**, because a CHECK constraint cannot see
-  the parent row.
+- **Two sharply scoped roles split on Build vs Run, not one wide DevOps role.** The existing
+  Platform Engineering role was the old DevOps role, shelved because without lessons it returned
+  Foundation-only recommendations. Both shipped at full parity (30 behaviours, 30 maturity cells,
+  36 lessons), inactive until their tracks landed.
+- **Admin scope is a ready-made `userWhere` fragment handed to every calculator**, so no route can
+  forget the team clause, and a source-text test fails any route that skips it. A team grant later
+  replaced, rather than narrowed, a lead's domain scope: leads run teams staffed from other
+  organisations and had seen nobody.
+- **Fix the numbers before explaining them.** The pilot's confusion traced to defects (0–5 scores
+  graded against 0–1 cut-offs, N/A answers in a denominator, one answer shown as 100% Critical),
+  so one stage helper and one thresholds module now feed the screens, the help text and a
+  test-pinned admin guide.
+- **Content is generated from a design spine by script, not retyped**, so behaviour text is
+  verbatim; each role is swap-tested against its neighbours, and parallel writers work from one
+  brief with worked figures recomputed.
+- **Rewritten lessons keep their slugs**, so learners' completions survive a content refresh.
 
 ## Current state
 
-The assessment engine, training hub, public landing, scoped admin analytics, exports, lesson
-feedback and team management all work; 1041 unit tests pass, lint and build are clean, and a
-`roleConsistency` test guards seed-data drift. The app runs in Docker on an internal server and
-serves the AI Hub. The Infrastructure & Operations work sits on its own branch, awaiting merge and
-push on request. The Kubernetes/DLCP path is authored and locally verified but not deployed.
+Version 4.5.0 holds 29 active roles, 900 behaviours and 1,056 lessons in 350 modules; 1,459 unit
+tests pass and lint is clean. The first analytics phase (corrected figures, on-screen help, an
+admin guide) is complete and releasable. The app runs on the corporate Kubernetes platform
+(DLCP), deployed by a manual, change-approved pipeline job; the latest work is committed but not
+pushed.
 
 ## Open threads
 
-- Merge the infrastructure branch, after a human read of the headless-authored spine, behaviours
-  and cells and a review of the two Platform reset migrations; publish the wiki page.
-- A role-agnostic L4/L5 chain-unlock gap shows all advanced behaviours despite a phase-1
-  "Not yet"; a stale `behavior_roles` row gives UX/UI Design a 31st behaviour.
-- The real CIO team taxonomy has not landed, lead grants are unprovisioned and the registration
-  picker is off everywhere.
-- The CDP pipeline and DLCP deploy remain blocked on external access.
+- Phase B: super-admin assessment rounds and a private "Your RISE snapshot" email (stages in
+  words, no numbers, groups under five suppressed), planned as 4.6.0. The first round needs the
+  rollout lead's dates and audience.
+- Push and deploy, then load the real CIO team taxonomy over the placeholder one.
+- A human review of the drafted role-explorer content: 109 job titles and 34 "Not quite?"
+  pointers.
+- Recorded, not fixed: an L4/L5 chain-unlock gap and a silent-loss path in the assessment-save
+  route.

@@ -1,15 +1,35 @@
 ---
 kind: theme
 title: Enterprise applications
-generated: 2026-09-21
+generated: 2026-10-27
 ---
 
-Twenty-one non-fork projects are enterprise applications, and they share a shape: replace a spreadsheet, an inbox thread or an undocumented process with one system that holds the truth and records how it changed.
+The enterprise applications share a shape: replace a spreadsheet, an inbox or an undocumented
+process with one system that holds the truth and records how it changed.
 
-[NexusOS](/projects/nexusos) is the largest single body of work in the portfolio at 181 sessions. An organisation records its structure as one tree of container Groups and leaf Nodes, declares what each part offers, and models the contracts between them — with terms, provenance, budgets and milestones — against roughly 200 positions and 4,700 contracts. Its distinguishing feature is the change-cascade analyser, which answers what breaks if a given part changes. It began as a one-off CSV-and-survey data migration and became a deployed production system with a network map, contract registry, annual planning view and a locally hosted AI copilot.
+[NexusOS](/projects/nexusos) is the largest single body of work at 181 sessions. An organisation
+records its structure as a tree of Groups and Nodes, declares what each part offers, and models
+the contracts between them, against roughly 200 positions and 4,700 contracts, with a
+change-cascade analyser that answers what breaks if a part changes. [IT Asset
+Consolidator](/projects/it-assets) merges dozens of site asset spreadsheets into one reviewed
+dataset. [Summit](/projects/summit) replaces the emails and chat groups around a corporate event.
+The [M&A CRM](/projects/mama) replaces an emailed Excel sheet with a deal pipeline, and exists
+twice, on Kubernetes and as [ma-crm](/projects/ma-crm) on Cloudflare. [AI Registry](/projects/ai-registry)
+becomes the system of record for AI work itself.
 
-[IT Asset Consolidator](/projects/it-assets) is the portfolio's other heavyweight at 110 sessions, merging dozens of site-level asset spreadsheets into one deduplicated dataset with review control, change tracking, and export back out — including direct Lansweeper SQL. [Summit](/projects/summit) replaces the emails, wikis and chat groups around a corporate event with one platform for admins, organisers, bookers and delegates. The [M&A CRM](/projects/mama) replaces an emailed Excel sheet with a shared deal pipeline, and exists twice — once on Kubernetes, once ported to Cloudflare Workers as [ma-crm](/projects/ma-crm) — deliberately deployed in parallel rather than migrated.
+Autumn 2026 added three more of the same kind. [Action Tracker](/projects/action-tracker) turns a
+person's Exchange inboxes into one reviewed list of actions, each tied to the quote it came from,
+and is in pilot on the corporate Kubernetes platform. [Runsheet](/projects/runsheet) replaces an
+event's emailed run-of-show with a shared live page where each supplier owns a column.
+[Compass](/projects/gods-eye) prototypes three ways to run an executive team's weekly management
+rhythm over one generated data set, and is moving towards a capture-first rollout.
 
-[AI Registry](/projects/ai-registry) applies the same instinct reflexively, becoming the system of record for AI work itself: every app, agent, integration, vendor and shadow-AI item under a four-gate review model and a Proposed → Active → Productised → Sustained → Retired lifecycle.
-
-Recurring decisions across this cluster favour auditability over convenience: lookup tables rather than database enums so pick-lists can evolve without a type migration; stage changes routed through a dedicated endpoint so history is always recorded; append-only action logs kept alongside denormalised status fields for cheap queries.
+The recurring decisions favour auditability and correctness under concurrency over convenience.
+Pick-lists are lookup tables rather than enums, stage changes go through one endpoint so history
+is always written, and append-only logs sit beside denormalised status fields. Runsheet enforces
+its rules (last admin, last owner, day locks, stale reads) as guards inside the same database batch
+as the write, so two people acting at once cannot both succeed. Action Tracker locks an email
+before its actions so concurrent decisions take turns, and [RISE Interactive](/projects/RISE-interactive)
+asserts that team headcounts reconcile to the total. A line that recurs across these projects
+states the common rule: nothing is silently dropped. A failure is kept, flagged and shown, not
+discarded.

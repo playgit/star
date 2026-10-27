@@ -2,64 +2,32 @@
 kind: project-brief
 title: transmeet-server
 project: transmeet-server
-sessions_through: 2026-09-18
-generated: 2026-09-21
+sessions_through: 2026-09-22
+generated: 2026-10-27
 ---
 
 ## What it is
 
-transmeet-server is the Python/FastAPI backend behind the TransMeet meeting-capture stack. The
-sibling Chrome extension records a meeting and POSTs the audio to `/ingest`. Everything after
-that happens here: ASR orchestration against a parakeet diarization service, the token-gated
-meeting page at `/m/<token>`, speaker renaming, LLM summarization, Mattermost DM delivery and
-retention sweeps. It runs on an internal GPU cluster as a single replica with SQLite on a
-node-local PVC. There is no login: the capability link in the DM is the permission.
+transmeet-server is the Python/FastAPI backend of TransMeet, a meeting-capture tool. A sibling Chrome extension uploads the recorded audio; this service runs parakeet ASR with diarization, serves a token-gated page where the user names the speakers and generates an LLM summary, sends the link by Mattermost DM and purges meetings after seven days. Since September it also takes transcripts pasted from other meeting tools. It runs as a Kubernetes pod on the GPU platform (Wanda), with SQLite on node-local storage and no login: the capability link is the only identity.
 
 ## Evolution
 
-The first sessions were a production-readiness pass. Two audit batches produced schema
-migrations, atomic worker leases, DM idempotency, a DM reconciler, ASR retry budgets and config
-validation. The work then moved to the meeting page (a dark redesign, per-section exports,
-reliable date-named downloads, copy-as-markdown, delete) and to operations: a dev ingest CLI,
-multi-hour meeting limits and Prometheus metrics. The eight-session `ui-improvements-2026-09`
-roadmap turned the page into a summary workbench, with design tokens and light mode, live
-progress with a learned ETA, summary options, context documents, regenerate, inline
-reattribution, and a feedback DM plus a `/help` guide. Hardening followed: worker drain,
-stale-job sweeps and document parsing in a killable child process. The latest arc, the `paste-transcript` roadmap, adds a second way in. A user
-pastes or uploads a transcript exported by Teams, Zoom, Meet, Otter or Fathom and gets the
-same rename and summary workflow, with no recording and no DM.
+It began in late April 2026 as a production-readiness pass. Two audit batches brought schema migrations, atomic worker leases, DM idempotency, ASR retry budgets and config validation, and the meeting page was fixed behind the ingress's `/transmeet` prefix and redesigned. May and June were driven by use: a misdirected DM that exposed a worse bug (a malformed username discarded the whole upload), higher limits for multi-hour meetings (Kam chose raising the ceilings over chunking the audio), Prometheus metrics, client-requested delete and copy-as-markdown, and reliable downloads. In early September the eight-session `ui-improvements-2026-09` roadmap turned the page into a summary workbench: light mode, live progress with a learned ETA, framing, length and effort options, context documents, regenerate with the previous version kept, inline speaker reattribution, a feedback DM and a `/help` guide. A hardening pass followed: worker drain, stale-job sweeps, a test-suite hang traced to a conda SQLite build, and upload hygiene. The last arc, the `paste-transcript` roadmap, added pasted transcripts as a second way in, parsing exports from Teams, Zoom, Google Meet, Otter and Fathom, with no DM. Autopilot stopped, as designed, at the attended deploy, which ran on 21–22 September with Kam's go-ahead.
 
 ## Key decisions
 
-- Never reject an upload over a bad Mattermost username. The username is DM-only metadata, so
-  a typo must not cost the user their recording, and the guard moved down to the DM layer.
-- SQLite compare-and-swap worker leases instead of Redis or a lock service, to honour the
-  no-extra-infrastructure rule. Stale leases expire, so a crashed worker can't block a job forever.
-- Document extraction runs in a spawned child process, not a thread. A thread can't be killed
-  and pure-Python parsers hold the GIL. A child can be counted, memory-capped and kept away
-  from the parent's secrets.
-- The transcript parser runs every format strategy and scores each one by how many lines it
-  explains and how plausible its speakers look, falling back to one "Unknown speaker" block. A
-  bare `10:01` is read as an offset, not a clock time, so an excerpt keeps its times.
+- **SQLite compare-and-swap leases, not Redis or a lock service**: the project allows no extra infrastructure, and an expiring lease means a crashed worker cannot hold a job forever.
+- **Prefix-agnostic URLs, not a configured root path**, which would mean editing the deployment ConfigMap in another repo (marvin-base). The bug class kept returning: until September the no-store headers were never sent in production, because the middleware matched the prefixed path.
+- **Never reject an upload over a bad Mattermost username**: it is DM-only metadata, and a typo must not cost the user a recording.
+- **Document extraction in a killable child process, not a thread**: a thread cannot be stopped and pure-Python parsers hold the GIL, while a child can be killed, counted, memory-capped and denied the parent's secrets.
+- **The paste parser scores every format strategy** by the lines it explains and how plausible its speakers look, falling back to one "Unknown speaker" block.
 
 ## Current state
 
-The recording pipeline (ingest, ASR, rename, summary, DMs, retention) runs in production behind
-an ingress prefix, and the platform scrapes its Prometheus metrics. Paste-transcript sessions
-1–4 are built: the stdlib-only parser, migration v21, `GET`/`POST /paste` with rate limiting and
-`.docx` through the extraction sandbox, and paste-aware pages and docs. The suite passes 929
-tests and ruff is clean. Session 2 found and fixed a live bug: the no-store and referrer headers
-were never sent under the production path prefix. Everything since the last cluster rollout,
-the 2026-09 roadmap included, is committed but not running in the pod.
+Since 22 September production runs the current code, paste release included, after an idle-gated rollout with a database backup before migration v21; every production check passed. Kam's real transcripts were parsed locally, never uploaded, and the two gaps they exposed were fixed and redeployed the same day. The suite grew from 63 tests in April to 929 by mid-September, with ruff clean. The extension's paste link is packaged as v3.22.0. Extended effort is off by default.
 
 ## Open threads
 
-- The attended production deploy (paste-transcript session 5) is waiting for Kam's go-ahead. It
-  also brings the header fix live. The real-file acceptance pass and a Web Store upload follow.
-- The extended-effort prompt harness has never been run against the real vLLM. That run gates
-  enabling `LLM_EXTENDED_ENABLED`.
-- Security items still open: public `/metrics`, `/docs` and `/openapi.json`, no
-  Content-Security-Policy header, and a prefix-strip contradiction between marvin-base's
-  deployment and ingress manifests.
-- The test suite still hangs occasionally under parallel load, from lifespan tasks cancelled
-  mid-DB-call that wedge an aiosqlite thread.
+- The Web Store upload of extension v3.22.0 is Kam's; its commit, the server's real-file fix and a marvin-base commit were left unpushed.
+- The Teams parsing heuristics are unverified against a real Teams export.
+- Extended effort needs one harness run against the real vLLM before it is switched on.

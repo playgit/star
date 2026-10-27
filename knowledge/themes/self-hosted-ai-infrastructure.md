@@ -1,15 +1,37 @@
 ---
 kind: theme
 title: Self-hosted AI infrastructure
-generated: 2026-09-21
+generated: 2026-10-27
 ---
 
-The single most consistent commitment across this portfolio is that AI runs on hardware the organisation owns. Nothing in the AI stack depends on a commercial model API.
+The most consistent commitment across this portfolio is that AI runs on hardware the organisation
+owns, with a gateway in front of it and the runbook kept as a tracked artefact.
 
-The anchor is [marvin-base](/projects/marvin-base), the configuration and runbook repository for Wanda — a 4× NVIDIA L40S server (184 GB VRAM, no NVLink) running k3s. It does not hold application code; every service on the box lives in its own repo and is deployed, routed, monitored and recovered from here. Over 70 sessions it grew from a phased model-serving build-out into a full operations practice: TLS, disaster recovery, seven waves of observability, GPU co-tenancy between competing models, network fault diagnosis, and API-key auth with usage tracking.
+The anchor is [marvin-base](/projects/marvin-base), the configuration and runbook repository for the
+GPU platform (Wanda): one k3s server with four NVIDIA L40S cards. Services keep their own repos but
+are deployed, routed, monitored and recovered from it. Over 75 sessions it grew from a meeting
+transcription box into a general platform: a keyed model gateway that stores no prompts, a chat UI,
+translation, speech-to-text, deck generation and internal web apps. Its model operations include a
+canary that restarts a CPU model that corrupts silently, GPU pinning for co-tenant pods, and a
+bake-off that kept a translation model for literal fidelity. In October a retired meeting platform
+let transcription drop to one worker, and a second copy of the 27B model took the spare memory on
+its card.
 
-In August 2026 a second machine arrived and got its own layer. [gx10-platform](/projects/gx10-platform) fronts a DGX Spark GB10 (Grace ARM64, 128 GB unified memory) with one Caddy on 80/443, an always-on LiteLLM gateway, and a Python CLI that parks and unparks GPU-heavy apps against a declared memory budget. Because unified memory is a hard shared ceiling rather than per-card VRAM, the budget ledger and a normative app contract became the platform's central abstraction — apps plug in through a manifest rather than helping themselves. September added model aliases: an app asks the gateway for a platform-owned name such as `meet-summariser`, and one `gx10 use` command makes a model resident and points the alias at it. gx10-meet's frozen quality gate then passed unchanged against three different backends, including Atlas, a non-vLLM Rust engine that cold-starts in 43 seconds against vLLM's 14 minutes.
+A second machine got its own layer in August. [gx10-platform](/projects/gx10-platform) fronts a DGX
+Spark with 128 GB of unified memory, where one shared ceiling made a memory budget and a normative
+app contract the central idea. Apps ask the gateway for a role such as `meet-summariser` rather
+than a model, and one command makes a model resident and points the role at it. In September its
+panel was rebuilt in plain words after Kam could not tell what its controls meant, and it gained
+image generation, a model hub, a chat and a Python client.
 
-The workloads themselves are all local: [Sovereign Translate](/projects/sovereign-translate) serving Tower-Plus-9B through vLLM, [Parakeet](/projects/parakeet-diarized) transcribing at GPU speed, [gx10-meet](/projects/gx10-meet) running Parakeet-TDT and a 27B summariser side by side, [FasterPPT](/projects/pptx-harness) generating decks with no data leaving the LAN, and [ADJAICENT](/projects/adjaicent) pointing a browser extension at the internal gateway — which since September also accepts a user's own OpenAI-compatible endpoint, such as a local Ollama or LM Studio server.
+The workloads are local too: translation in [Sovereign Translate](/projects/sovereign-translate),
+transcription in [Parakeet](/projects/parakeet-diarized) and [gx10-meet](/projects/gx10-meet), decks in
+[FasterPPT](/projects/pptx-harness), and the model calls behind [Action Tracker](/projects/action-tracker),
+[RISE Interactive](/projects/RISE-interactive)'s lesson chat, [Compass](/projects/gods-eye) and
+[Star](/projects/star). [AI Gateway](/projects/ai-dmz) is the governance counterpart, obfuscating
+personal data before a prompt reaches any provider.
 
-[AI Gateway](/projects/ai-dmz) is the governance counterpart: an enterprise gateway that obfuscates PII before prompts reach a provider and de-obfuscates on the way back, with streaming preserved, LDAP-backed RBAC, and audit logging. Together the pattern is consistent — own the inference, put a gateway in front of it, and make the operational runbook a tracked artefact rather than tribal knowledge.
+Commercial services appear only where the venue or the job requires it. [SLS 2026](/projects/sls-2026)
+ran its summit from a Cloudflare host that cannot reach the GPU platform, so its AI coach used a
+provider profile for that week, and the narrated product films use a commercial text-to-speech
+voice.

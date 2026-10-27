@@ -2,69 +2,32 @@
 kind: project-brief
 title: marvin-base
 project: marvin-base
-sessions_through: 2026-09-14
-generated: 2026-09-21
+sessions_through: 2026-10-26
+generated: 2026-10-27
 ---
 
 ## What it is
 
-marvin-base is the platform-configuration and operational-runbook repository for Wanda, a single
-4× NVIDIA L40S server (184 GB VRAM, no NVLink) running k3s. Every service on that box (meeting
-transcription and summarisation, Ukrainian→English translation and OCR, chat, speech-to-text,
-FasterPPT deck generation and several internal web apps) lives in its own repo but is deployed,
-routed, monitored and recovered from here. It serves staff over LAN/VPN behind one FQDN.
+marvin-base is the configuration and runbook repository for the GPU platform (Wanda): one k3s server with four NVIDIA L40S cards (184 GB VRAM). Services keep their own repos but are deployed, routed, monitored and recovered from here, serving staff over the LAN and VPN: TransMeet's meeting transcription and summarisation, Ukrainian→English translation, speech-to-text, a keyed model gateway, a chat UI, FasterPPT deck generation and internal web apps.
 
 ## Evolution
 
-It began in April 2026 as an empty repo: the box was cleaned up and parakeet-diarized (ASR +
-pyannote) was stood up as the priority meeting workload. A summarisation model, a LiteLLM
-gateway, trusted TLS and a Chainlit chat UI followed. From late April the focus shifted to
-operations: a disk-pressure eviction storm forced image digest-pinning and a Docker data-root
-migration, a disaster-recovery audit produced runbooks and validation scripts, and an
-observability push added Prometheus, Grafana, blackbox probes and Alertmanager→Mattermost
-alerts. Mid-2026 brought a dual-VRF asymmetric-routing fix, then summer turned the box into a
-general hosting platform: transmeet-server, it-assets, NexusOS, OnlyOffice, Whisper STT, a
-landing page and self-service LiteLLM keys with usage tracking. The chat model moved
-Qwen3.5→3.6→3.8 with vision. In September a six-session migration moved FasterPPT onto the box:
-a VLM critic plus embed and rerank models on shared GPUs, the app pod, a contention test
-against TransMeet, then monitoring and docs. That half-landed the long-deferred RAG phase
-(Qdrant is still deferred). The latest session published a dated model-provenance snapshot on
-the landing page.
+It began in April 2026 with parakeet (ASR plus diarization) as the priority meeting workload, then a Qwen 27B summariser behind a LiteLLM gateway, organisation-trusted TLS and a chat UI. A late-April disk-pressure eviction storm prompted digest pins and a disaster-recovery runbook. June built out observability in waves and designed a policy-routing fix for the 25 GbE return path. July broadened it into a general platform: a landing page, per-user LiteLLM keys with self-service requests, NexusOS, an OnlyOffice workspace and Whisper on a shared GPU. August turned to model operations: a canary for a CPU model that corrupts silently, Qwen3.8-27B with vision, and a bake-off that kept Tower-Plus for translation because the 27B paraphrased where bank and legal documents need literal fidelity. September moved FasterPPT onto the box and handed the landing page and monitoring to a separate repository. In October the Webbridge meeting platform's retirement let parakeet drop to one worker, and a second 27B copy took its card's spare VRAM behind an nginx balancer.
 
 ## Key decisions
 
-- **Single-card dense 27B over the planned 80B tensor-parallel pair.** GPUs 0+1 were already
-  committed to translation, tensor parallelism pays a PCIe tax without NVLink, and output tests
-  preferred dense quality.
-- **Digest-pin images and move Docker's data-root off `/`.** A full root LV led to evictions and
-  containerd GC deleting `:latest` images that `imagePullPolicy: Never` could not recover.
-  Pins let kubelet refetch identical bits. In September the cpu-moe pods were pinned to the
-  digest already running, so behaviour did not change.
-- **Connmark policy routing for the 25 GbE return path**, not per-subnet routes, because an
-  org-wide route list would be unmaintainable and break management access.
-- **Env-var GPU UUID pinning for co-tenant pods.** All device-plugin slots were already allocated
-  and time-slicing is non-deterministic. FasterPPT's three model pods use the same mechanism.
-- **Fix gateway defects at the gateway.** LiteLLM sends `encoding_format: null`, which vLLM
-  rejects, so `pptx-embed` defaults it to `float` in the LiteLLM config instead of making clients
-  change.
+- **A single-card dense 27B, not an 80B tensor-parallel pair:** two cards already served translation, tensor parallelism pays a PCIe tax without NVLink, and Kam's tests preferred its output to a MoE's.
+- **Digest-pin images.** Under `imagePullPolicy: Never` a garbage-collected image stranded pods; a pinned digest lets kubelet re-fetch the same bits. Locally built images cannot be re-pulled, so cleanups delete by explicit ID, never `--prune`.
+- **Pin co-tenant pods (Whisper, FasterPPT's models) to a GPU by UUID** through an environment variable: all four device-plugin slots were taken, and time-slicing is node-wide and non-deterministic.
+- **Absorb change on the platform, not in clients:** LiteLLM's null `encoding_format`, which vLLM rejects, defaults to `float` in its config, and `chat` outlived the rename to `qwen3.8-27b` as an alias because scoped keys have no migration tooling.
+- **Meetings first:** vLLM keeps priority scheduling so TransMeet's summaries jump the queue, accepting a bug that zeroes prefix-cache hits, and FasterPPT's move had to prove it would not starve them.
 
 ## Current state
 
-Live and in daily use: roughly twenty pods across model serving, web apps and monitoring.
-Grafana is the status page, alerts arrive as Mattermost DMs, a model-canary watchdog self-heals
-a known corruption mode, and a weekly containerd prune caps disk growth. FasterPPT is live and
-monitored; its five test decks scored above the old host's baseline. The landing page and
-`llms.txt` now carry a model-provenance record (weights revision, engine version, precision, KV
-dtype) read from the running pods. Disaster recovery is documented and checked by scripts, but
-has never been rehearsed on hardware.
+Live and in daily use, with more than twenty platform pods. The 27B (vLLM 0.27.1) took about 24K requests a week before the second copy, nearly all through LiteLLM, which needs a key, stores no prompts or responses and keeps usage metadata seven days. Grafana is the status page, alerts arrive as Mattermost DMs, and a canary restarts a corrupted CPU model. The landing page carries a dated model-provenance record and asks people not to connect coding agents. A full rebuild is validated by script, not rehearsed on hardware.
 
 ## Open threads
 
-- FasterPPT is deliberately unadvertised (no landing card or `llms.txt` entry) until Kam asks.
-  Its 27B golden baseline and the manual PowerPoint pass are still outstanding.
-- `docs/model-provenance.md` is a snapshot. It has to be refreshed whenever weights or engine
-  digests change, and the speaches release number has not been recorded yet.
-- k3s containerd still sits on the root LV; the prune limits growth, not the risk.
-- `qwen3.6-35b-a3b` has streamed gibberish while the model-canary reported green, so its
-  prompt and thresholds need review.
-
+- As of 30 September, chat-ui's rebuilt image (no SDK retries) was imported but not rolled out, and the CPU 35B's move to llama.cpp build 11277 was on watch.
+- Qwen3.8 invents fetch URLs in tool calls (an upstream training quirk): messages to the reporter, OpenCode key holders and IT (to block the hostnames) were drafts; three of those keys lack contact metadata.
+- FasterPPT stays off the landing page until Kam asks; its 27B golden baseline and a manual PowerPoint pass are outstanding.
