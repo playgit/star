@@ -70,6 +70,12 @@ export const PRIVATE_SUFFIXES: readonly PrivateSuffix[] = [
   { suffix: "qtz.ltd", replacement: "org-d.example", subdomains: "keep" },
   { suffix: "apipana.com", replacement: "client-g.example", subdomains: "keep" },
   { suffix: "tekn.group", replacement: "org-e.example", subdomains: "keep" },
+  // classified 2026-11-11 from the sync's unclassified list: an org domain in a multi-org
+  // deployment (its session pairs it with org-e), a non-delegated DNS zone, and a DNS provider's
+  // NS domain. `first` keeps a label like `ns1` and drops the rest.
+  { suffix: "tuki.group", replacement: "org-f.example", subdomains: "keep" },
+  { suffix: "bit2host.com", replacement: "client-h.example", subdomains: "first" },
+  { suffix: "cdnetdns.net", replacement: "client-i.example", subdomains: "first" },
   // a Cloudflare-owned domain whose *subdomain* is the secret: the tunnel UUID routing
   // evo.expertsplus.ai. `hash` is exactly the case this mode exists for.
   { suffix: "cfargotunnel.com", replacement: "tunnel.example", subdomains: "hash" },
