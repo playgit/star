@@ -1,7 +1,7 @@
 ---
 kind: overview
 title: Portfolio overview
-generated: 2026-10-27
+generated: 2026-11-16
 ---
 
 ## What this portfolio is
@@ -9,14 +9,14 @@ generated: 2026-10-27
 This is the tracked software output of one person, Kam, working AI-assisted across everything in
 `~/_Dev` and `~/_PRJ`. Every working session ends with a `/wrapup`-style summary, and those
 summaries are ingested into the database this dashboard and its copilot sit on. The record holds
-1,571 sessions over 224 active days, from December 2025 to 26 October 2026, across 113 non-fork
-projects, 70 of which have recorded sessions.
+1,700 sessions over 236 active days, from December 2025 to 16 November 2026, across 121 non-fork
+projects, 74 of which have recorded sessions.
 
-By category the non-fork projects split into Developer Tooling (31), Enterprise Apps (26),
-Infrastructure (12), Meetings & Speech (10), Prototypes/POCs (8), AI Platform (8) and Knowledge &
-RAG (6), with smaller clusters in standards, browser extensions and analytics. The recurring stack
-is Docker (59 projects), Node.js (54), TypeScript (44), Python (40) and React (40), with Next.js and
-FastAPI as the main application frames and SQLite or PostgreSQL behind them.
+By category the non-fork projects split into Developer Tooling (34), Enterprise Apps (28),
+Infrastructure (13), Meetings & Speech (10), Prototypes/POCs (9), AI Platform (8) and Knowledge &
+RAG (7), with smaller clusters in standards, browser extensions and analytics. The recurring stack
+is Docker (64 projects), Node.js (58), TypeScript (47), Python (42) and React (42), with Next.js,
+Express and FastAPI as the main application frames and SQLite or PostgreSQL behind them.
 
 ## The arc of the work
 
@@ -45,22 +45,27 @@ roadmap as 35 offline scenes, and the leadership-summit tools in [SLS 2026](/pro
 dashboard, was built in a day, and [cc-star-skills](/projects/cc-star-skills) began with its autopilot
 loop.
 
-**September 2026: measurement and hardening.** The busiest month, at 367 sessions. gx10-platform
-added model aliases and a long-context benchmark. Star became a 15-session course in retrieval,
-then redacted hostnames and people's names. SLS 2026's game reached v5, and its AI coach, YODA,
-gained a case-diagnosis room. [RISE Interactive](/projects/RISE-interactive) split a "DevOps role"
-request into Build and Run roles and added analytics and data-science roles. transmeet-server
-released paste-a-transcript, and [Runsheet](/projects/runsheet) and [Compass](/projects/gods-eye) were
-each built in a day or two.
+**September 2026: measurement and hardening.** The busiest month, at 367 sessions. Star became a
+15-session course in retrieval, then redacted hostnames and people's names. SLS 2026's game reached
+v5, and [Runsheet](/projects/runsheet) and [Compass](/projects/gods-eye) were each built in a day or
+two.
 
-**October 2026: real rooms and real platforms.** 258 sessions by the 26th, as the work met its
-users. [Action Tracker](/projects/action-tracker), 91 sessions in the month, built its first version
-in a day, then hardened, deployed to the corporate Kubernetes platform (DLCP) and took a pilot's
-feedback. SLS 2026 ran a five-day senior-leadership summit from 19 to 23 October. RISE Interactive
-took its CIO rollout through a pilot, fixed its admin figures and reached 29 roles. Star became
-move-aware after an archived-roadmap bug deleted sessions, cc-star-skills shipped `showcase`, which
-turns a scripted tour into a film, a live demo and an in-app tour, and [findserver](/projects/findserver)
-was built in a day.
+**October 2026: real rooms and real platforms.** 291 sessions, as the work met its users.
+[Clarity](/projects/action-tracker), the inbox-to-actions app first called Action Tracker, logged all
+118 of its sessions in the month: a first version in a day, then a deploy to the corporate
+Kubernetes platform (DLCP), a pilot, a UX roadmap and a readiness review. SLS 2026 ran a five-day
+senior-leadership summit from 19 to 23 October. [RISE Interactive](/projects/RISE-interactive) took
+its CIO rollout through a pilot and reached 29 roles, and at the month's end
+[ArtisanX](/projects/artisan) opened as the planning workspace for the group's enterprise stack.
+
+**November 2026: the platform pays off.** 96 sessions by the 16th. The [Campaign briefing
+tool](/projects/campaign-brief) logged 49 sessions in five days: it cloned Clarity's platform, web
+shell and chart, reached DLCP on its first day, and had 1.5.0 live by the fourth. Compass gained the
+Vitals harness, which turns an executive team's recorded meetings into a reviewed, line-grounded
+record. RISE Interactive built assessment rounds with snapshot emails and began a content refresh.
+ArtisanX turned conversations with the CEO and the CIO into a Commander's Intent, and
+[auto-ontology](/projects/auto-ontology) started moving a fork of NVIDIA's Auto-Ontology onto the
+on-prem models.
 
 ## What the body of work demonstrates
 
@@ -69,27 +74,29 @@ deck generation are self-hosted; commercial services appear only where a venue o
 them.
 
 **Problems are root-caused against real artefacts.** [Sovereign Translate](/projects/sovereign-translate)
-traced blank values to a hybrid PDF whose filled-in fields were images. Action Tracker's first
-deploys fixed what only DLCP could show, and Star traced 305 lost sessions to a prune that treated a
-moved file as deleted.
+traced blank values to a hybrid PDF whose filled-in fields were images, Clarity's first deploys
+fixed what only DLCP could show, and Star traced 305 lost sessions to a prune that treated a moved
+file as deleted.
 
-**Delivery is planned in gated sessions.** Builds become roadmaps of one-context sessions, each
-with a verification gate, and the practice ships as tooling, with an autopilot that runs sessions
-unattended and stops wherever a person must decide.
+**Rebuilds are proven against what they replace.** The Campaign briefing tool compares every engine
+result byte for byte with the prototype's recorded output, and checked its 144 translated field
+conditions with 62,871 differential comparisons. Compass's
+harness grounds each extracted meeting item in a transcript line: 99.8% of 3,777 items on its last
+run.
 
 **Claims come with numbers, including unflattering ones.** Star records that hybrid search could
 not beat semantic search alone, that graph expansion hurt ranking and that fine-tuning added no
-knowledge; RISE Interactive fixed its figures before explaining them.
+knowledge. Compass's harness gave its own verdict as "not yet".
 
-**Privacy is built into the mechanism.** Action Tracker treats a database administrator as the
-adversary and proves its confidentiality with a check that must catch a planted string, and Star
-redacts names in its write path.
+**Privacy is built into the mechanism.** Clarity treats a database administrator as the adversary,
+RISE Interactive's snapshot emails use words rather than scores and suppress groups under five, and
+Star redacts names in its write path.
 
 ## Current focus
 
-At the end of October the work centres on getting finished things into use. Action Tracker's pilot
-release waits on one real-model evaluation. RISE Interactive's next phase is assessment rounds with
-a private results email, and its recent work waits to be pushed and deployed. SLS 2026's summit is
-over, with the week's synthesis still to become slides. Compass's proposal and capture-first
-rollout, Runsheet's production click-throughs and findserver's acceptance run, blocked by endpoint
-security software on the build machine, are the other open fronts.
+In mid-November most fronts wait on a release or a person. RISE Interactive's 4.6.0 is cut but not
+pushed. Clarity's post-1.4.0 work waits on a push and its real-model evaluation. The Campaign
+briefing tool's live smoke test needs a second person. Compass has a conferencing roadmap next and a
+date in the room on 7 December. ArtisanX's proposed decisions go to the CEO and the CIO in the week of 16 November,
+and its review site needs a redeploy. On the devserver, the backup timer was never installed, so
+nothing has been backed up since 17 August.

@@ -1,7 +1,7 @@
 ---
 kind: theme
 title: Self-hosted AI infrastructure
-generated: 2026-10-27
+generated: 2026-11-16
 ---
 
 The most consistent commitment across this portfolio is that AI runs on hardware the organisation
@@ -26,10 +26,12 @@ image generation, a model hub, a chat and a Python client.
 
 The workloads are local too: translation in [Sovereign Translate](/projects/sovereign-translate),
 transcription in [Parakeet](/projects/parakeet-diarized) and [gx10-meet](/projects/gx10-meet), decks in
-[FasterPPT](/projects/pptx-harness), and the model calls behind [Action Tracker](/projects/action-tracker),
+[FasterPPT](/projects/pptx-harness), and the model calls behind [Clarity](/projects/action-tracker),
 [RISE Interactive](/projects/RISE-interactive)'s lesson chat, [Compass](/projects/gods-eye) and
-[Star](/projects/star). [AI Gateway](/projects/ai-dmz) is the governance counterpart, obfuscating
-personal data before a prompt reaches any provider.
+[Star](/projects/star). In November [auto-ontology](/projects/auto-ontology) began porting a fork of
+NVIDIA's Auto-Ontology onto the internal models, after first measuring the unchanged project on
+NVIDIA's own cloud and harness. [AI Gateway](/projects/ai-dmz) is the governance counterpart,
+obfuscating personal data before a prompt reaches any provider.
 
 Commercial services appear only where the venue or the job requires it. [SLS 2026](/projects/sls-2026)
 ran its summit from a Cloudflare host that cannot reach the GPU platform, so its AI coach used a

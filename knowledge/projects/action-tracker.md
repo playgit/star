@@ -1,65 +1,62 @@
 ---
 kind: project-brief
-title: Action Tracker
+title: Clarity (Action Tracker)
 project: action-tracker
-sessions_through: 2026-10-26
-generated: 2026-10-27
+sessions_through: 2026-10-28
+generated: 2026-11-16
 ---
 
 ## What it is
 
-Action Tracker reads a person's own Exchange inboxes, across several mailboxes, works out what
-each email is asking of them, and presents one reviewed list of actions, each with the verbatim
-quote it came from. The case it exists for is the forwarded thread with a one-line ask. It is
-multi-user with no team view, makes its model calls to the on-prem GPU platform (Wanda), and runs
-as an Express API and worker, a Next.js web app and PostgreSQL, deployed for a pilot on the
-corporate Kubernetes platform (DLCP).
+Clarity (still `action-tracker` in code and deployment) reads each signed-in person's own
+Exchange inboxes, works out what each email asks of them, and keeps one reviewed list of
+actions, each with the verbatim quote it came from. It was built for the forwarded thread with a
+one-line ask. It is multi-user with no team view, calls the on-prem GPU platform (Wanda), and runs
+as an Express API and worker, a Next.js web app and PostgreSQL on the corporate Kubernetes
+platform (DLCP).
 
 ## Evolution
 
-The 18-session V1 roadmap ran on 1 October 2026, much of it headless under autopilot: a fake
-Exchange to build against, envelope encryption, the EWS client, a Postgres-backed queue, a
-pipeline that segments threads and finds forwards, two model passes checked in code, review with
-reason-coded corrections, a learning loop over past corrections, filing, retention and a
-confidentiality proof. An independent review the next day became an eleven-session fix roadmap,
-and colleagues began a trial on the devserver.
-
-Through October it gained authenticator-code sign-in, dark mode, self-registration with an
-admin-set code, and a narrated landing film. From mid-October the work turned to deployment: a
-Silver audit found the stack already conformed, so a roadmap adapted the chart to DLCP, added a
-bootstrap admin code and rehearsed on a local cluster shaped like DLCP. The latest roadmap turned
-the pilot users' nine requests into code.
+The 18-session V1 roadmap ran on 1 October 2026, much of it under autopilot: a fake Exchange,
+envelope encryption, an EWS client, a Postgres queue, forward detection, two model passes checked
+in code, reason-coded review, a learning loop, filing, retention and a confidentiality proof. An
+independent review became an eleven-session fix roadmap while colleagues trialled the app.
+October then added authenticator-code sign-in, dark mode, self-registration and a landing film.
+Mid-month the chart was adapted to DLCP and rehearsed locally, and releases 1.3.0 and 1.4.0 went
+live. The last week turned the pilot users' nine requests into code, ran an eleven-session UX
+roadmap (longer sign-in, clearable flags, restore, AA contrast, shortcuts), held a readiness review
+before more people join, and replaced the film with a narrated guide whose headline avoids the word
+email, because Clarity may later read more than mail.
 
 ## Key decisions
 
-- **The model's answer is checked in code, and nothing is silently dropped.** Each action's
-  evidence quote must appear in the segment it names, and its title must use a telling word from
-  the email itself; anything that fails goes to review, flagged. A first word-list version let
-  about fifty vague titles through, so it was rebuilt around that grounding.
-- **The design treats a database administrator as the adversary.** Every record has its own data
-  key bound to its row, credentials are bound to their Exchange endpoint, session tokens are
-  stored only as hashes, and logs take allowlisted fields only. A confidentiality check searches
-  dumps, logs, queues and metrics for every fixture string, and must first catch a planted one.
-- **A rejected password is sent exactly once.** One mailbox gateway is the only path from a
-  stored credential to Exchange, and the rule is enforced in four independent places.
-- **Authenticator codes, with SSO parked rather than deleted.** They replaced one shared trial
+- **The model's answer is checked in code, and nothing is silently dropped** — each evidence quote
+  must appear in its segment and each title must use a telling word from the email, or the action
+  goes to review, flagged. A word-list check let about fifty vague titles through, so it was
+  rebuilt around grounding.
+- **Each record has its own data key, bound to its row** — the design names a database
+  administrator as the adversary, so credentials are bound to their Exchange endpoint and session
+  tokens are stored as hashes.
+- **A rejected password is sent exactly once** — each retry is a failed sign-in on the person's
+  Exchange account, so one gateway is the only path to Exchange, and the rule now holds per
+  account across mailboxes and in the browser.
+- **Authenticator codes, with SSO parked rather than deleted** — they replaced a shared trial
   account.
-- **Deploy as-is first, tighten later, and rehearse everything locally**, because nobody can see
-  pods or logs on DLCP. Secrets were sealed before the first deploy, so no plain value reached git
-  or a job log.
+- **Deploy as-is first and rehearse locally** — nobody can see pods or logs on DLCP, so the chart
+  is checked at render time and installed on k3d first, and a bootstrap code makes the first admin
+  because there is no `kubectl exec`.
 
 ## Current state
 
-Release 1.4.0 runs on DLCP with egress locked to the Exchange and GPU hosts and 13 alerts, each
-with an SOP; a real mailbox syncs and extracts. The pilot changes (a waiting-on tally, Cc
-awareness, SuccessFactors and Confluence notices read without a model call, new prompt versions)
-are complete but unreleased. About 2,900 API and 930 web tests, 63 end-to-end tests and the
-confidentiality check pass.
+Sessions last verify release 1.4.0 on DLCP: egress locked to Exchange and GPU hosts, 13 alerts
+with SOPs, a real mailbox syncing. The later work is on `main`, with the push to `dlcp-main` left
+to Kam. The readiness review found no cross-user path but an app sized for one person, so DLCP now
+runs three workers. The last gates passed 75 end-to-end tests and the confidentiality check.
 
 ## Open threads
 
-- The real-model evaluation has not been run; it gates the pilot release, after which the nine
-  requests are walked through with the pilot users.
-- Alerts fire only in Prometheus until the platform team says how the channel reaches a person.
-- Hardening waits on other teams.
-- Whether the pilot needs corporate SSO for a second factor.
+- The real-model eval (`pnpm eval --model http`), which gates the release, and the by-hand checks
+  on real Exchange are unrecorded, and CI runs no tests.
+- After release, walk the nine requests and the UX changes with the pilot users.
+- The guide film's narrator model shuts down on 6 January 2027; after that it can be re-rendered
+  but not re-voiced.

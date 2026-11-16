@@ -1,34 +1,65 @@
 ---
 kind: project-brief
-title: ai-hub
+title: AI Hub
 project: ai-hub
-sessions_through: 2026-07-06
-generated: 2026-07-28
+sessions_through: 2026-11-10
+generated: 2026-11-16
 ---
 
-**What it is**
+## What it is
 
-AI Hub is a full-stack learning and portfolio-management platform: an interactive lesson reader with a split-view AI chat panel, a runnable prompt-template engine, and a Grid/Board/List portfolio explorer with full admin CRUD. It began as a discovery shell over the internal product portfolio and is now the single management tool for it, serving internal users from the kampoc devserver.
+AI Hub is an internal learning and portfolio platform: a lesson reader over RISE-interactive
+content with a floating AI chat, a runnable prompt-template engine, and a Grid/Board/List
+portfolio explorer with admin editing. It is a Vite + React SPA with a bundled Express +
+better-sqlite3 server, and its HTML demo uploads now also host the team's surveys and sign-up
+forms.
 
-**Evolution**
+## Evolution
 
-The project launched in early April 2026 as a client-only Vite + React shell mapping 56 repos against the products in the orchestration briefs. Within days it pivoted from read-only shell to the portfolio's single admin tool, lifting the kanban board from poc-show and adding archive/delete, featured toggles, and a green-badge highlight editor. In parallel it integrated RISE-interactive training content via new public APIs and built the embedded lesson reader — split-view lessons with "Try in Chat" buttons, a persistent prompt library, and lesson-grounded chat suggestions. A visual redesign brought a multi-color per-page palette, lucide icons, mobile bottom tabs, and a light theme. Late April the Experiment page became a template engine: typed form fields, `{{variable}}` placeholders, real LLM execution. The structural turn came in May: the Express + better-sqlite3 backend was absorbed into the repo, retiring poc-show and making AI Hub a single-deployable Node container. June was demo-platform work — standalone HTML demos with an injected `window.storage` bridge, and the live SLS survey (hidden admin panel, CSV export, wipe). July closed the loop on real inference: the chat now authenticates against the internal LiteLLM/Qwen3 endpoint on wanda-gpu-2 with a real API key.
+It began on 5 April 2026 as a client-only shell mapping 56 repos to the products in the
+orchestration briefs, with mocked AI tools. The same day it became the portfolio's admin tool,
+lifting the kanban board from [poc-show](/projects/poc-show). April added public endpoints in
+[RISE-interactive](/projects/RISE-interactive), an embedded lesson reader with "Try in Chat"
+buttons, a redesign and a role-based training catalog. By late April the chat streamed from an
+internal LiteLLM/Qwen3 endpoint, grounded in the open lesson through its system prompt, and the
+Experiment page was a template engine with typed fields and `{{variable}}` placeholders.
 
-**Key decisions**
+On 1 May the poc-show backend was absorbed, retiring that service. June added HTML demos with an
+injected `window.storage` bridge; the SLS survey ran on it, with a hidden admin panel, CSV export
+and a real wipe. In July the endpoint began requiring a key, and a real one was wired in.
 
-- Vite + React SPA over Next.js — a client-side shell, not SSR, matching the sibling poc-show/ai-show stack.
-- AI Hub became the single admin tool (poc-show demoted to backend, then absorbed) because kampoc's edit UX was poor and one management surface was wanted; better-sqlite3 was chosen over poc-show's sql.js because its synchronous API removes the in-memory-then-flush pattern while keeping an identical file format.
-- Chat responses were mocked in Phase 1 — real inference was deferred until the [AI Gateway](/projects/ai-dmz) sandbox path existed, to avoid API-key handling in the client.
-- Archive reused the existing `archived` status rather than a new `hidden` field, keeping the schema unchanged and the existing filter logic intact.
-- The legacy `stage` column was retired (nulled) rather than kept in sync with `status`, because syncing would require every write path to remember it — this fixed projects silently reverting after restarts.
-- API key delivered via client env var / Docker build arg rather than a backend proxy — the site is LAN-only and the SSE proxy work wasn't justified for a low-value key.
+Four quiet months followed. In November the work moved from the app to tooling around its demo
+path: a `/survey` project skill that builds every survey from a JSON definition through one shared
+`engine.html`, a git-tracked but undeployed `surveys/` folder and the repo's first `CLAUDE.md`.
+The next day the first engine-built form went live: a registration form for the Wanda-2-GPU show
+& tell on 18 November.
 
-**Current state**
+## Key decisions
 
-A self-contained Node container (SPA + API + SQLite) deployed on `devserver.internal.example` with a host-specific `DEPLOY.md` runbook. Live LLM chat works end to end; demos including the SLS survey are in production; admin lifecycle management is complete. Mature and actively used.
+- **Single admin tool, not a read-only shell** — the old edit UX was poor and one place to manage
+  the portfolio was wanted; porting poc-show's proven kanban saved a rebuild.
+- **better-sqlite3 over poc-show's sql.js** — the synchronous API removes the flush-after-write
+  pattern, and the identical file format let the existing database boot without a migration.
+- **Demo storage by direct `fetch` from a same-origin iframe** — simpler than a `postMessage`
+  bridge; letting uploaded HTML reach any `/api` route was accepted because uploads are admin-only.
+- **Browser-side key over a backend proxy** — the site is LAN-only and the key low-value, so an
+  SSE proxy wasn't justified.
+- **One survey engine with a live lock over forked forms** — each earlier form was an
+  800–1,600-line bespoke copy; option numbers and append-only options protect stored answers.
 
-**Open threads**
+## Current state
 
-- Finish the devserver deploy of the LLM API key (`.env` with `VITE_LLM_API_KEY` on the box, then pull + rebuild, minding the DEPLOY.md port-strip dance).
-- Optional: relax the SLS survey Q2 rule from "exactly 3" to "up to 3" selections.
-- Chat panel default size/minimum constants in `ChatPanel.tsx` may need tuning; the resizable-panel session verified against a driven store, not a live LLM stream.
+It runs as one container on the devserver, deployed through `DEPLOY.md`, and owns the database
+and demo files poc-show once held. Explore admin covers create, edit, archive, delete, featured
+and highlight text, behind a `localStorage` flag and a password prompt; no session built the
+planned identity phase. Chat works in the lesson reader and template runner. The four SLS forms
+sit unchanged in `surveys/`, and the live show & tell form is byte-identical to its build. The
+survey selftest passes 37/37. The history records no app code change after July.
+
+## Open threads
+
+- Set `"live": true` in `surveys/wanda-show-and-tell-2026.json` once the link is shared, rebuild,
+  `cmp`, commit; and wipe test registrations before the announcement.
+- After the 18 November event, download the CSV first: deleting the project or running
+  `/api/import` removes the `demo_storage` rows.
+- Confirm the production build picked up the LLM key; no session after July records it.

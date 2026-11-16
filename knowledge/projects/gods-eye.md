@@ -2,37 +2,65 @@
 kind: project-brief
 title: Compass (with Vitals)
 project: gods-eye
-sessions_through: 2026-10-12
-generated: 2026-10-27
+sessions_through: 2026-11-12
+generated: 2026-11-16
 ---
 
 ## What it is
 
-Compass is a demo-grade prototype of three ways to run an iGaming operator's weekly management rhythm, built from an executive brief asking for "Compass/Vitals" (Vitals being the organisation's name for its weekly meeting and BI report). One Next.js app, over one generated data set, metric engine, story store and AI seam, carries three concepts: The Rhythm (meeting-led), Command Centre (map-led) and The Analyst (chat-led), all set in a fictional operator's scripted September 2026.
+Compass is a demo-grade prototype of three ways to run an iGaming operator's weekly management
+rhythm, built from an executive brief asking for "Compass/Vitals" (Vitals is the organisation's
+name for its weekly meeting and BI report). One Next.js app on a shared core carries The Rhythm
+(meeting-led), Command Centre (map-led) and The Analyst (chat-led). Since November the repo also
+holds the Vitals harness (`pnpm vitals`), which turns the organisation's recorded meetings into a
+reviewed record.
 
 ## Evolution
 
-Compass was built in late September 2026 from a 24-session roadmap, mostly by autopilot, within two days. It went bottom-up (blueprint, data generator, metric engine, story store, charts, AI seam), then the three concepts, each with its own monthly output: a board pack, an A3 one-pager, a memo.
+Compass was built on 23–24 September 2026 from a 24-session roadmap, mostly by autopilot: the core
+first, then the three concepts, each ending in its own monthly output (a board pack, an A3
+one-pager, a memo). Live turns on Wanda were slow, so a hardening pass added a replay cache. A
+second roadmap added presenter mode, tours and narration, and was archived at its first review
+checkpoint.
 
-Live on the devserver a turn took a minute or more, so a hardening pass added a replay cache, a rehearsal run to fill it and a streamed Analyst brief. A second roadmap added presenter mode, a tour engine (Watch, Present and film) with four tours including a two-minute pitch, and narration, then stopped at its first review checkpoint.
+In October, a dry run of a new meeting format found two cadences, so Compass's first users became
+the scrum owners and the scribe, and the rollout proposal and deck were rewritten into one
+capture-first plan.
 
-In October the work turned to adoption: an 8 October dry run of a new weekly meeting format led to a proposal for the CEO, an observer's kit, a code-generated deck and a cover email. The dry run found two cadences, the squads' Monday scrum and a fortnightly leadership dashboard walk, so Compass's first users became the scrum owners and the scribe. On 12 October the documents were rewritten twice into one capture-first plan in plain words.
+Observation began with recordings from 26 October, and the kit's tooling became the Vitals
+harness, built from 5 to 12 November. It extracts items in four model passes, each grounded in a
+transcript line, pairs meetings with the team's wiki write-ups, and turns reviewed sheets into an
+append-only `record.jsonl`. From that it builds returned pages, action lists, four views, the
+meeting numbers D, U, C and M, and captioned stills of shared screens.
 
 ## Key decisions
 
-- **One app, three concepts on a shared core**, each with its own primary object and AI role (thread and secretary, place and navigator, conversation and writer), because separate prototypes would drift.
-- **Scripted, grounded AI behind a model seam.** The scripted model sees only the prompt and tool results and makes real tool calls, so the demo runs offline and Wanda's qwen3.8-27b swaps in without UI changes; an ungrounded figure falls back to the template.
-- **Facts are generated at boot, never stored**: about a million values in ~120 ms, with only the story in the database and the same engine running in the browser for what-if.
-- **Live replies are cached at the model boundary, not the turn**, so tools and grounding still run live and off-script questions stay correct, only slow.
-- **Observe first, then capture first**: the CEO named the risk of designing reporting before the meetings are understood, and the dry run's pain was memory, not numbers.
+- **One app, three concepts on a shared core** — separate prototypes would drift; one core keeps
+  insights and figures the same in all three.
+- **Scripted, grounded AI behind a model seam** — the scripted model sees only the prompt and tool
+  results, so the demo runs offline and `qwen3.8-27b` swaps in with no UI change; an ungrounded
+  figure falls back to the template.
+- **Replies cached at the model boundary, not the turn** — tools and grounding still run live, so
+  off-script questions stay correct; the harness reuses `replayTurn`, so a re-run asks nothing.
+- **Observe first, then capture first** — the CEO named the risk of designing reporting before
+  the meetings are understood, and the dry run's pain was memory, not numbers.
+- **Drafts go only to wiki pages the harness owns** — ownership is enforced in code; uptake counts only rows new since a post.
 
 ## Current state
 
-Each concept runs the whole loop, from weekly review and capture to a published PDF and share link. `pnpm verify` last ran 922 tests and the end-to-end chain 158. It was deployed in late September as one Docker container on the devserver (port 3030); against Wanda a live suite covers all nine AI operations, but turns take 31 s to 3 minutes. The rollout plan puts Compass in the room on 7 December, after a 1 December go-or-not-yet checkpoint.
+Each concept runs the whole loop to a published PDF and share link, deployed as one Docker
+container on the devserver (port 3030); live turns on Wanda take 31 s to 3 minutes. The plan puts
+Compass in the room on 7 December.
+
+The harness is 10 of 12 sessions built. It re-extracted 41 meetings into 3,777 items at 99.8 %
+grounding and recalled 21 of the proposal's 28 rules in calibration; `pnpm verify` last passed at
+1,305 tests. Two meetings are reviewed and their action lists posted to the wiki as drafts
+(87 % of the team's W45 rows covered, verdict "not yet").
 
 ## Open threads
 
-- **Sending the proposal** (due around 23 October). Nothing was pushed yet; an on-hold plan in the repo holds personal and account details to review first.
-- **Stage 0 tooling (to 30 October):** the extraction prompts, the record, the weekly measures and the returned page exist only as descriptions.
-- **The Showcase roadmap waits at checkpoint R1** for Kam's review notes and a narrator choice.
-- **Known defects:** four meeting items render decomposition blocks the chart kit refuses; `pnpm verify` fails on one formatting error.
+- **The conferencing roadmap (five sessions) is next:** recordings and speaker-labelled transcripts
+  through the tool's API; Vitals Sessions 11–12 follow.
+- **The user's walks:** `confirm crops`, `confirm aliases` and approving the prompt set.
+- **The review backlog:** about 40 sheets wait; the verdict needs two paired meetings at 80 %.
+- **How D is measured:** extraction gives `minutes` on almost no dispute item, so D reads 0.

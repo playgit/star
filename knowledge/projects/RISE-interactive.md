@@ -2,69 +2,67 @@
 kind: project-brief
 title: RISE Interactive
 project: RISE-interactive
-sessions_through: 2026-10-20
-generated: 2026-10-27
+sessions_through: 2026-11-12
+generated: 2026-11-16
 ---
 
 ## What it is
 
 RISE Interactive is the web application for the RISE (Rapid Innovation in Software Execution)
-Framework. A person picks the role that matches their work, assesses themselves against its
-AI-maturity behaviours (six dimensions, five levels) and gets a recommended lesson track; admins
-read the results by role, team and organisation. It carries 29 roles, from software and data to
-marketing, HR and security, on a Next.js, Prisma and PostgreSQL monorepo, and feeds its module
-catalogue to the sibling AI Hub.
+Framework. A person picks their role, assesses themselves against its AI-maturity behaviours (six
+dimensions, five levels) and gets a recommended lesson track; admins read results by role, team
+and organisation, and super admins run assessment rounds that end in a snapshot email. It carries
+29 roles on a Next.js, Prisma and PostgreSQL monorepo and feeds AI Hub its module catalogue.
 
 ## Evolution
 
-The history opens in February 2026 with a working app in feature-and-fix mode, plus a two-hour
-AI workshop built on "RISE Mini", a cut-down copy with planted bugs. In April it gained a public
-module catalogue for AI Hub. July brought an eight-session "Silver adaptation" to the corporate
-platform standard (monorepo, ECS logging, Zod validation, soft delete, a Helm chart), a public
-landing page with a lesson chat on the internal GPU, and Exchange email.
+The history opens in February 2026 with a working app and a workshop built on "RISE Mini", a copy
+with planted bugs. July brought a "Silver adaptation" to the corporate platform standard
+(monorepo, ECS logging, Zod validation, a Helm chart), a public landing page with a GPU-backed
+lesson chat, and Exchange email.
 
-From August most work was content, run as roadmaps: marketing and HR roles; a client's "add a
-DevOps role" request, which became separate Build and Run roles; analytics and data-science
-roles; and, in October, four IT-service and security roles. The CIO rollout drove the platform
-side: team scoping with per-vertical admin access, then pickers that grew into a role explorer
-with job-title search. In
-October a pilot with the CIO's AI champions (26 registered, 17 assessed) showed that the admin
-analytics could not be read, which started an analytics-and-benchmark roadmap.
+From August most work was content: marketing, HR, Build and Run infrastructure, analytics and, in
+October, IT-service and security roles. The CIO rollout drove team scoping with per-vertical admin
+access and a role explorer with job-title search.
+
+A pilot with the CIO's AI champions (26 registered, 17 assessed) showed the admin analytics were
+unreadable. The resulting roadmap corrected the figures and added help, then in November built
+assessment rounds, reminder and snapshot emails, a learner `/snapshot` page and a rule that opting
+in to Levels 4–5 only raises a score; a pre-release pass hardened the sender. On 12 November a
+content refresh began with Software Engineering: 60 behaviours became 30 and its lessons grew to
+60.
 
 ## Key decisions
 
-- **Two sharply scoped roles split on Build vs Run, not one wide DevOps role.** The existing
-  Platform Engineering role was the old DevOps role, shelved because without lessons it returned
-  Foundation-only recommendations. Both shipped at full parity (30 behaviours, 30 maturity cells,
-  36 lessons), inactive until their tracks landed.
-- **Admin scope is a ready-made `userWhere` fragment handed to every calculator**, so no route can
-  forget the team clause, and a source-text test fails any route that skips it. A team grant later
-  replaced, rather than narrowed, a lead's domain scope: leads run teams staffed from other
-  organisations and had seen nobody.
-- **Fix the numbers before explaining them.** The pilot's confusion traced to defects (0–5 scores
-  graded against 0–1 cut-offs, N/A answers in a denominator, one answer shown as 100% Critical),
-  so one stage helper and one thresholds module now feed the screens, the help text and a
-  test-pinned admin guide.
-- **Content is generated from a design spine by script, not retyped**, so behaviour text is
-  verbatim; each role is swap-tested against its neighbours, and parallel writers work from one
-  brief with worked figures recomputed.
-- **Rewritten lessons keep their slugs**, so learners' completions survive a content refresh.
+- **Build vs Run, not one wide DevOps role** — Platform Engineering was the old DevOps role,
+  shelved because without lessons it returned Foundation-only recommendations, so both roles
+  shipped at full parity.
+- **Admin scope is a ready-made `userWhere` fragment** — no route can forget the team clause, and a
+  source-text test fails any that does. A team grant later replaced a lead's domain scope: leads
+  ran teams staffed from other organisations and saw nobody.
+- **Fix the numbers before explaining them** — the pilot's confusion traced to defects (0–5 scores
+  against 0–1 cut-offs, N/A in a denominator), so one stage helper and one thresholds module feed
+  screens, help, guide and emails.
+- **Snapshot emails use words, never numbers, and go exactly once** — low scores demotivate and
+  high ones breed complacency, and groups under five are suppressed. A one-row SQL claim
+  (`FOR UPDATE SKIP LOCKED`) guards each send, because a sent email cannot be recalled.
+- **Content is generated from a design spine by script, and rewrites keep slugs** — text is
+  copied verbatim and swap-tested against neighbouring roles, kept slugs preserve completions,
+  and reset migrations orphan old answers instead of re-pointing them.
 
 ## Current state
 
-Version 4.5.0 holds 29 active roles, 900 behaviours and 1,056 lessons in 350 modules; 1,459 unit
-tests pass and lint is clean. The first analytics phase (corrected figures, on-screen help, an
-admin guide) is complete and releasable. The app runs on the corporate Kubernetes platform
-(DLCP), deployed by a manual, change-approved pipeline job; the latest work is committed but not
-pushed.
+Version 4.6.0 (rounds and snapshot emails) is cut with a deploy runbook. 4.7.0, the Software
+Engineering refresh, sits on the `content-refresh` branch: 870 behaviours and 1,063 lessons in 351
+modules, 2,055 passing tests, clean lint. It deploys to the corporate Kubernetes platform (DLCP)
+through a manual, change-approved job; nothing from November is pushed or deployed.
 
 ## Open threads
 
-- Phase B: super-admin assessment rounds and a private "Your RISE snapshot" email (stages in
-  words, no numbers, groups under five suppressed), planned as 4.6.0. The first round needs the
-  rollout lead's dates and audience.
-- Push and deploy, then load the real CIO team taxonomy over the placeholder one.
-- A human review of the drafted role-explorer content: 109 job titles and 34 "Not quite?"
-  pointers.
-- Recorded, not fixed: an L4/L5 chain-unlock gap and a silent-loss path in the assessment-save
-  route.
+- The 4.6.0 release: copy sign-off, push, the DLCP deploy, a first real Exchange send and the
+  rescore there. The rollout lead still owes the first round's dates and audience.
+- Review and merge the Software Engineering refresh behind its three deploy gates, then scaffold
+  Wave 2 (Business Analysis, Business Process Management, Foundation).
+- Undecided: refusing a round delete while its send lease is held. The snapshot HTML is untested
+  in a real Outlook client.
+- Recorded, not fixed: an L4/L5 chain-unlock gap and a silent-loss path in the assessment save.

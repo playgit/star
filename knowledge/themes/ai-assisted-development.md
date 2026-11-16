@@ -1,7 +1,7 @@
 ---
 kind: theme
 title: AI-assisted development
-generated: 2026-10-27
+generated: 2026-11-16
 ---
 
 This portfolio is itself evidence about how AI-assisted software gets built, because every session
@@ -14,26 +14,26 @@ practice as a Claude Code plugin: `/roadmap`, `/session`, `/wrapup`, `/handoff`,
 `/calibrate-roadmap` (which gives each session its own model and effort), and `/autopilot`, an outer
 loop that runs a roadmap's remaining sessions unattended, one fresh process per session. Autopilot
 stops by design at anything only a person can do, such as typing a sign-in code, approving a
-storyboard or a palette, or a deploy that restarts a shared box. Those rows end ⛔ "Needs decision"
-and are picked up interactively.
+storyboard, or a deploy that restarts a shared box.
 
-The record shows what that buys. [Action Tracker](/projects/action-tracker)'s 18-session first
-version ran in one day, much of it headless. [Runsheet](/projects/runsheet)'s nine-session MVP was
-built in a day, [Compass](/projects/gods-eye)'s 24-session roadmap in two, and
-[findserver](/projects/findserver) in thirteen sessions on one day. Earlier, [ma-crm](/projects/ma-crm)
-was ported to Cloudflare in five planned sessions in a day, [AI Registry](/projects/ai-registry)
-took two days and seven gated sessions, and [Star](/projects/star) went from nothing to a parsed,
-enriched dashboard over 526 sessions in a single day. [RISE Interactive](/projects/RISE-interactive)
-shows the calibration in use: its design-spine sessions got the heaviest runtime and its
-lesson-writing sessions the lightest, with parallel writers working from one brief and the review
-kept central.
+The record shows what that buys. [Clarity](/projects/action-tracker)'s 18-session first version ran
+in one day in October, much of it headless, and was followed by an eleven-session fix roadmap and an
+eleven-session UX roadmap within the month. In November the [Campaign briefing
+tool](/projects/campaign-brief) logged 49 sessions in five days, mostly under autopilot, and reached
+the corporate Kubernetes platform on its first day because it started from Clarity's platform, web
+shell and chart rather than from scratch. [Compass](/projects/gods-eye)'s 24-session roadmap took two
+days, and its Vitals harness ten sessions in a week. [Runsheet](/projects/runsheet)'s nine-session
+MVP and [findserver](/projects/findserver)'s thirteen sessions each took a day.
+[RISE Interactive](/projects/RISE-interactive) shows the calibration in use: design-spine sessions got
+the heaviest runtime and lesson-writing sessions the lightest, with parallel writers working from
+one brief and the review kept central.
 
 Speed stays repeatable because of the discipline around it. Scope is cut explicitly and recorded
-as cut. Prototypes start cheap, and the move to a real backend is planned as its own phase.
-Verification is part of each session: Action Tracker's sessions routinely ran an independent review
-of the finished code before calling the gate, and its fix roadmaps wrote each regression test
-first and watched it fail on the old code. When a later session finds an earlier one wrong, it
-corrects the record rather than leaving a trap.
+as cut. Verification is part of each session: Clarity's sessions ran an independent review of the
+finished code before calling the gate, and its fix roadmaps wrote each regression test first and
+watched it fail on the old code. The Campaign briefing tool held its rebuild to a parity oracle that
+replays the original prototype. When a later session finds an earlier one wrong, it corrects the
+record rather than leaving a trap.
 
-Star closes the loop by reading the summaries back: it ingests every `/wrapup` file into a
-searchable database, and this knowledge base is written from that record.
+[Star](/projects/star) closes the loop by reading the summaries back: it ingests every `/wrapup` file
+into a searchable database, and this knowledge base is written from that record.
