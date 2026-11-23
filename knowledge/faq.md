@@ -1,13 +1,13 @@
 ---
 kind: faq
 title: Portfolio FAQ
-generated: 2026-11-16
+generated: 2026-11-23
 ---
 
 ## What is this portfolio, in one paragraph?
 
-It is the tracked software output of one person, Kam, working AI-assisted: 1,700 recorded sessions
-over 236 active days, covering 121 non-fork projects, 74 of which have session histories. The work
+It is the tracked software output of one person, Kam, working AI-assisted: 1,770 recorded sessions
+over 242 active days, covering 123 non-fork projects, 76 of which have session histories. The work
 runs from December 2025 to November 2026 and spans enterprise applications, self-hosted AI
 infrastructure, meeting and speech tooling, document pipelines and the software for leadership
 programmes. Every session ends with a written summary of what was done, decided and left open, and
@@ -86,9 +86,9 @@ for byte with the prototype it replaces.
 
 Very fast when the scope is bounded. The Campaign briefing tool reached the corporate platform on
 its first day and had its pack-3 release live on its fourth. Clarity's first version (18 sessions),
-Runsheet's MVP (nine sessions) and [findserver](/projects/findserver) (thirteen sessions) were each
-built in one day, and [Compass](/projects/gods-eye) took two. The pace rose from 179 sessions in July
-2026 to 367 in September, with 291 in October and 96 in the first half of November.
+Runsheet's MVP (nine sessions), [findserver](/projects/findserver) (thirteen sessions) and the
+[StackLink demo](/projects/agent-poker-demo) (seven sessions) were each built in one day, and [Compass](/projects/gods-eye) took two. The pace rose from 179 sessions in July
+2026 to 367 in September, with 291 in October and 166 in November by the 23rd.
 
 ## Is this breadth at the expense of depth?
 
@@ -137,9 +137,10 @@ with 26 AI champions. [NexusOS](/projects/nexusos) runs in production,
 
 ## What was being worked on most recently?
 
-The first half of November centres on the [Campaign briefing tool](/projects/campaign-brief)'s build
-and releases, [Compass](/projects/gods-eye)'s Vitals harness over recorded management meetings,
-[RISE Interactive](/projects/RISE-interactive)'s assessment rounds and Software Engineering content
-refresh, and [ArtisanX](/projects/artisan)'s Commander's Intent for the group's enterprise stack.
-Several things wait on a human step: RISE Interactive's 4.6.0 push and deploy, Clarity's real-model
-evaluation and push, the Campaign briefing tool's live smoke test and ArtisanX's ratification.
+November centres on the [Campaign briefing tool](/projects/campaign-brief), which followed its
+first release with three roadmaps of user feedback, and [Compass](/projects/gods-eye)'s Vitals
+harness over recorded management meetings, now hardened into a weekly routine. Alongside them,
+[cc-star-skills](/projects/cc-star-skills) shipped its `user-guides` plugin and the
+[StackLink demo](/projects/agent-poker-demo) was built as an offline sales prototype. Several things
+wait on a human step: the Campaign briefing tool's next release, Compass's real Monday run and
+1 December checkpoint, RISE Interactive's 4.6.0 push, and Clarity's real-model evaluation.

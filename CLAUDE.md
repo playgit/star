@@ -218,7 +218,8 @@ fourth stage (emails → hosts → IPs → **people**): each listed person becom
 tester", then "the tester"), falling back to "a colleague", with a slug in identifiers. Its list is the
 gitignored `config/redact-people.local.json`, loaded by every writer through `scripts/lib/redactor.ts`,
 so the seams are the four above plus enrich's outputs, atlas's label prompt and labels, extract-graph's
-prompt fields and `norm.ts`'s privacy screen. Kam is never redacted; role strings are `ban`ned in
+prompt fields and `norm.ts`'s privacy screen. The list's `keep` spellings (Kam's, plus any first name
+Kam has cleared) are never redacted; role strings are `ban`ned in
 `config/kg-overrides.json` so "a colleague" never becomes one graph node. The session
 parser is
 `src/lib/parse-session.ts`; tech extraction is `src/lib/tech.ts`; scan roots / fork list / sibling
@@ -391,7 +392,10 @@ the model resolves names without a tool round.
 - **Never name an individual other than Kam** in anything checked in or written into the DB's sources:
   session logs, commit messages, `knowledge/**`, docs, lab fixtures (use made-up names). Refer to people
   by role, falling back to "a colleague". `/wrapup` (planning ≥ 1.7.0) and `/build-knowledge` say the
-  same; the people rule is the backstop, not the control. Stage explicit paths and run
+  same; the people rule is the backstop, not the control. A first name Kam clears (2026-11-23: one, after
+  an archived roadmap's folder carried it into the guarded `sessions.file_path`) moves from `people` to
+  `keep` in the local list, then re-ingest and `graph:extract --force` the sessions whose text changed
+  (diff against a `.backup` snapshot: `--changed-sessions` can't see a name coming back). Stage explicit paths and run
   `npm run redact -- --people-files $(git diff --cached --name-only)` before committing.
 - **The people list is local and its absence is a hard error.** `config/redact-people.local.json` is
   gitignored on purpose (a committed list would publish the names), so git cannot restore it. Every

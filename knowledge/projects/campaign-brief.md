@@ -2,8 +2,8 @@
 kind: project-brief
 title: Campaign briefing tool
 project: campaign-brief
-sessions_through: 2026-11-16
-generated: 2026-11-16
+sessions_through: 2026-11-19
+generated: 2026-11-23
 ---
 
 ## What it is
@@ -16,52 +16,53 @@ engine, deployed to DLCP at Silver tier.
 
 ## Evolution
 
-A 30-session roadmap began on 12 November 2026, mostly run under autopilot. The platform, web
-shell and chart were cloned from Clarity (the Action Tracker app), and 1.2.0 reached DLCP that day.
-A parity oracle ran the prototype headlessly over 17 fixture briefs, and the engine was rebuilt
-against those snapshots: fields, schedules, the rulebook, both brief layouts, every export, edit
-operations and import. The screens, Central settings, roles, a submit workflow with frozen
-versions, and a hardening pass followed; the workshop build shipped as 1.3.0 on 13 November, with
-notifications through Kam's Mattermost bot.
+A 30-session roadmap began on 12 November 2026, mostly under autopilot. The platform was cloned
+from Clarity, a parity oracle recorded the prototype over 17 fixture briefs, and the engine was
+rebuilt against it. Screens, Central settings, roles and a submit workflow with frozen versions
+followed; 1.3.0 shipped on 13 November and 1.5.0, with pack 3 and Mattermost routing, on 15
+November. Illustrated guides went to the company wiki, and the roadmap was archived on 16
+November. An early release copy of the repo, holding duplicates of the first three logs, has
+since been removed.
 
-The Retention team's feedback then extended the roadmap: saved audiences, clashes across briefs,
-bank holidays, copying to another brand, and pack 3 (regions, a CapDev tick, brand products, a
-drafted bonus description). A bug sweep fixed 14 problems, and messages were routed to team
-channels and followers. The pack 3 release failed as 1.4.0 on a migration; 1.5.0 went live on 15
-November. Desktop layout fixes and illustrated guides on the company Confluence came last. The
-release checkout `~/_Dev/campaign-brief-release` is a separate project row holding copies of the
-first three logs.
+Three follow-on roadmaps ran from 17 to 19 November. The first, from the Retention team's
+feedback, added bonus approvals by retention and fraud approvers, pack 4
+(Is Hosted?, several parent segments, earlier campaigns' audience codes, custom attributes with
+suggestions, last-digit test splits, one send numbering), per-brand contribution templates,
+reading limited by brand, a change summary on resubmission and a redesigned calendar. A second, from
+feedback of 18 November, made names open Mattermost chats, added pack 5 (Commercial objective,
+total uses), grouped payment methods under Crypto/LCLR or Fiat, and put change summaries into
+downloads. The third made pack 6: required bonus dates, free games with one value per spin and a
+worked-out maximum payout, and approvals shown one line per bonus with comments.
 
 ## Key decisions
 
 - **The prototype is the yardstick** — every engine result is compared byte for byte with its
-  recorded outputs, and each deliberate difference is a listed divergence with a test, proving the
-  rebuild briefs what the prototype did.
-- **Conditions are data, and packs are generated** — 144 function-valued field options were
-  translated into JSON and checked by 62,871 differential comparisons. Packs 2 and 3 are derived in
-  code and briefs migrate on read, so no pack is hand-edited and pack 1 stays the prototype's.
-- **Every edit is a typed operation** — one pure reducer applies it in the browser and again on
-  the brief's locked row, so the optimistic copy matches the server's, and authorisation is
-  decided where the brief's brand and products are known.
-- **Documents are `json`, not `jsonb`** — `jsonb` sorts keys, and a send's changes render in the
-  order written, so it broke the text export.
-- **Long schedules use a pattern form** — a standard send plus exceptions (a year of daily sends
-  is 6 classes), because drawing every send broke the page's budget. Downloads default to it, and
-  the prototype-exact export stays one click away.
+  recorded outputs, and each deliberate difference is a listed divergence with a test.
+- **Packs are generated and frozen once released** — each pack is derived in code from the last
+  and briefs migrate on read, so packs 1 to 3 and every parity suite stayed unchanged while 4 to 6
+  grew; pack 4 ignores the retired Hosted exclusion rather than a changeset deleting it, because
+  an admin-edited section would have kept it.
+- **Every edit is a typed operation** — one pure reducer applies it in the browser and on the
+  locked row; widening a key's shape (`parentSeg`) or reusing `dep.set` avoided new operation kinds.
+- **Another brand's brief answers `404 not_found`** — before any other refusal, so its existence
+  is never confirmed to someone outside the brand.
+- **Approvals carry over by fingerprint** — a bonus's visible fields, segment and dates are
+  hashed, so an unchanged bonus keeps its approval and a changed one is asked again.
 
 ## Current state
 
-Release 1.5.0 has run on DLCP since 15 November, with pack 3, Mattermost routing and follows.
-The layout fixes are on `main`, unreleased. About 2,860 domain, 2,200 API, 900 web and 118
-end-to-end tests pass. The features page and five role guides are on the company wiki with 37
-screenshots, generated by `scripts/wiki/`.
+Release 1.5.0 is the last row in the rollout record, though the upgrade probe runs from 1.7.0 and
+1.9.0 tags. The bonus-changes release (pack 6, approvals on one line) passed every gate on 19
+November, including 148 end-to-end tests and the k3d rehearsal, and waits for Kam to push and
+deploy it.
 
 ## Open threads
 
-- The 1.5.0 live smoke test has not run: it needs a second person (a Retention lead and second
-  admin) and two channel names, then the admin set-up in `docs/wiki/after-deployment.md`.
-- Session 32, the Creative team's changes, waits for `docs/product/creative-requests.md`.
-- Kam's choices: whether "today" stays London's for everyone (evenings in Brazil and Mexico read
-  as tomorrow), and which of the 47 ideas in `docs/wiki/improvement-ideas.md` to build next.
-- The next release drops `MATTERMOST_DEFAULT_CHANNEL`; DLCP backups and a restore drill are
-  unconfirmed.
+- Kam's release, then the live smoke test (a free games bonus's maximum, an approval comment
+  reaching Mattermost, a name opening a chat) and the after-release list: tell briefers and
+  approvers, file payment methods, untick self-approval, republish the wiki.
+- Retire `.planning/bonus-changes` with `/archive-roadmap`; `.planning/links-website-creative/`
+  is next and waits on people.
+- Creative-brief sessions 14 to 16 stay on hold, needing the Creative team's list and open
+  questions answered.
+- Outbox and import API tests fail now and then under the shared test database.

@@ -1,7 +1,7 @@
 ---
 kind: overview
 title: Portfolio overview
-generated: 2026-11-16
+generated: 2026-11-23
 ---
 
 ## What this portfolio is
@@ -9,13 +9,13 @@ generated: 2026-11-16
 This is the tracked software output of one person, Kam, working AI-assisted across everything in
 `~/_Dev` and `~/_PRJ`. Every working session ends with a `/wrapup`-style summary, and those
 summaries are ingested into the database this dashboard and its copilot sit on. The record holds
-1,700 sessions over 236 active days, from December 2025 to 16 November 2026, across 121 non-fork
-projects, 74 of which have recorded sessions.
+1,770 sessions over 242 active days, from December 2025 to 23 November 2026, across 123 non-fork
+projects, 76 of which have recorded sessions.
 
-By category the non-fork projects split into Developer Tooling (34), Enterprise Apps (28),
-Infrastructure (13), Meetings & Speech (10), Prototypes/POCs (9), AI Platform (8) and Knowledge &
+By category the non-fork projects split into Developer Tooling (35), Enterprise Apps (28),
+Infrastructure (13), Meetings & Speech (10), Prototypes/POCs (10), AI Platform (8) and Knowledge &
 RAG (7), with smaller clusters in standards, browser extensions and analytics. The recurring stack
-is Docker (64 projects), Node.js (58), TypeScript (47), Python (42) and React (42), with Next.js,
+is Docker (64 projects), Node.js (59), TypeScript (48), React (43) and Python (42), with Next.js,
 Express and FastAPI as the main application frames and SQLite or PostgreSQL behind them.
 
 ## The arc of the work
@@ -58,14 +58,15 @@ senior-leadership summit from 19 to 23 October. [RISE Interactive](/projects/RIS
 its CIO rollout through a pilot and reached 29 roles, and at the month's end
 [ArtisanX](/projects/artisan) opened as the planning workspace for the group's enterprise stack.
 
-**November 2026: the platform pays off.** 96 sessions by the 16th. The [Campaign briefing
+**November 2026: the platform pays off.** 166 sessions by the 23rd. The [Campaign briefing
 tool](/projects/campaign-brief) logged 49 sessions in five days: it cloned Clarity's platform, web
-shell and chart, reached DLCP on its first day, and had 1.5.0 live by the fourth. Compass gained the
-Vitals harness, which turns an executive team's recorded meetings into a reviewed, line-grounded
-record. RISE Interactive built assessment rounds with snapshot emails and began a content refresh.
+shell and chart, reached DLCP on its first day, and had 1.5.0 live by the fourth. Three more roadmaps on its users' feedback followed. Compass gained the
+Vitals harness, which turns an executive team's recorded meetings into a line-grounded record, then
+a weekly run became a safe routine.
 ArtisanX turned conversations with the CEO and the CIO into a Commander's Intent, and
 [auto-ontology](/projects/auto-ontology) started moving a fork of NVIDIA's Auto-Ontology onto the
-on-prem models.
+on-prem models. [cc-star-skills](/projects/cc-star-skills) shipped a `user-guides` plugin, and the
+[StackLink demo](/projects/agent-poker-demo), an offline sales prototype, was built in a day.
 
 ## What the body of work demonstrates
 
@@ -73,16 +74,13 @@ on-prem models.
 deck generation are self-hosted; commercial services appear only where a venue or a job requires
 them.
 
-**Problems are root-caused against real artefacts.** [Sovereign Translate](/projects/sovereign-translate)
-traced blank values to a hybrid PDF whose filled-in fields were images, Clarity's first deploys
-fixed what only DLCP could show, and Star traced 305 lost sessions to a prune that treated a moved
+**Problems are root-caused against real artefacts.** Clarity's first deploys fixed what only DLCP could
+show, and Star traced 305 lost sessions to a prune that treated a moved
 file as deleted.
 
 **Rebuilds are proven against what they replace.** The Campaign briefing tool compares every engine
 result byte for byte with the prototype's recorded output, and checked its 144 translated field
-conditions with 62,871 differential comparisons. Compass's
-harness grounds each extracted meeting item in a transcript line: 99.8% of 3,777 items on its last
-run.
+conditions with 62,871 differential comparisons.
 
 **Claims come with numbers, including unflattering ones.** Star records that hybrid search could
 not beat semantic search alone, that graph expansion hurt ranking and that fine-tuning added no
@@ -94,9 +92,8 @@ Star redacts names in its write path.
 
 ## Current focus
 
-In mid-November most fronts wait on a release or a person. RISE Interactive's 4.6.0 is cut but not
-pushed. Clarity's post-1.4.0 work waits on a push and its real-model evaluation. The Campaign
-briefing tool's live smoke test needs a second person. Compass has a conferencing roadmap next and a
-date in the room on 7 December. ArtisanX's proposed decisions go to the CEO and the CIO in the week of 16 November,
-and its review site needs a redeploy. On the devserver, the backup timer was never installed, so
-nothing has been backed up since 17 August.
+In late November most fronts wait on a release, a live run or a person. The Campaign briefing
+tool's bonus-changes release has passed every gate and waits for Kam to push and deploy it.
+Compass's next roadmap is gated on a real Monday run, and its go-or-not-yet checkpoint is due on
+1 December. RISE Interactive's 4.6.0 is cut but not pushed. On the devserver, the backup timer was
+never installed, so nothing has been backed up since 17 August.

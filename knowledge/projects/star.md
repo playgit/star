@@ -2,8 +2,8 @@
 kind: project-brief
 title: Star — Portfolio Dashboard
 project: star
-sessions_through: 2026-10-27
-generated: 2026-11-16
+sessions_through: 2026-11-16
+generated: 2026-11-23
 ---
 
 ## What it is
@@ -27,8 +27,8 @@ knowledge base's git history.
 
 In October a silent data-loss bug surfaced: ingest pruned rows whose file had moved, so
 `/archive-roadmap` had deleted 305 sessions. Ingest became move-aware, and 203 came back from an
-`/export` snapshot. A narrated product film became an in-app tour, and the last session rebuilt the
-knowledge base through 26 October.
+`/export` snapshot. A narrated product film became an in-app tour. Knowledge-base rebuilds followed on 27 October and
+16 November.
 
 ## Key decisions
 
@@ -50,8 +50,7 @@ knowledge base through 26 October.
 
 Star runs read-only in Docker on the devserver behind the TLS gateway; code ships by git, the DB by
 rsync. `npm run sync` skips steps with nothing pending and refuses to push on a redaction leak. On
-27 October the DB held 1,571 sessions, all enriched, embedded and graph-extracted, and all 38
-briefs were fresh.
+23 November the DB held 1,770 sessions from 78 projects, all enriched and graph-extracted.
 
 Hybrid search scores recall@10 0.91 on the eval, about double the original keyword search but not
 measurably above semantic search alone; it ships for its keyword fallback and exact-identifier
@@ -65,3 +64,5 @@ Neither redaction moved retrieval measurably. The copilot runs on a 27B model on
 - Triage the redaction advisories, up from 15 domains and 22 name-shaped tokens on 9 October to 23
   and 35; unlisted names stay unredacted.
 - Walk the deployed tour on the box; its payoff anchor has slipped to #9 of the 30 keyword hits.
+- Three rows from a deleted duplicate folder are held; `npm run ingest -- --prune` drops them if
+  the deletion was deliberate.
