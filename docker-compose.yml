@@ -37,4 +37,12 @@ services:
       # fall back to the copilot's two lines above; it must be the model the laptop
       # indexed star.db with, or query and document vectors won't be comparable.
       - EMBED_MODEL=qwen3-embedding-4b
+    # TEMPORARY (2026-12-09): the box's DNS servers stopped answering,
+    # so every lookup of wanda-gpu-2 timed out and the copilot showed "fetch failed".
+    # Pin Wanda's address (TLS still verifies the cert: the hostname is unchanged).
+    # The address is not committed: set WANDA_IP in ~/_Dev/star/.env on the box, like the key.
+    # Remove once `getent hosts wanda-gpu-2.lat.internal.ru.com` answers on the box again —
+    # left in place, it breaks silently if Wanda's IP ever changes.
+    extra_hosts:
+      - "wanda-gpu-2.lat.internal.ru.com:${WANDA_IP:?set WANDA_IP in ~/_Dev/star/.env on the box}"
     restart: unless-stopped
