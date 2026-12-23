@@ -29,9 +29,9 @@ short.
 Some things can only be settled by running them. In [RISE Interactive](/projects/RISE-interactive),
 an SQL statement judged safe on paper failed 19 of 25 races on a real Postgres; the fixed one failed
 none of 300. [SLS 2026](/projects/sls-2026) tuned its game with a seeded simulator over 69,600 games
-and recorded an unwelcome result rather than tuning it away.
-[gx10-platform](/projects/gx10-platform)'s benchmark shipped 64k context rather than 256k, because
-no caller sends more than about 51K tokens.
+and recorded an unwelcome result rather than tuning it away. On the [gx10](/projects/gx10), a loose
+check passed a page that a model had flattened to one line; under a strict one the model failed all
+six edits.
 
 Rebuilds are measured against what they replace. The [Campaign briefing
 tool](/projects/campaign-brief) compared every engine result with its prototype's recordings byte

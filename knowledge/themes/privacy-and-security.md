@@ -24,17 +24,18 @@ emails describe results in words rather than scores and never compare groups und
 [Compass](/projects/gods-eye)'s harness writes drafts only to wiki pages it owns, and the AI
 sessions that improve it read transcripts and comments only as masked copies.
 
-Two December projects carry the idea further. [Translate](/projects/translate) holds uploads in
-memory because its promise is that user documents never reach a disk. [The mask](/projects/mask),
-two sessions old, is a small program that lets a cloud coding assistant work on private files
-without seeing the names in them, and refuses a file when it cannot account for every letter.
+Newer projects carry the idea further. [Translate](/projects/translate) holds uploads in memory
+because its promise is that user documents never reach a disk. On the [gx10](/projects/gx10), AI
+agents get computers of their own behind a filter that allows one exact container shape, a proxy and
+a host firewall, and all 44 forbidden calls were refused. [The mask](/projects/mask) is a small new
+program that lets a cloud coding assistant work on private files without seeing the names in them,
+and refuses a file when it cannot account for every letter.
 
-The earlier work set the pattern. [AI Gateway](/projects/ai-dmz) obfuscates personal data before a
-prompt reaches any provider. [Sovereign Translate](/projects/sovereign-translate) deleted its own
-GET endpoints because query strings leak into logs. [transmeet-server](/projects/transmeet-server)
-uses capability links, and everything ages out. [findserver](/projects/findserver) is passive by
-default and runs an active probe only when the user asserts authorisation and gives a contact.
+Earlier, [AI Gateway](/projects/ai-dmz) obfuscates personal data before a prompt reaches any
+provider. [Sovereign Translate](/projects/sovereign-translate) deleted its own GET endpoints because
+query strings leak into logs.  [findserver](/projects/findserver) is passive by default and runs an
+active probe only when the user asserts authorisation and gives a contact.
 
 It also reaches how AI is taught. The starter in [Kill the vibe](/projects/kill-the-vibe) makes an
 AI tool refuse real data, connections to company systems and passwords, and offer made-up data
-instead; it did so in all nine trial runs.
+instead.

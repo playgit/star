@@ -414,13 +414,15 @@ the model resolves names without a tool round.
   `knowledge:push` and a hand-run `push:db` included. A blocked push sends nothing; fix the leak, don't
   route around the script.
 - **Star's git history was rewritten on 2026-09-25** (name-redaction S5, `git filter-repo`, scope
-  `knowledge/**` only). The first 22 commits kept their SHAs and the 44 after them changed, so
-  **a SHA quoted in a session log, tracker or plan from before that date may point at nothing**. The
-  old → new map is in gitignored `data/people-survey/s5/commit-map.txt`. `origin` (public GitHub)
-  was deleted and recreated, and the internal remote was force-pushed. Any clone made before then
-  must re-clone rather than pull. Never `git stash` here (`refs/stash` blocks filter-repo and keeps
-  old objects alive). The old objects still exist where no one here can reach: the internal GitHub
-  Enterprise until an admin runs gc, and GH Archive for commit messages (none held a name).
+  `knowledge/**` only). The first 22 commits kept their SHAs and the 44 after them changed, so **a
+  SHA quoted in a session log, tracker or plan from before that date may point at nothing**. The old
+  → new map is in gitignored `data/people-survey/s5/commit-map.txt`. A second, smaller rewrite on
+  2026-12-23 cleaned six commits that `origin` had not seen yet (`71f2dd4` to `358504c`); their map
+  is `data/people-survey/2026-12-23-commit-map.txt`. `origin` (public GitHub) was deleted and
+  recreated, and the internal remote was force-pushed. Any clone made before then must re-clone
+  rather than pull. Never `git stash` here (`refs/stash` blocks filter-repo and keeps old objects
+  alive). The old objects still exist where no one here can reach: the internal GitHub Enterprise
+  until an admin runs gc, and GH Archive for commit messages (none held a name).
 - **A new name is fixed by listing it, then re-running the write path**, never by editing a row:
   add it to `config/redact-people.local.json` (a role + slug, or `notPerson`), then `npm run sync`
   (ingest is the sweep). `npm run redact -- --changed-sessions` lists the sessions to re-extract with

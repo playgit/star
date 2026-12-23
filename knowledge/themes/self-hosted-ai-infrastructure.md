@@ -25,8 +25,9 @@ evaluation rounds.
 A second machine got its own layer in August. [gx10-platform](/projects/gx10-platform) fronts a DGX
 Spark with 128 GB of unified memory, where one shared ceiling made a memory budget and a normative
 app contract the central idea. Apps ask the gateway for a role such as `meet-summariser` rather than
-a model, so a model swap changes no app. It also served as the test bench for the translation
-candidates.
+a model, so a model swap changes no app. Since October its work is logged in [gx10](/projects/gx10),
+and it has become the place to try new models: each is measured in a throwaway container, then
+admitted by name with its worst memory draw as its budget. Four have joined since November.
 
 The workloads are local too: [Translate](/projects/translate), transcription in
 [Parakeet](/projects/parakeet-diarized) and [gx10-meet](/projects/gx10-meet), decks in

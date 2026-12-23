@@ -2,7 +2,7 @@
 kind: project-brief
 title: pptx-harness — FasterPPT
 project: pptx-harness
-sessions_through: 2026-09-23
+sessions_through: 2026-12-10
 generated: 2026-12-23
 ---
 
@@ -51,19 +51,18 @@ scoring above their gx10 baselines without slowing live meeting summaries.
 
 The pipeline is complete and six planning tracks are closed. Upload → ingest → outline gate → fill →
 render → lint → critique → review → download works end to end, with provenance on every claim,
-per-slide PPTEval scores, package validation before `ready`, and per-job ownership. The offline
-suite is ~1492 tests; golden decks score ~4.0 content / 4.4 design, 0 broken slides.
+per-slide scores, package validation and per-job ownership. The offline suite is ~1492 tests; golden
+decks score ~4.0 content / 4.4 design, 0 broken slides.
 
 It was last used on Wanda on 21 September and was retired from that box on 23 December, with its
 data deleted; the embedding and reranking models it brought stayed as shared services. On the gx10
-its models were ready on 23 September, though the deployed code was two weeks behind the repo, and
-no later log mentions it.
+it is still installed and passed its gate on 10 December, though the box's backlog lists that copy
+as behind the repo.
 
 ## Open threads
 
-- **Whether the gx10 copy is updated or retired too** is not recorded.
+- **The gx10 copy is behind the repo**, and no log says whether it will be updated or retired.
 - **HARDENING is unscaffolded**, with H2 (container limits) the overdue row.
-- **The "C6" macOS SQLite/xdist wedge**, at nineteen sightings, still hangs `test.sh full`; the
-  serial fallback is not a reliable escape.
+
 - **Two chart items are unresolved**: stacked-chart re-enablement owes a guidance rewording plus a
   full build, and scatter shipped enabled but the golden set cannot grade it.

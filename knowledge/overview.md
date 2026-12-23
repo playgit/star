@@ -9,14 +9,14 @@ generated: 2026-12-23
 This is the tracked software output of one person, Kam, working AI-assisted across everything in
 `~/_Dev` and `~/_PRJ`. Every working session ends with a `/wrapup`-style summary, and those
 summaries are ingested into the database this dashboard and its copilot sit on. The record holds
-2,065 sessions over 264 active days, from December 2025 to 23 December 2026, across 135 non-fork
-projects, 81 of which have recorded sessions. The dashboard's raw count is 2,150, because two copied
+2,109 sessions over 264 active days, from December 2025 to 23 December 2026, across 137 non-fork
+projects, 82 of which have recorded sessions. The dashboard's raw count is 2,194, because two copied
 repositories repeat logs that belong to others.
 
 By category the projects split into Developer Tooling (39), Enterprise Apps (31), Infrastructure
-(14), Prototypes/POCs (12), Meetings & Speech (10), AI Platform (8) and Knowledge & RAG (7), with
-smaller clusters elsewhere. The recurring stack is Docker (70 projects), Node.js (61), TypeScript
-(50), Python (49) and React (44), with Next.js, Express and FastAPI as the main application frames
+(14), Prototypes/POCs (13), Meetings & Speech (10), AI Platform (9) and Knowledge & RAG (7), with
+smaller clusters elsewhere. The recurring stack is Docker (72 projects), Node.js (63), TypeScript
+(52), Python (50) and React (45), with Next.js, Express and FastAPI as the main application frames
 and SQLite or PostgreSQL behind them.
 
 ## The arc of the work
@@ -42,25 +42,26 @@ door, [Star](/projects/star), this dashboard, was built in a day, and
 15-session course in retrieval, then redacted hostnames and people's names, and
 [Compass](/projects/gods-eye) was built in two days.
 
-**October 2026: real rooms and real platforms.** 291 sessions, as the work met its users. [SLS
+**October 2026: real rooms and real platforms.** 309 sessions, as the work met its users. [SLS
 2026](/projects/sls-2026) ran a five-day senior-leadership summit.
 [Clarity](/projects/action-tracker), an inbox-to-actions app, went from first version to a release
 on the corporate Kubernetes platform (DLCP) within the month, and [RISE
 Interactive](/projects/RISE-interactive) piloted its CIO rollout.
 
-**November 2026: the platform pays off.** 250 sessions. The [Campaign briefing
+**November 2026: the platform pays off.** 258 sessions. The [Campaign briefing
 tool](/projects/campaign-brief) cloned Clarity's platform and reached DLCP on its first day. Compass
 gained the Vitals harness, which turns recorded weekly meetings into a record checked against the
 team's wiki, and [ArtisanX](/projects/artisan) set out the group's enterprise stack.
 
-**December 2026: in weekly use.** 213 sessions by the 23rd, 46 of them on the 10th, the busiest day
+**December 2026: in weekly use.** 231 sessions by the 23rd, 55 of them on the 10th, the busiest day
 on record. Clarity went beyond email with a browser side panel, the Campaign briefing tool began
 making its Jira tickets itself, and Compass's harness became an app that runs the real weekly
 routine. Applications left the GPU box for DLCP while the models stayed, starting with
 [Translate](/projects/translate), and [wanda-gpu-2](/projects/wanda-gpu-2) ran three evaluation
-rounds before changing the model behind it. Two projects were about how others should build: the
-[PLUTO v2](/projects/pluto-v2) proposal and [Kill the vibe](/projects/kill-the-vibe), a training
-hour for new Claude users.
+rounds before changing the model behind it. The second GPU box, [gx10](/projects/gx10), became the
+test bench: four new models since November, the latest running three days after its release. Two
+projects were about how others should build: the [PLUTO v2](/projects/pluto-v2) proposal and [Kill
+the vibe](/projects/kill-the-vibe), a training hour for new Claude users.
 
 ## What the body of work demonstrates
 

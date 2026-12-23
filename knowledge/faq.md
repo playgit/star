@@ -6,8 +6,8 @@ generated: 2026-12-23
 
 ## What is this portfolio, in one paragraph?
 
-It is the tracked software output of one person, Kam, working AI-assisted: 2,065 recorded sessions
-over 264 active days, covering 135 non-fork projects, 81 of which have session histories. The work
+It is the tracked software output of one person, Kam, working AI-assisted: 2,109 recorded sessions
+over 264 active days, covering 137 non-fork projects, 82 of which have session histories. The work
 runs from December 2025 to December 2026 and spans enterprise applications, self-hosted AI
 infrastructure, meeting and speech tooling, document pipelines and the software for leadership
 programmes. Every session ends with a written summary of what was done, decided and left open, and
@@ -56,8 +56,8 @@ that could not reach the GPU platform, and Compass uses a cloud model only to re
 
 ## What does the typical stack look like?
 
-Docker appears in 70 non-fork projects, Node.js in 61, TypeScript in 50, Python in 49 and React in
-44. Next.js, Express and FastAPI are the main application frames, with SQLite for single-replica
+Docker appears in 72 non-fork projects, Node.js in 63, TypeScript in 52, Python in 50 and React in
+45. Next.js, Express and FastAPI are the main application frames, with SQLite for single-replica
 services and PostgreSQL where multi-user integrity matters. Kubernetes runs the GPU platforms and
 the corporate deployments, Cloudflare Workers carries the serverless apps, and Tailwind, Vite and
 shadcn/Radix cover most frontend work.
@@ -99,8 +99,8 @@ its first day and release 1.18.0 about a month later. Clarity's first version (1
 Runsheet's MVP (nine), [findserver](/projects/findserver) (thirteen) and the [StackLink
 demo](/projects/agent-poker-demo) (seven) were each built in one day, and
 [Compass](/projects/gods-eye)'s harness app took two. The pace rose from 178 sessions in July 2026
-to 367 in September, with 291 in October, 250 in November and 213 in December by the 23rd. The
-busiest day was 10 December, with 46.
+to 367 in September, with 309 in October, 258 in November and 231 in December by the 23rd. The
+busiest day was 10 December, with 55.
 
 ## Is this breadth at the expense of depth?
 

@@ -2,7 +2,7 @@
 kind: project-brief
 title: gx10-meet
 project: gx10-meet
-sessions_through: 2026-09-23
+sessions_through: 2026-12-10
 generated: 2026-12-23
 ---
 
@@ -57,14 +57,14 @@ backends.
 
 Complete, and served at `/meet/` on the gx10. The frozen gate asserts two distinct speakers, a
 non-empty summary, valid `.md` and `.docx` downloads and first live transcript text.  Nightly SQLite
-backups with a tested restore, 30-day retention and digest-pinned images are in place. On 23
-September it was registered but disabled, with another app's models loaded instead.
+backups with a tested restore, 30-day retention and digest-pinned images are in place. Its gate and
+dashboard tests last passed on 10 December, after the box's operating system was updated. It is
+loaded only when wanted.
 
 ## Open threads
 
 - The manual two-browser check is still owed; `GxLive`'s reconnect/resume, ring buffer and
   backpressure have never run in a real browser.
-- `linkcheck.py`, the one-off that caught the stranded-watcher defect, should fold into `smoke.sh`;
-  the live probe never links a batch job.
+
 - `backup.sh` fails silently as non-root, leaving a 0-byte snapshot; it wants `set -o pipefail` and
   a non-empty assertion.
