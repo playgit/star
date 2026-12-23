@@ -2,8 +2,8 @@
 kind: project-brief
 title: poc-server / devserver-reaper
 project: poc-server
-sessions_through: 2026-10-29
-generated: 2026-11-16
+sessions_through: 2026-12-01
+generated: 2026-12-23
 ---
 
 ## What it is
@@ -11,59 +11,56 @@ generated: 2026-11-16
 poc-server (also called devserver-reaper) is the operational tooling repo for `devserver`
 (devserver.internal.example), the single host that runs the portfolio's docker-compose projects
 behind one nginx TLS gateway. It gives that box an inventory of what is running, read-only backups
-of every database, named volume and bind mount, a triage path for retiring dead projects, and the
-record of each app deployed there. Source lives on the Mac and is rsynced up; the scripts run on
-devserver.
+of every database, named volume and bind mount, a way to archive the whole host and bring it back,
+and a record of each app deployed there. Source lives on the Mac and is rsynced up; the scripts run
+on devserver.
 
 ## Evolution
 
 Work began in April 2026 with a survey that found 33 containers across 14 compose projects, five
-Postgres databases, a Redis, a SQLite file, no automated backups and a disk at 83 percent. A
-four-phase plan (inventory, backup, verify, rationalize) produced `inventory.py`, `backup.py` and
-`restore.py` in one bootstrap session, smoke-tested against SQLite, Postgres and Redis targets. A
-follow-up pulled the inventory back to the Mac, fixed a dedup bug splitting `AIM`/`aim`-style
-projects into two stubs, and added `bin/sync-inventory.sh`. After three quiet months, a July
-session turned the rise `:3010` endpoint into a 301 redirect, and August closed the off-host backup
-blocker with a kernel CIFS mount. Since then the repo has become the deploy ledger for the box:
-September committed the annotated stub for `sls-2026`, and late October deployed the artisan
-repository's review site as `artisan-review` on `:3200`, following the pattern set by the gods-eye
-deploy.
+Postgres databases, a Redis, a SQLite file, no automated backups and a disk at 83 per cent. One
+bootstrap session produced `inventory.py`, `backup.py` and `restore.py`, smoke-tested against
+SQLite, Postgres and Redis targets. A second pulled the inventory back to the Mac and added
+`bin/sync-inventory.sh`. In July RISE Interactive's old endpoint became a permanent redirect, and in
+August a kernel CIFS mount gave the box its first off-host backup target.
+
+From September the repo became the box's deploy ledger, recording SLS 2026 and, in late October, the
+ArtisanX review site. In November the network team announced that the server would move, with no
+certainty that the machine would survive, so the work turned to `reaper/migrate.py`: a snapshot of
+every app, with its data and images, that could be redeployed on a fresh host. Three apps
+(action-tracker, SLS 2026 and pluto-launchpad) were archived and retired on 27 November. The move
+closed on 1 December with the same 13 containers up and all 16 gateway routes answering as before.
 
 ## Key decisions
 
 - **Compose over k3s** — a single low-traffic host does not justify k3s overhead, and the real
   problems were visibility and backups, which k3s solves no better.
-- **Kernel CIFS mount plus `rclone copy`, over rclone's native SMB backend** — the corporate share is
-  a domain-based DFS namespace and rclone cannot follow DFS referrals; the Linux cifs client can.
+- **Kernel CIFS mount plus `rclone copy`, over rclone's native SMB backend** — the corporate share
+  is a domain-based DFS namespace and rclone cannot follow DFS referrals; the Linux cifs client can.
   `copy` rather than `sync`, because the off-host archive is meant to be deeper than the local one.
 - **Verify paths automation-safe, restore paths not** — `verify-*` always creates a throwaway
   container, while `to-pg`/`to-volume`/`to-bind` require `--confirm` and a banner, because the
   databases are actively used.
-- **Annotation stubs committed, never overwritten** — `inventory/apps/<proj>.md` holds human
-  criticality notes, so regeneration only creates missing files while the rest of `inventory/` stays
-  gitignored runtime state.
 - **Sparse, blobless clones for review sites** — `artisan-review` checks out only `site/`, so the
-  programme's interview material and people's names never land on the box, while `deploy.sh`'s
-  `git pull --ff-only` keeps working.
+  programme's interview material and people's names never land on the box, while `deploy.sh`'s `git
+  pull --ff-only` keeps working.
+- **One pre-move bundle, plus the retired apps' archive for good** — the older snapshot was deleted
+  only in the command that first re-hashed both others, because the retired bundle is the only copy
+  of those three apps.
 
 ## Current state
 
-Inventory, backup and restore work, with three of five backup kinds (Postgres, Redis, SQLite)
-verified by round trip. The off-host target is mounted and `backup.py` copies staged artifacts into
-it, but the daily systemd timer was never installed, so there have been no backups since
-2026-08-17. The rise redirect and `artisan-review` are live and verified through the gateway. By
-29 October every action-tracker container had exited (`:3090` and `:3091` answer 502), and the
-Mac's copy of `inventory/apps/` is behind the box's.
+The box answers as it did before the move. That rests on the owner's own check of the data, not a
+byte-by-byte comparison. Inventory, backup and restore work, with three of five backup kinds
+(Postgres, Redis, SQLite) verified by round trip. The nightly timer was never installed, so no
+routine backup has run since 17 August, and the off-host share failed to mount at the boot after the
+move. The kept bundle has passed `verify` but has not been restore-rehearsed; the November rehearsal
+used the deleted snapshot, made by the same tool.
 
 ## Open threads
 
-- Run the canary on devserver and install the systemd service and timer. Until then,
-  `artisan-review`'s comments are protected only by exporting them into the artisan repository
-  after each review round.
-- Decide whether to restart or retire action-tracker on the box. Its absence also produces a
-  phantom `devserver` project on every inventory run, until `_project_from_dir` reads the path
-  segment under `~/_Dev/` rather than the `compose_dir` basename.
-- Pull and commit the box's newer stubs (`action-tracker`, `pluto-launchpad`, `sls-2026`) before
-  any `sync-inventory.sh push`, which would otherwise overwrite them.
-- Smoke-test the named-volume and bind-mount backup kinds; annotate the remaining `unset`
-  projects and work the kill list, starting with the `ai-dmz` orphan volumes.
+- Find out why the off-host share did not mount after the move, run the canary, then install the
+  systemd timer.
+- Rehearse a restore from the kept bundle, and ask the owner before deleting it.
+- Decide whether to merge and push the `migration-prep-20261127` branch.
+- Renew the gateway certificate before it expires on 16 February 2027.

@@ -1,7 +1,7 @@
 ---
 kind: overview
 title: Portfolio overview
-generated: 2026-11-23
+generated: 2026-12-23
 ---
 
 ## What this portfolio is
@@ -9,91 +9,89 @@ generated: 2026-11-23
 This is the tracked software output of one person, Kam, working AI-assisted across everything in
 `~/_Dev` and `~/_PRJ`. Every working session ends with a `/wrapup`-style summary, and those
 summaries are ingested into the database this dashboard and its copilot sit on. The record holds
-1,770 sessions over 242 active days, from December 2025 to 23 November 2026, across 123 non-fork
-projects, 76 of which have recorded sessions.
+2,065 sessions over 264 active days, from December 2025 to 23 December 2026, across 135 non-fork
+projects, 81 of which have recorded sessions. The dashboard's raw count is 2,150, because two copied
+repositories repeat logs that belong to others.
 
-By category the non-fork projects split into Developer Tooling (35), Enterprise Apps (28),
-Infrastructure (13), Meetings & Speech (10), Prototypes/POCs (10), AI Platform (8) and Knowledge &
-RAG (7), with smaller clusters in standards, browser extensions and analytics. The recurring stack
-is Docker (64 projects), Node.js (59), TypeScript (48), React (43) and Python (42), with Next.js,
-Express and FastAPI as the main application frames and SQLite or PostgreSQL behind them.
+By category the projects split into Developer Tooling (39), Enterprise Apps (31), Infrastructure
+(14), Prototypes/POCs (12), Meetings & Speech (10), AI Platform (8) and Knowledge & RAG (7), with
+smaller clusters elsewhere. The recurring stack is Docker (70 projects), Node.js (61), TypeScript
+(50), Python (49) and React (44), with Next.js, Express and FastAPI as the main application frames
+and SQLite or PostgreSQL behind them.
 
 ## The arc of the work
 
-**December 2025 – January 2026: foundations.** The [RISE Framework](/projects/RISE), a strategy repo
-for AI-era software execution, was written in December, and the [AI Gateway](/projects/ai-dmz) went
-from a PII-obfuscation prototype to a streaming gateway in two days. January produced the
-[Prediction Game](/projects/it_game) for leadership events.
-
-**February – March 2026: enterprise sprints.** [IT Asset Consolidator](/projects/it-assets) rebuilt
-its matching engine and shipped v2.0 in a ten-day sprint. [Summit](/projects/summit) reached v2.0,
-[NexusOS](/projects/nexusos) began, and the speech work started with [Parakeet](/projects/parakeet-diarized)
-and [TransMeet](/projects/transmeet).
+**December 2025 – March 2026: foundations and sprints.** The [RISE Framework](/projects/RISE), a
+strategy repo for AI-era software execution, came first. [IT Asset
+Consolidator](/projects/it-assets) and [Summit](/projects/summit) each reached v2.0,
+[NexusOS](/projects/nexusos) began, and the speech work started with
+[Parakeet](/projects/parakeet-diarized) and [TransMeet](/projects/transmeet).
 
 **April – June 2026: platform building.** [marvin-base](/projects/marvin-base) brought up the
-four-GPU platform (Wanda) that now hosts the models, transcription, translation and a dozen internal
-apps. TransMeet split into a thin extension and [transmeet-server](/projects/transmeet-server),
-[AI Hub](/projects/ai-hub) became the internal shop window, and June added the
-[M&A CRM](/projects/mama), its Cloudflare twin [ma-crm](/projects/ma-crm) and the
-[AI Registry](/projects/ai-registry).
+four-GPU platform (Wanda). [transmeet-server](/projects/transmeet-server) split from its extension,
+[AI Hub](/projects/ai-hub) became the internal shop window, and June added the [M&A
+CRM](/projects/mama) and the [AI Registry](/projects/ai-registry).
 
 **July – August 2026: games, demos and a second GPU box.** [House Rules](/projects/pokeriment) built
-a poker platform on one deterministic engine, [Astrolabe](/projects/astrolabe-demo) staged an AI
-roadmap as 35 offline scenes, and the leadership-summit tools in [SLS 2026](/projects/sls-2026) began.
-[gx10-platform](/projects/gx10-platform) gave a DGX Spark a front door and a memory budget for
-[gx10-meet](/projects/gx10-meet) and [FasterPPT](/projects/pptx-harness). [Star](/projects/star), this
-dashboard, was built in a day, and [cc-star-skills](/projects/cc-star-skills) began with its autopilot
-loop.
+a poker platform on one deterministic engine and [Astrolabe](/projects/astrolabe-demo) staged an AI
+roadmap as 35 offline scenes. [gx10-platform](/projects/gx10-platform) gave a DGX Spark a front
+door, [Star](/projects/star), this dashboard, was built in a day, and
+[cc-star-skills](/projects/cc-star-skills) began with its autopilot loop.
 
 **September 2026: measurement and hardening.** The busiest month, at 367 sessions. Star became a
-15-session course in retrieval, then redacted hostnames and people's names. SLS 2026's game reached
-v5, and [Runsheet](/projects/runsheet) and [Compass](/projects/gods-eye) were each built in a day or
-two.
+15-session course in retrieval, then redacted hostnames and people's names, and
+[Compass](/projects/gods-eye) was built in two days.
 
-**October 2026: real rooms and real platforms.** 291 sessions, as the work met its users.
-[Clarity](/projects/action-tracker), the inbox-to-actions app first called Action Tracker, logged all
-118 of its sessions in the month: a first version in a day, then a deploy to the corporate
-Kubernetes platform (DLCP), a pilot, a UX roadmap and a readiness review. SLS 2026 ran a five-day
-senior-leadership summit from 19 to 23 October. [RISE Interactive](/projects/RISE-interactive) took
-its CIO rollout through a pilot and reached 29 roles, and at the month's end
-[ArtisanX](/projects/artisan) opened as the planning workspace for the group's enterprise stack.
+**October 2026: real rooms and real platforms.** 291 sessions, as the work met its users. [SLS
+2026](/projects/sls-2026) ran a five-day senior-leadership summit.
+[Clarity](/projects/action-tracker), an inbox-to-actions app, went from first version to a release
+on the corporate Kubernetes platform (DLCP) within the month, and [RISE
+Interactive](/projects/RISE-interactive) piloted its CIO rollout.
 
-**November 2026: the platform pays off.** 166 sessions by the 23rd. The [Campaign briefing
-tool](/projects/campaign-brief) logged 49 sessions in five days: it cloned Clarity's platform, web
-shell and chart, reached DLCP on its first day, and had 1.5.0 live by the fourth. Three more roadmaps on its users' feedback followed. Compass gained the
-Vitals harness, which turns an executive team's recorded meetings into a line-grounded record, then
-a weekly run became a safe routine.
-ArtisanX turned conversations with the CEO and the CIO into a Commander's Intent, and
-[auto-ontology](/projects/auto-ontology) started moving a fork of NVIDIA's Auto-Ontology onto the
-on-prem models. [cc-star-skills](/projects/cc-star-skills) shipped a `user-guides` plugin, and the
-[StackLink demo](/projects/agent-poker-demo), an offline sales prototype, was built in a day.
+**November 2026: the platform pays off.** 250 sessions. The [Campaign briefing
+tool](/projects/campaign-brief) cloned Clarity's platform and reached DLCP on its first day. Compass
+gained the Vitals harness, which turns recorded weekly meetings into a record checked against the
+team's wiki, and [ArtisanX](/projects/artisan) set out the group's enterprise stack.
+
+**December 2026: in weekly use.** 213 sessions by the 23rd, 46 of them on the 10th, the busiest day
+on record. Clarity went beyond email with a browser side panel, the Campaign briefing tool began
+making its Jira tickets itself, and Compass's harness became an app that runs the real weekly
+routine. Applications left the GPU box for DLCP while the models stayed, starting with
+[Translate](/projects/translate), and [wanda-gpu-2](/projects/wanda-gpu-2) ran three evaluation
+rounds before changing the model behind it. Two projects were about how others should build: the
+[PLUTO v2](/projects/pluto-v2) proposal and [Kill the vibe](/projects/kill-the-vibe), a training
+hour for new Claude users.
 
 ## What the body of work demonstrates
 
-**The work runs on owned hardware.** Two GPU boxes, a model gateway, transcription, translation and
-deck generation are self-hosted; commercial services appear only where a venue or a job requires
-them.
+**The work runs on owned hardware.** Two GPU boxes, a model gateway, transcription and translation
+are self-hosted; commercial services appear only where a venue or a job requires them.
 
-**Problems are root-caused against real artefacts.** Clarity's first deploys fixed what only DLCP could
-show, and Star traced 305 lost sessions to a prune that treated a moved
-file as deleted.
+**Users' words drive the releases.** Most of the Campaign briefing tool's twelve follow-on roadmaps
+answered the teams who use it, and 183 comments from meeting owners became the test for Compass's
+drafts.
 
-**Rebuilds are proven against what they replace.** The Campaign briefing tool compares every engine
-result byte for byte with the prototype's recorded output, and checked its 144 translated field
-conditions with 62,871 differential comparisons.
+**Passing the gate is not the end of checking.** Clarity's side panel passed every test, then a code
+review and a walk in a real browser found 26 more defects.
 
-**Claims come with numbers, including unflattering ones.** Star records that hybrid search could
-not beat semantic search alone, that graph expansion hurt ranking and that fine-tuning added no
-knowledge. Compass's harness gave its own verdict as "not yet".
+**Rebuilds are proven against what they replace.** The Campaign briefing tool compared every engine
+result byte for byte with its prototype's, and Translate's remote OCR returned a scanned bill with
+125 of 125 lines unchanged.
+
+**Claims come with numbers, including unflattering ones.** Star records that hybrid search could not
+beat semantic search alone, and that fine-tuning added no knowledge. The report behind the new
+translation model says that it missed the bar by 0.01.
 
 **Privacy is built into the mechanism.** Clarity treats a database administrator as the adversary,
-RISE Interactive's snapshot emails use words rather than scores and suppress groups under five, and
-Star redacts names in its write path.
+RISE Interactive's snapshot emails use words rather than scores, and Star redacts names in its write
+path.
 
 ## Current focus
 
-In late November most fronts wait on a release, a live run or a person. The Campaign briefing
-tool's bonus-changes release has passed every gate and waits for Kam to push and deploy it.
-Compass's next roadmap is gated on a real Monday run, and its go-or-not-yet checkpoint is due on
-1 December. RISE Interactive's 4.6.0 is cut but not pushed. On the devserver, the backup timer was
-never installed, so nothing has been backed up since 17 August.
+In late December much of the work waits on a person or a date. RISE Interactive's 4.9.0 and 4.10.0
+are finished but not released. The Campaign briefing tool has its next release planned in eight
+sessions, some of them waiting for answers. The watch on the new translation model ends on 25
+December at the earliest, and the old model is switched off after it. Compass's last usability
+session needs Kam, and no session records the outcome of its 1 December checkpoint. The skills
+marketplace from PLUTO v2 waits for its maintainers. On the devserver, which came through a server
+move intact, no routine backup has run since 17 August.

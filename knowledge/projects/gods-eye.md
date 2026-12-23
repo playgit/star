@@ -2,67 +2,66 @@
 kind: project-brief
 title: Compass (with Vitals)
 project: gods-eye
-sessions_through: 2026-11-23
-generated: 2026-11-23
+sessions_through: 2026-12-16
+generated: 2026-12-23
 ---
 
 ## What it is
 
-Compass is a demo-grade prototype of three ways to run an iGaming operator's weekly management
-rhythm: The Rhythm (meeting-led), Command Centre (map-led) and The Analyst (chat-led), one Next.js
-app on a shared core. The repo also holds the Vitals harness (`pnpm vitals`), which turns the
-organisation's weekly meetings (Vitals) into a record checked against the team's wiki write-ups,
-and which now feeds the 1 December go-or-not-yet checkpoint.
+Compass is two things in one repo. The demo is a prototype of three ways to run an iGaming
+operator's weekly management rhythm, on synthetic data: The Rhythm (meeting-led), Command Centre
+(map-led) and The Analyst (chat-led). The Vitals harness (`pnpm vitals`, and since December a local
+web app) is in weekly use: it turns the organisation's recorded weekly meetings into a record
+checked against the team's wiki, and posts draft action lists there.
 
 ## Evolution
 
-Compass was built on 23–24 September 2026 from a 24-session roadmap, mostly by autopilot,
-and later given presenter mode and tours. In October a dry run of a new meeting format reshaped the
-rollout into one capture-first plan, and observation began with recordings from 26 October.
+The demo came first: a 24-session roadmap built it on 23–24 September 2026, and presenter mode and
+self-playing tours followed. In October a dry run of a new meeting format changed the plan: observe
+and record the meetings first, and bring Compass in as their log after a go-or-not-yet checkpoint on
+1 December.
 
-From 5 to 12 November the observation tooling became the harness: four grounded extraction passes,
-pairing with the wiki, reviewed sheets, action lists, views and the meeting numbers. Mid-November
-the team agreed a 66-metric canon through an aliases sheet written for them.
+November built the harness for that: grounded extraction, pairing with the wiki, action lists, a
+66-metric canon, the conferencing tool's API and a safe weekly routine. The checkpoint's last
+recorded reading was 56 of 87 sessions recorded and written up (64% against a target of 70%); no
+session records the call itself.
 
-A checkpoint roadmap then made review optional: every meeting now lands in an automatic record
-checked against the wiki, and `checkpoint` writes the December pack and a build brief,
-each claim citing items. A five-session conferencing roadmap connected the meeting tool's API: an
-admin-approved app plus the user's sign-in, a catch-up that saved 72 meetings before the tool's
-30-day window closed, and attendance and speaker labels from its transcripts.
-
-A steady-state roadmap (21 November) removed the demo's film, voice and rehearsal tooling and made
-bare `pnpm vitals` a safe Monday routine: pre-flight checks, a single-writer lock, snapshots with
-byte-exact restore, honest exit codes and a short read-out. On 23 November the December deck and
-two wiki pages were rewritten.
+From 24 November the work turned to the people using the output. The drafts took the wiki's own
+shape, a page per brand group with a tab per week, and the meeting owners' 183 comments drove model
+trials on 10–11 December, which ended in a new drafting prompt on the same in-house model. The
+harness app took ten sessions on 14–15 December, closed by a real weekly run from the page. By 16
+December old weeks were archived, an eight-session round of fixes was complete and nine of ten
+usability sessions were done.
 
 ## Key decisions
 
-- **One app, three concepts on a shared core**: separate prototypes would drift, and one core keeps
-  insights and figures the same in all three.
-- **Scripted, grounded AI behind a model seam, cached at the model boundary**: the demo runs
-  offline, the on-prem model swaps in with no UI change, and the harness reuses the replay cache
-  so a re-run asks nothing.
-- **The wiki as the check, not a reviewer**: an automatic record over every meeting, with reviewed
-  rows winning per item, because the review backlog would otherwise leave most meetings uncounted.
-- **Settle from the evidence rather than walk `confirm`**: meeting codes, wiki cells and the tool's
-  participant lists settle rows directly, each marked, so nothing holds a meeting back.
-- **Outward steps stay with Kam**: posting to the wiki needs `COMPASS_WIKI_WRITE=1`, and
-  unattended sessions leave live runs and deletions as open items for Kam.
+- **One app on one core, behind one AI seam**: separate prototypes would drift, so the three
+  concepts share data, metrics and stories; a scripted model behind the on-prem one's seam keeps the
+  demo working offline.
+- **The wiki as the check, not a reviewer**: every extracted meeting counts, matched to the team's
+  rows, because only two had been reviewed by hand; reviewed rows win.
+- **Posting only adds**: rewriting pages weekly would orphan the owners' inline comments, so a
+  posted week stays as it is and a late meeting is spliced in.
+- **Change the draft, not the model**: the owners' "not an action" was mostly about what belongs on
+  the page, and code had put every commitment in a row, so the draft now selects. Kam ruled out
+  cloud models for extraction; the one tried heard fewer of the team's rows.
+- **The page decides nothing**: it starts the command line's own commands and answers questions
+  through the same code, so the two can't disagree.
 
 ## Current state
 
-The demo still deploys as one Docker container on the devserver. The harness's checkpoint and
-conferencing roadmaps are done, and steady-state Sessions 1–7 have passed; `pnpm verify` passes
-at 1,561 tests. The pack's condition 1 stands at 56 of 87
-sessions recorded and written up (64 %, 5 short of 70 %); condition 3 is met, condition 4 not
-yet. Steady-state Session 8, a real Monday run, is blocked until Kam runs it, and it gates
-the next roadmap, a harness app.
+The weekly run works from the page on real data: on 15 December it took 67 minutes, fetched 13
+meetings and posted 101 rows to five group pages. A live run on 16 December ended with no problems
+and no defects. Weeks before the latest two are archived: videos removed, transcripts and screens
+kept. The last recorded test count is 2,417, all passing. The demo deploys to the devserver as one
+Docker container, on the on-prem model.
 
 ## Open threads
 
-- **Kam's live runs:** W48 by bare `pnpm vitals`, W49 arriving by itself, and the checkpoint
-  re-run on 30 November or 1 December with the go or not-yet call.
-- **Posting switched on:** set the wiki write switch and confirm a second run sends nothing.
-- **The December deck and wiki pages:** bracketed figures and gaps wait on the 30 November pack.
-- **Loose data items:** two moved-header re-extractions on the VPN, the hand-backups snapshot, and
-  five canon definitions still with the team.
+- **The last usability session**, with Kam: the desktop launcher, then a weekly run with sure
+  questions settled automatically.
+- **The 21 December run**, which should have moved the archive on a week, is not recorded.
+- **The 1 December checkpoint**: its items were still on Kam's list on 16 December. The next build,
+  the log, waits on its brief's preconditions.
+- **Figures read off dashboard screens**: the pass kept 1 of 21 on a real meeting; how much to keep
+  is Kam's choice.

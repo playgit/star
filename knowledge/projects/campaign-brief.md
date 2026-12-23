@@ -2,67 +2,65 @@
 kind: project-brief
 title: Campaign briefing tool
 project: campaign-brief
-sessions_through: 2026-11-19
-generated: 2026-11-23
+sessions_through: 2026-12-23
+generated: 2026-12-23
 ---
 
 ## What it is
 
-The Campaign briefing tool lets a marketer in Retention brief a campaign once (campaign, audience
-segments, activities, schedule, creative request) and produces one consolidated brief for MarkOps,
-with text, workbook and Jira CSV exports. It is the multi-user rebuild of a colleague's
-single-file prototype: an Express API, a Next.js web app, PostgreSQL and a pure TypeScript brief
-engine, deployed to DLCP at Silver tier.
+The Campaign briefing tool lets a marketer in Retention brief a campaign once (campaign, audiences,
+activities, schedule, creative request). It gives MarkOps one consolidated brief to build from and
+makes the matching tickets in Jira. It is the multi-user rebuild of a colleague's single-file
+prototype: an Express API, a Next.js web app, PostgreSQL and a pure TypeScript brief engine, running
+on DLCP at Silver tier.
 
 ## Evolution
 
-A 30-session roadmap began on 12 November 2026, mostly under autopilot. The platform was cloned
-from Clarity, a parity oracle recorded the prototype over 17 fixture briefs, and the engine was
-rebuilt against it. Screens, Central settings, roles and a submit workflow with frozen versions
-followed; 1.3.0 shipped on 13 November and 1.5.0, with pack 3 and Mattermost routing, on 15
-November. Illustrated guides went to the company wiki, and the roadmap was archived on 16
-November. An early release copy of the repo, holding duplicates of the first three logs, has
-since been removed.
+A 30-session roadmap began on 12 November 2026, mostly under autopilot, and grew to 45. It cloned
+the platform from Clarity, recorded the prototype's answers for 17 fixture briefs and rebuilt the
+engine against them, then added the screens, roles and a submit workflow with frozen versions. The
+app was on DLCP on the first day and at 1.5.0 by the fourth, after 1.4.0 failed on a migration.
 
-Three follow-on roadmaps ran from 17 to 19 November. The first, from the Retention team's
-feedback, added bonus approvals by retention and fraud approvers, pack 4
-(Is Hosted?, several parent segments, earlier campaigns' audience codes, custom attributes with
-suggestions, last-digit test splits, one send numbering), per-brand contribution templates,
-reading limited by brand, a change summary on resubmission and a redesigned calendar. A second, from
-feedback of 18 November, made names open Mattermost chats, added pack 5 (Commercial objective,
-total uses), grouped payment methods under Crypto/LCLR or Fiat, and put change summaries into
-downloads. The third made pack 6: required bonus dates, free games with one value per spin and a
-worked-out maximum payout, and approvals shown one line per bonus with comments.
+Twelve more roadmaps were finished by 11 December, most of them answering the teams who use the
+tool. Retention's lists brought bonus approvals, reading limited by brand and worked-out maximum
+payouts. MarkOps' review of 24 November turned the send summary into the grid they build from. An
+eleven-session full check hardened the API and the screens, the creative request gained tiers with
+turnaround dates, and the prototype was retired.
+
+December was about Jira. MarkOps had found the tool's CSV export about 32% usable for one real
+campaign, so between 4 and 7 December it gave way to Push to Jira, which makes and updates the
+tickets itself, including the Creative team's. Pushes on 9 December failed, and three releases from
+9 to 14 December taught the push to carry on where Jira lacks a field or a value; the second also
+brought pack 10, which asks briefers less.
 
 ## Key decisions
 
-- **The prototype is the yardstick** — every engine result is compared byte for byte with its
-  recorded outputs, and each deliberate difference is a listed divergence with a test.
-- **Packs are generated and frozen once released** — each pack is derived in code from the last
-  and briefs migrate on read, so packs 1 to 3 and every parity suite stayed unchanged while 4 to 6
-  grew; pack 4 ignores the retired Hosted exclusion rather than a changeset deleting it, because
-  an admin-edited section would have kept it.
-- **Every edit is a typed operation** — one pure reducer applies it in the browser and on the
-  locked row; widening a key's shape (`parentSeg`) or reusing `dep.set` avoided new operation kinds.
-- **Another brand's brief answers `404 not_found`** — before any other refusal, so its existence
-  is never confirmed to someone outside the brand.
-- **Approvals carry over by fingerprint** — a bonus's visible fields, segment and dates are
-  hashed, so an unchanged bonus keeps its approval and a changed one is asked again.
+- **The prototype as yardstick, then as a frozen record**: every engine result was compared byte for
+  byte with its output, and each deliberate difference was listed and tested. Once those answers
+  were stored, the prototype was deleted and the tests replay the record.
+- **Packs are generated and frozen once released**: each is derived in code from the last and briefs
+  migrate on read, so a version keeps the words it was submitted under while packs 2 to 10 were
+  added.
+- **Each person's own Jira token, used only on a push**: MarkOps ruled out a service account because
+  every ticket must carry a person's name. Approval alone sends nothing to Jira.
+- **A push makes what Jira will take**: a missing field goes into the ticket's description and a
+  refused ticket waits with its reason, because one bad value used to stop the whole push.
+- **Questions go out before plans**: each batch of feedback becomes one sheet with options and a
+  recommendation, so no session builds on a guess.
 
 ## Current state
 
-Release 1.5.0 is the last row in the rollout record, though the upgrade probe runs from 1.7.0 and
-1.9.0 tags. The bonus-changes release (pack 6, approvals on one line) passed every gate on 19
-November, including 148 end-to-end tests and the k3d rehearsal, and waits for Kam to push and
-deploy it.
+Release 1.18.0, on pack 10, has been live since 14 December. Its candidate passed 8,268 tests, 217
+end-to-end tests and the upgrade probe added after 1.4.0 failed. A test push on 10 December made
+three tickets, held two on a retired value and left four waiting behind them; 1.18.0 lets an admin
+match such values.
 
 ## Open threads
 
-- Kam's release, then the live smoke test (a free games bonus's maximum, an approval comment
-  reaching Mattermost, a name opening a chat) and the after-release list: tell briefers and
-  approvers, file payment methods, untick self-approval, republish the wiki.
-- Retire `.planning/bonus-changes` with `/archive-roadmap`; `.planning/links-website-creative/`
-  is next and waits on people.
-- Creative-brief sessions 14 to 16 stay on hold, needing the Creative team's list and open
-  questions answered.
-- Outbox and import API tests fail now and then under the shared test database.
+- Retention's feedback of 23 December is planned as eight sessions and one release. Three sessions
+  can start now; three others wait for answers.
+- A roadmap for the VIP and Conversion teams, in two releases, is on hold until five questions are
+  answered.
+- The website schedule and the Creative team's own changes, on hold since November, moved to a
+  separate plan that still waits on people. The tiers and the team's tickets were built without
+  them.
